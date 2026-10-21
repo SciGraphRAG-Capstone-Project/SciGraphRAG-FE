@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { useRef, useState } from 'react';
+import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { Button, Drawer, Menu, Select, Tag, Tooltip } from 'antd';
 import {
   ApartmentOutlined,
@@ -17,6 +17,9 @@ import {
   UnorderedListOutlined,
 } from '@ant-design/icons';
 import { useAppTheme } from '../providers/theme-context';
+import { RouteContent } from '../router/RouteContent';
+import { focusMainContent } from '../router/route-focus';
+import { routeTitle } from '../router/route-metadata';
 
 const researchNavigation = [
   { key: '/workspace', label: 'Research workspace', icon: <BulbOutlined /> },
@@ -46,6 +49,7 @@ type DemoRole = keyof typeof roleViews;
 export function AppLayout() {
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
+  const mobileNavigationPending = useRef(false);
   const { dark, toggleTheme } = useAppTheme();
   const { pathname } = useLocation();
   const navigate = useNavigate();
@@ -62,10 +66,25 @@ export function AppLayout() {
       aria-label={`${section} navigation`}
       selectedKeys={[activeKey]}
       inlineCollapsed={collapsed && !mobileOpen}
+      onClick={({ key, domEvent }) => {
+        // Native links retain their browser behavior, including opening a new tab.
+        if (domEvent.target instanceof Element && domEvent.target.closest('a')) return;
+        if (domEvent.ctrlKey || domEvent.metaKey || domEvent.altKey || domEvent.shiftKey) return;
+        if ('button' in domEvent && domEvent.button !== 0) return;
+        mobileNavigationPending.current = mobileOpen;
+        setMobileOpen(false);
+        navigate(key);
+      }}
       items={navigation.map((item) => ({
         ...item,
         label: (
-          <NavLink to={item.key} onClick={() => setMobileOpen(false)}>
+          <NavLink
+            to={item.key}
+            onClick={() => {
+              mobileNavigationPending.current = mobileOpen;
+              setMobileOpen(false);
+            }}
+          >
             {item.label}
           </NavLink>
         ),
@@ -128,7 +147,14 @@ export function AppLayout() {
         title="SciGraph"
         placement="left"
         open={mobileOpen}
+        focusable={{ focusTriggerAfterClose: !mobileNavigationPending.current }}
         onClose={() => setMobileOpen(false)}
+        afterOpenChange={(open) => {
+          if (!open && mobileNavigationPending.current) {
+            mobileNavigationPending.current = false;
+            focusMainContent();
+          }
+        }}
         styles={{ body: { padding: 12 } }}
       >
         {menu}
@@ -151,8 +177,7 @@ export function AppLayout() {
               onClick={() => setMobileOpen(true)}
             />
             <span className="breadcrumbs">
-              {section} <span>/</span>{' '}
-              <strong>{navigation.find((item) => item.key === activeKey)?.label ?? 'Page'}</strong>
+              {section} <span>/</span> <strong>{routeTitle(pathname)}</strong>
             </span>
           </div>
           <div className="topbar-actions">
@@ -181,7 +206,7 @@ export function AppLayout() {
           </div>
         </header>
         <main id="main-content" tabIndex={-1}>
-          <Outlet />
+          <RouteContent />
         </main>
         <footer className="app-footer">
           <span>SciGraph · Connected scientific research</span>

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ComponentRef, type RefObject } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
   ArrowUpOutlined,
@@ -11,37 +11,92 @@ import {
 } from '@ant-design/icons';
 import { Alert, Button, Drawer, Form, Grid, Input, Select, Skeleton, Space, Tag } from 'antd';
 import { PageHeading } from '@/shared/components/PageHeading';
-import { citationNumbers, researchExamples, type PreviewState } from '../model/demo';
+import {
+  citationNumbers,
+  researchExamples,
+  type PreviewState,
+  type ResearchExample,
+} from '../model/demo';
 import { EvidencePanel } from './EvidencePanel';
 import '../research.css';
 
 export function ResearchWorkspace() {
-  const [params] = useSearchParams();
-  const [questionId, setQuestionId] = useState(params.get('question') ?? 'synthesis');
+  const [params, setParams] = useSearchParams();
+  const questionId = params.get('question');
+  const previousQuestionId = useRef(questionId);
+  const questionHeading = useRef<HTMLHeadingElement>(null);
+  const example = researchExamples.find((item) => item.id === questionId) ?? researchExamples[0];
+
+  useEffect(() => {
+    const shouldReveal = questionId !== null || previousQuestionId.current !== questionId;
+    previousQuestionId.current = questionId;
+    if (!shouldReveal) return;
+    const frame = requestAnimationFrame(() => revealQuestionHeading(questionHeading.current));
+    return () => cancelAnimationFrame(frame);
+  }, [questionId]);
+
+  return (
+    <ResearchConversation
+      key={example.id}
+      example={example}
+      questionHeading={questionHeading}
+      onChooseExample={(id) =>
+        setParams((current) => {
+          const next = new URLSearchParams(current);
+          next.set('question', id);
+          return next;
+        })
+      }
+    />
+  );
+}
+
+function ResearchConversation({
+  example,
+  questionHeading,
+  onChooseExample,
+}: {
+  example: ResearchExample;
+  questionHeading: RefObject<HTMLHeadingElement | null>;
+  onChooseExample: (id: ResearchExample['id']) => void;
+}) {
   const [state, setState] = useState<PreviewState>('populated');
   const [paperId, setPaperId] = useState<string | null>(null);
   const [tab, setTab] = useState('passage');
   const [historyOpen, setHistoryOpen] = useState(false);
   const [customQuestion, setCustomQuestion] = useState('');
   const [saved, setSaved] = useState(false);
+  const pendingHistoryQuestionFocus = useRef(false);
+  const evidenceTrigger = useRef<HTMLButtonElement | null>(null);
+  const composer = useRef<ComponentRef<typeof Input.TextArea>>(null);
   const [form] = Form.useForm<{ question: string }>();
   const draft = Form.useWatch('question', form) as string | undefined;
   const wide = Grid.useBreakpoint().xl;
-  const example = researchExamples.find((item) => item.id === questionId) ?? researchExamples[0];
   const sourceCount = new Set(example.sections.map((section) => section.paper)).size;
 
-  function openCitation(id: string) {
+  const revealQuestion = useCallback(() => {
+    revealQuestionHeading(questionHeading.current);
+  }, [questionHeading]);
+
+  function openCitation(id: string, trigger?: HTMLButtonElement) {
+    if (trigger) evidenceTrigger.current = trigger;
     setPaperId(id);
     setTab('passage');
   }
-  function chooseExample(id: string) {
-    setQuestionId(id);
+  function closeEvidence() {
+    setPaperId(null);
+    if (wide) evidenceTrigger.current?.focus({ preventScroll: true });
+  }
+  function chooseExample(id: ResearchExample['id']) {
+    pendingHistoryQuestionFocus.current = historyOpen;
+    onChooseExample(id);
     setState('populated');
     setCustomQuestion('');
     setSaved(false);
     setPaperId(null);
     setHistoryOpen(false);
     form.resetFields();
+    if (!historyOpen) requestAnimationFrame(revealQuestion);
   }
   function startQuestion() {
     setState('empty');
@@ -49,12 +104,15 @@ export function ResearchWorkspace() {
     setPaperId(null);
     setSaved(false);
     form.resetFields();
+    requestAnimationFrame(() => composer.current?.focus());
   }
   function submitQuestion(values: { question: string }) {
     setCustomQuestion(values.question.trim());
     setState('insufficient');
     setPaperId(null);
+    setSaved(false);
     form.resetFields();
+    requestAnimationFrame(revealQuestion);
   }
 
   const evidence = paperId && (
@@ -64,7 +122,7 @@ export function ResearchWorkspace() {
       tab={tab}
       onTabChange={setTab}
       onCitation={openCitation}
-      onClose={() => setPaperId(null)}
+      onClose={closeEvidence}
     />
   );
   return (
@@ -94,7 +152,12 @@ export function ResearchWorkspace() {
             aria-label="Research corpus"
             variant="borderless"
             defaultValue="scientific-qa"
-            options={[{ value: 'scientific-qa', label: 'Scientific question answering' }]}
+            options={[
+              {
+                value: 'scientific-qa',
+                label: 'Scientific question answering',
+              },
+            ]}
             style={{ width: 245 }}
           />
           <span className="muted">3 papers ready</span>
@@ -155,7 +218,9 @@ export function ResearchWorkspace() {
               <>
                 <div className="research-question">
                   <span className="eyebrow">YOUR QUESTION</span>
-                  <h2>{customQuestion || example.question}</h2>
+                  <h2 ref={questionHeading} tabIndex={-1}>
+                    {customQuestion || example.question}
+                  </h2>
                 </div>
                 {state === 'populated' && (
                   <article className="research-answer">
@@ -185,7 +250,7 @@ export function ResearchWorkspace() {
                           {section.text}{' '}
                           <button
                             className={`research-citation ${paperId === section.paper ? 'active' : ''}`}
-                            onClick={() => openCitation(section.paper)}
+                            onClick={(event) => openCitation(section.paper, event.currentTarget)}
                             aria-label={`Open reference ${citationNumbers[section.paper]}`}
                           >
                             [{citationNumbers[section.paper]}]
@@ -196,7 +261,11 @@ export function ResearchWorkspace() {
                     <div className="answer-sources">
                       <BookOutlined />
                       <span>{sourceCount} supporting papers</span>
-                      <button onClick={() => openCitation(example.sections[0].paper)}>
+                      <button
+                        onClick={(event) =>
+                          openCitation(example.sections[0].paper, event.currentTarget)
+                        }
+                      >
                         Inspect sources ↗
                       </button>
                     </div>
@@ -271,11 +340,16 @@ export function ResearchWorkspace() {
               <Form.Item
                 name="question"
                 rules={[
-                  { required: true, whitespace: true, message: 'Enter a research question.' },
+                  {
+                    required: true,
+                    whitespace: true,
+                    message: 'Enter a research question.',
+                  },
                 ]}
                 noStyle
               >
                 <Input.TextArea
+                  ref={composer}
                   aria-label="Research question"
                   placeholder="Ask a question about your papers…"
                   rows={2}
@@ -325,7 +399,16 @@ export function ResearchWorkspace() {
       <Drawer
         title="Conversation history"
         open={historyOpen}
+        focusable={{
+          focusTriggerAfterClose: !pendingHistoryQuestionFocus.current,
+        }}
         onClose={() => setHistoryOpen(false)}
+        afterOpenChange={(open) => {
+          if (!open && pendingHistoryQuestionFocus.current) {
+            pendingHistoryQuestionFocus.current = false;
+            revealQuestion();
+          }
+        }}
         size="min(400px, 100vw)"
       >
         <p className="muted">Prepared examples in this collection.</p>
@@ -343,4 +426,12 @@ export function ResearchWorkspace() {
       </Drawer>
     </div>
   );
+}
+
+function revealQuestionHeading(heading: HTMLHeadingElement | null) {
+  if (!heading || document.activeElement?.getAttribute('aria-expanded') === 'true') return;
+  heading.focus({ preventScroll: true });
+  window.scrollTo({
+    top: Math.max(0, heading.getBoundingClientRect().top + window.scrollY - 24),
+  });
 }

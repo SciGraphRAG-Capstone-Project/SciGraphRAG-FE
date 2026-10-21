@@ -21,7 +21,7 @@ export const demoPapers: DemoPaper[] = [
     topic: 'Scientific question answering',
     page: 6,
     passage:
-      'Retrieving source passages before composing an answer made individual claims easier to trace. The source context remained necessary for judging whether each passage supported the claim.',
+      'Retrieval-Augmented Generation (RAG) retrieved source passages before composing an answer, making individual claims easier to trace. The source context remained necessary for judging whether each passage supported the claim.',
     abstract:
       'This fictional study examines passage retrieval as a way to make scientific question answering easier to inspect. It separates finding relevant text from evaluating the support that text provides.',
   },

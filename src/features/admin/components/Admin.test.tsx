@@ -23,6 +23,9 @@ describe('User management', () => {
     expect(screen.getByRole('button', { name: 'Edit Alex Lee' })).toBeInTheDocument();
     fireEvent.change(search, { target: { value: 'ADMIN' } });
     expect(screen.getByText('1 accounts')).toBeInTheDocument();
+    fireEvent.change(search, { target: { value: ' Administrator ' } });
+    expect(screen.getByText('1 accounts')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Edit Alex Lee' })).toBeInTheDocument();
     fireEvent.change(search, { target: { value: 'unmatched account' } });
     expect(screen.getByText('No accounts match your search')).toBeInTheDocument();
   });

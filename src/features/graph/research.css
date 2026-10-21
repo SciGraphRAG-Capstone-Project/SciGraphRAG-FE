@@ -42,6 +42,7 @@
   border-bottom: 1px solid var(--border);
 }
 .research-question h2 {
+  overflow-wrap: anywhere;
   font-size: 19px;
   line-height: 1.6;
   margin: 10px 0 0;

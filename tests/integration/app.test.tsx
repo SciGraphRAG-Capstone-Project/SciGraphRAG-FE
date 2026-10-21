@@ -47,6 +47,8 @@ test('shell navigation, sidebar controls, mobile drawer, and global theme work',
     expect(screen.queryByRole('dialog', { name: 'SciGraph' })).not.toBeInTheDocument(),
   );
   expect(screen.getByRole('heading', { name: 'Library preview' })).toBeInTheDocument();
+  expect(screen.getByRole('main')).toHaveFocus();
+  expect(document.title).toBe('SciGraph — Paper library');
   expect(screen.getByRole('link', { name: 'Skip to content' })).toHaveAttribute(
     'href',
     '#main-content',
@@ -63,6 +65,28 @@ test('unknown routes provide a way back to the research workspace', async () => 
   );
   fireEvent.click(await screen.findByRole('link', { name: 'Back to workspace' }));
   expect(await screen.findByRole('heading', { name: 'Research workspace' })).toBeInTheDocument();
+});
+
+test('keyboard activation of the sidebar menu item navigates and focuses its content', async () => {
+  render(
+    <AppProviders>
+      <MemoryRouter initialEntries={['/workspace']}>
+        <Routes>
+          <Route element={<AppLayout />}>
+            <Route path="workspace" element={<h1>Reading preview</h1>} />
+            <Route path="papers" element={<h1>Library keyboard preview</h1>} />
+          </Route>
+        </Routes>
+      </MemoryRouter>
+    </AppProviders>,
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Collapse sidebar' }));
+  const paperItem = await screen.findByRole('menuitem', { name: /Paper library/ });
+  act(() => paperItem.focus());
+  fireEvent.keyDown(paperItem, { key: 'Enter', code: 'Enter', keyCode: 13 });
+  expect(await screen.findByRole('heading', { name: 'Library keyboard preview' })).toBeVisible();
+  expect(screen.getByRole('main')).toHaveFocus();
+  expect(document.title).toBe('SciGraph — Paper library');
 });
 
 test('root route opens the workspace and the public saved screen composes correctly', async () => {

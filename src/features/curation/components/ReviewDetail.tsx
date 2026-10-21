@@ -3,7 +3,7 @@ import { Link, useParams } from 'react-router-dom';
 import { Alert, Button, Empty, Form, Input, Modal, Space, Tag } from 'antd';
 import { ArrowLeftOutlined, MergeCellsOutlined } from '@ant-design/icons';
 import { PageHeading } from '@/shared/components/PageHeading';
-import { reviewIssues, sourcePaper } from '../model/demo';
+import { reviewIssues, sourcePaper, type ReviewIssue } from '../model/demo';
 import '../curation.css';
 
 interface Proposal {
@@ -16,15 +16,19 @@ type Action = 'Merge entities' | 'Edit details' | 'Approve' | 'Reject';
 export function ReviewDetail() {
   const { id } = useParams();
   const issue = reviewIssues.find((item) => item.id === id);
-  const [form] = Form.useForm<Proposal>();
-  const [proposal, setProposal] = useState<{ action: Action; values: Proposal }>();
-  const [previewed, setPreviewed] = useState(false);
   if (!issue)
     return (
       <Empty description="Review issue not found">
         <Link to="/curation">Back to review queue</Link>
       </Empty>
     );
+  return <ReviewIssueDetail key={issue.id} issue={issue} />;
+}
+
+function ReviewIssueDetail({ issue }: { issue: ReviewIssue }) {
+  const [form] = Form.useForm<Proposal>();
+  const [proposal, setProposal] = useState<{ action: Action; values: Proposal }>();
+  const [previewed, setPreviewed] = useState(false);
 
   async function previewAction(action: Action) {
     const values = await form.validateFields().catch(() => undefined);
@@ -78,6 +82,7 @@ export function ReviewDetail() {
           form={form}
           layout="vertical"
           initialValues={{ canonicalName: issue.canonicalName, aliases: issue.aliases, reason: '' }}
+          onValuesChange={() => setPreviewed(false)}
           requiredMark="optional"
         >
           <div className="curation-form-columns">

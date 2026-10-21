@@ -1,13 +1,14 @@
 import { ConfigProvider } from 'antd';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { Link, MemoryRouter, Route, Routes } from 'react-router-dom';
 import { ReviewQueue } from './ReviewQueue';
 import { ReviewDetail } from './ReviewDetail';
 
-function renderCuration(path = '/curation') {
+function renderCuration(path = '/curation', showNavigation = false) {
   render(
     <ConfigProvider virtual={false} theme={{ token: { motion: false } }}>
       <MemoryRouter initialEntries={[path]}>
+        {showNavigation && <Link to="/curation/review/evidence-relation">Open next review</Link>}
         <Routes>
           <Route path="/curation" element={<ReviewQueue />} />
           <Route path="/curation/review/:id" element={<ReviewDetail />} />
@@ -50,12 +51,17 @@ describe('curation review queue', () => {
     expect(screen.getByText('No review issues match these filters.')).toBeInTheDocument();
     await selectOption('Issue type', 'All issue types');
     await selectOption('Review corpus', 'Evaluation methods');
+    expect(screen.getByText('No review issues match these filters.')).toBeInTheDocument();
+    expect(
+      screen.queryByRole('link', { name: 'Source passages ↔ Supporting passages' }),
+    ).not.toBeInTheDocument();
+    await selectOption('Review corpus', 'Scientific question answering');
     expect(
       screen.getByRole('link', { name: 'Source passages ↔ Supporting passages' }),
     ).toBeInTheDocument();
     expect(
-      screen.queryByRole('link', { name: 'RAG ↔ Retrieval-Augmented Generation' }),
-    ).not.toBeInTheDocument();
+      screen.getByRole('link', { name: 'RAG ↔ Retrieval-Augmented Generation' }),
+    ).toBeInTheDocument();
   });
 });
 
@@ -100,6 +106,36 @@ describe('curation review detail', () => {
     fireEvent.click(within(confirmation).getByRole('button', { name: 'Preview decision' }));
     expect(await screen.findByText('Preview only. No review was submitted.')).toBeInTheDocument();
     expect(screen.getByText('Open', { selector: '.ant-tag' })).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Decision reason'), {
+      target: { value: 'A revised reason needs a new preview.' },
+    });
+    expect(screen.queryByText('Preview only. No review was submitted.')).not.toBeInTheDocument();
+  });
+
+  it('resets fields and preview feedback when navigating directly to a different review', async () => {
+    renderCuration('/curation/review/rag-alias', true);
+    await readyForm();
+    fireEvent.change(screen.getByLabelText('Canonical name'), {
+      target: { value: 'An unfinished canonical name' },
+    });
+    fireEvent.change(screen.getByLabelText('Decision reason'), {
+      target: { value: 'This reason applies only to the alias issue.' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
+    const confirmation = await screen.findByRole('dialog');
+    fireEvent.click(within(confirmation).getByRole('button', { name: 'Preview decision' }));
+    expect(await screen.findByText('Preview only. No review was submitted.')).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    fireEvent.click(screen.getByRole('link', { name: 'Open next review' }));
+    await waitFor(() =>
+      expect(screen.getByLabelText('Canonical name')).toHaveValue('Evidence graph'),
+    );
+    expect(screen.getByRole('textbox', { name: /^Aliases/ })).toHaveValue(
+      'Source-backed concept graph',
+    );
+    expect(screen.getByLabelText('Decision reason')).toHaveValue('');
+    expect(screen.queryByText('Preview only. No review was submitted.')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Merge entities/ })).not.toBeInTheDocument();
   });
 
   it('supports cancelling a relation correction while preserving the proposal fields', async () => {

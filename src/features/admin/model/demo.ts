@@ -8,9 +8,13 @@ export interface DemoUser {
   status: AccountStatus;
   joined: string;
 }
+export const roleLabels: Record<AccountRole, string> = {
+  RESEARCHER: 'Researcher',
+  ADMIN: 'Administrator',
+};
 export const roleOptions = [
-  { value: 'RESEARCHER', label: 'Researcher' },
-  { value: 'ADMIN', label: 'Administrator' },
+  { value: 'RESEARCHER', label: roleLabels.RESEARCHER },
+  { value: 'ADMIN', label: roleLabels.ADMIN },
 ];
 export const accountStatusOptions = [
   { value: 'ACTIVE', label: 'Active' },

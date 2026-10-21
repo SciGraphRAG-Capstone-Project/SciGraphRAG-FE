@@ -110,4 +110,26 @@ describe('PaperLibrary', () => {
       ),
     ).toBeInTheDocument();
   });
+
+  it('normalizes pasted identifiers and clears an outdated import preview when the input changes', async () => {
+    renderLibrary();
+    fireEvent.click(screen.getByRole('button', { name: /Add papers/ }));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.mouseDown(within(dialog).getByRole('combobox', { name: 'Import method' }));
+    fireEvent.click(
+      screen.getByText('Import from arXiv', { selector: '.ant-select-item-option-content' }),
+    );
+    const identifier = within(dialog).getByLabelText('arXiv identifier');
+    fireEvent.change(identifier, { target: { value: '2601.01234' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Preview import' }));
+    expect(await within(dialog).findByText('Sample import preview')).toBeInTheDocument();
+    fireEvent.change(identifier, { target: { value: ' 2602.01234v2 ' } });
+    expect(within(dialog).queryByText('Sample import preview')).not.toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Preview import' }));
+    expect(
+      await within(dialog).findByText(
+        'Import preview for arXiv 2602.01234v2. Nothing was fetched or added to your library.',
+      ),
+    ).toBeInTheDocument();
+  });
 });

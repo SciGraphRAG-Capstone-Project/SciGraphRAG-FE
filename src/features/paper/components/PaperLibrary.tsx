@@ -242,7 +242,13 @@ export function PaperLibrary() {
             description="Files and identifiers stay in this browser session. This dialog does not upload, fetch, or process papers."
           />
         </div>
-        <Form form={form} layout="vertical" onFinish={previewImport} requiredMark="optional">
+        <Form
+          form={form}
+          layout="vertical"
+          onFinish={previewImport}
+          onValuesChange={() => setImportNotice('')}
+          requiredMark="optional"
+        >
           <Form.Item label="Import method">
             <Select
               aria-label="Import method"
@@ -289,6 +295,7 @@ export function PaperLibrary() {
             <Form.Item
               name="identifier"
               label="arXiv identifier"
+              normalize={(value: string) => value.trim()}
               rules={[
                 {
                   required: true,

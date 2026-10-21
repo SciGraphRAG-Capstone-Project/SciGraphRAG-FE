@@ -30,6 +30,8 @@ export function GraphExplorer() {
       layout: { name: 'preset', padding: 60 },
       minZoom: 0.25,
       maxZoom: 2.5,
+      // Canvas highlighting and source details share one controlled selection.
+      autounselectify: true,
       style: [
         {
           selector: 'node',
@@ -77,7 +79,7 @@ export function GraphExplorer() {
           },
         },
         {
-          selector: ':selected',
+          selector: '.is-selected',
           style: {
             'border-color': token.colorPrimaryBorder,
             'border-width': 10,
@@ -115,14 +117,14 @@ export function GraphExplorer() {
   useEffect(() => {
     const graph = graphRef.current;
     if (!graph) return;
-    graph.elements().removeClass('selected-path dimmed').unselect();
+    graph.elements().removeClass('selected-path dimmed is-selected');
     if (path) graph.edges().addClass('selected-path');
     if (filter !== 'All concepts')
       graph
         .nodes()
         .filter((item) => item.data('kind') !== filter)
         .addClass('dimmed');
-    graph.getElementById(selected).select();
+    graph.getElementById(selected).addClass('is-selected');
   }, [selected, filter, path, token]);
 
   function findConcept() {
@@ -260,6 +262,7 @@ export function GraphExplorer() {
                 key={item.id}
                 size="small"
                 type={selected === item.id ? 'primary' : 'default'}
+                aria-pressed={selected === item.id}
                 onClick={() => setSelected(item.id)}
               >
                 {item.id === 'rag' ? 'RAG' : item.label}
@@ -286,7 +289,7 @@ export function GraphExplorer() {
             Aliases → Entity resolution → RAG → Source passages → Evidence graph → Answer
             traceability
           </p>
-          <Space wrap>
+          <Space wrap className="graph-path-sources">
             {demoPapers
               .filter((item) => item.status === 'Ready')
               .map((item) => (

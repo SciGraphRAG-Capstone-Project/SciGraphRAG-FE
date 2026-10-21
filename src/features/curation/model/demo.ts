@@ -55,7 +55,7 @@ export const reviewIssues: ReviewIssue[] = [
     id: 'source-alias',
     title: 'Source passages ↔ Supporting passages',
     type: 'Entity duplicate',
-    corpus: 'Evaluation methods',
+    corpus: 'Scientific question answering',
     status: 'Open',
     reason: 'Review the meaning of these terms in context before treating them as interchangeable.',
     canonicalName: 'Source passages',

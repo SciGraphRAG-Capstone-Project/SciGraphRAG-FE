@@ -1,6 +1,6 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { ConfigProvider } from 'antd';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom';
 import { ResearchWorkspace } from './ResearchWorkspace';
 import { SavedResearch } from './SavedResearch';
 
@@ -8,9 +8,22 @@ function renderWorkspace(question = 'synthesis') {
   return render(
     <ConfigProvider virtual={false} theme={{ token: { motion: false } }}>
       <MemoryRouter initialEntries={[`/workspace?question=${question}`]}>
-        <ResearchWorkspace />
+        <WorkspaceNavigation />
       </MemoryRouter>
     </ConfigProvider>,
+  );
+}
+
+function WorkspaceNavigation() {
+  const navigate = useNavigate();
+  const location = useLocation();
+  return (
+    <>
+      <button onClick={() => navigate(-1)}>Previous question</button>
+      <button onClick={() => navigate(1)}>Next question</button>
+      <div data-testid="workspace-location">{location.pathname + location.search}</div>
+      <ResearchWorkspace />
+    </>
   );
 }
 
@@ -20,6 +33,61 @@ function choosePreview(label: string) {
 }
 
 describe('research workspace', () => {
+  it('keeps an opened corpus selector focused while the initial question settles', async () => {
+    renderWorkspace('concept');
+    const corpus = screen.getByRole('combobox', { name: 'Research corpus' });
+    act(() => corpus.focus());
+    fireEvent.mouseDown(corpus);
+    await act(async () => {
+      await new Promise<number>((resolve) => requestAnimationFrame(resolve));
+    });
+    expect(corpus).toHaveFocus();
+    expect(corpus).toHaveAttribute('aria-expanded', 'true');
+  });
+
+  it('keeps the selected question and browser history in sync', async () => {
+    renderWorkspace('concept');
+    fireEvent.click(screen.getByRole('button', { name: /How could resolving aliases/ }));
+    await waitFor(() =>
+      expect(screen.getByTestId('workspace-location')).toHaveTextContent(
+        '/workspace?question=multihop',
+      ),
+    );
+    expect(
+      screen.getByRole('heading', {
+        name: 'Consistent concept names help connect evidence without discarding its origin.',
+      }),
+    ).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Previous question' }));
+    expect(
+      await screen.findByRole('heading', {
+        name: 'Retrieval supplies the context. Provenance lets a reader return to it.',
+      }),
+    ).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Next question' }));
+    expect(
+      await screen.findByRole('heading', {
+        name: 'Consistent concept names help connect evidence without discarding its origin.',
+      }),
+    ).toBeVisible();
+  });
+
+  it('clears the previous answer save marker when another question is submitted', async () => {
+    renderWorkspace();
+    fireEvent.click(screen.getByRole('button', { name: 'Save answer' }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Research question' }), {
+      target: { value: 'What supports this explanation?' },
+    });
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Send question' })).toBeEnabled(),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Send question' }));
+    expect(await screen.findByText(/No AI request has been sent/)).toBeVisible();
+    choosePreview('Answer');
+    expect(screen.getByRole('button', { name: 'Save answer' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Unsave answer' })).not.toBeInTheDocument();
+  });
+
   it('opens the cited passage and switches back to Passage when a path source is selected', async () => {
     renderWorkspace();
     fireEvent.click(screen.getAllByRole('button', { name: 'Open reference 2' })[0]);

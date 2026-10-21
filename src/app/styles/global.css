@@ -165,6 +165,8 @@ p {
   width: 240px;
   display: flex;
   flex-direction: column;
+  overflow-y: auto;
+  overflow-x: hidden;
   background: var(--surface);
   border-right: 1px solid var(--border);
   padding: 0 12px;
@@ -176,6 +178,7 @@ p {
 }
 .brand {
   height: 88px;
+  flex-shrink: 0;
   display: flex;
   align-items: center;
   gap: 11px;
@@ -193,6 +196,7 @@ p {
   color: var(--accent);
 }
 .project-label {
+  flex-shrink: 0;
   margin: 5px 2px 28px;
   padding: 14px 12px;
   border: 1px solid var(--border);
@@ -230,12 +234,26 @@ p {
   margin: 0 14px 13px;
 }
 .sidebar .ant-menu {
+  flex-shrink: 0;
+  width: 100%;
   background: transparent;
   border-inline-end: 0 !important;
   font-size: 13px;
 }
 .sidebar .ant-menu-item {
   margin-block: 5px;
+}
+.sidebar.is-collapsed .brand {
+  justify-content: center;
+  padding-inline: 0;
+}
+.sidebar.is-collapsed .project-label {
+  justify-content: center;
+  padding-inline: 0;
+}
+.sidebar.is-collapsed .ant-menu-item {
+  justify-content: center;
+  padding-inline: 0;
 }
 .sidebar-bottom {
   margin-top: auto;
@@ -408,6 +426,16 @@ p {
   margin: 0;
   font-size: 12px;
   color: var(--muted);
+}
+.graph-path-sources,
+.graph-path-sources .ant-space-item {
+  min-width: 0;
+  max-width: 100%;
+}
+.graph-path-sources .ant-tag {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 @media (min-width: 1600px) {
   #main-content {

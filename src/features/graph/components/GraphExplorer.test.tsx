@@ -22,6 +22,11 @@ test('graph search and accessible concept selection present matching source deta
     within(details).getByText('Entity Resolution in Cross-Paper Literature Analysis'),
   ).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'RAG' }));
+  expect(screen.getByRole('button', { name: 'RAG' })).toHaveAttribute('aria-pressed', 'true');
+  expect(screen.getByRole('button', { name: 'Entity resolution' })).toHaveAttribute(
+    'aria-pressed',
+    'false',
+  );
   expect(
     within(details).getByRole('heading', { name: 'Retrieval-Augmented Generation' }),
   ).toBeInTheDocument();

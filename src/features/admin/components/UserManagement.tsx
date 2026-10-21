@@ -5,6 +5,7 @@ import { PageHeading } from '@/shared/components/PageHeading';
 import {
   accountStatusOptions,
   demoUsers,
+  roleLabels,
   roleOptions,
   statusColors,
   statusLabels,
@@ -16,8 +17,11 @@ export function UserManagement() {
   const [search, setSearch] = useState('');
   const [selected, setSelected] = useState<DemoUser | null>(null);
   const [previewed, setPreviewed] = useState(false);
+  const normalizedSearch = search.trim().toLowerCase();
   const users = demoUsers.filter((user) =>
-    `${user.name} ${user.email} ${user.role}`.toLowerCase().includes(search.toLowerCase()),
+    `${user.name} ${user.email} ${user.role} ${roleLabels[user.role]}`
+      .toLowerCase()
+      .includes(normalizedSearch),
   );
   return (
     <div className="page-stack admin-page">
@@ -66,8 +70,7 @@ export function UserManagement() {
             {
               title: 'Account role',
               dataIndex: 'role',
-              render: (role: DemoUser['role']) =>
-                role === 'ADMIN' ? 'Administrator' : 'Researcher',
+              render: (role: DemoUser['role']) => roleLabels[role],
             },
             {
               title: 'Status',
