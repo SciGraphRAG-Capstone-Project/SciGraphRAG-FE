@@ -1,0 +1,71 @@
+.admin-person {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.admin-person strong,
+.admin-person span:not(.ant-avatar),
+.admin-job strong,
+.admin-job span {
+  display: block;
+}
+.admin-person strong,
+.admin-job strong {
+  color: var(--text);
+  font-weight: 550;
+}
+.admin-person div > span,
+.admin-job > span {
+  color: var(--muted);
+  font-size: 12px;
+  margin-top: 5px;
+}
+.admin-table-note {
+  margin: 0;
+  padding: 16px 24px;
+  border-top: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 12px;
+}
+.admin-form-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+}
+.admin-feedback {
+  margin-top: 16px;
+}
+.admin-drawer-title {
+  margin-top: 20px;
+}
+.admin-settings {
+  max-width: 800px;
+}
+.admin-settings-section {
+  padding: 28px;
+}
+.admin-settings-section h2 {
+  margin-bottom: 8px;
+}
+.admin-settings-section .ant-form {
+  max-width: 550px;
+  margin-top: 24px;
+}
+.admin-field-label {
+  display: block;
+  font-size: 14px;
+  margin-bottom: 8px;
+  color: var(--text);
+}
+@media (max-width: 700px) {
+  .admin-form-row {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+  .admin-settings-section {
+    padding: 20px;
+  }
+  .admin-table-note {
+    padding: 16px;
+  }
+}

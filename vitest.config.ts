@@ -1,0 +1,24 @@
+import { mergeConfig } from 'vite';
+import { defineConfig } from 'vitest/config';
+import viteConfig from './vite.config';
+
+export default mergeConfig(
+  viteConfig,
+  defineConfig({
+    test: {
+      environment: 'jsdom',
+      globals: true,
+      maxWorkers: 1,
+      testTimeout: 30000,
+      include: ['src/**/*.test.{ts,tsx}', 'tests/integration/**/*.test.{ts,tsx}'],
+      setupFiles: ['./tests/integration/setup.ts'],
+      coverage: {
+        provider: 'v8',
+        include: ['src/**/*.{ts,tsx}'],
+        exclude: ['src/**/*.test.*', 'src/**/*.d.ts', 'src/main.tsx'],
+        reporter: ['text', 'lcovonly'],
+        thresholds: { lines: 80, branches: 70, functions: 80, statements: 80 },
+      },
+    },
+  }),
+);

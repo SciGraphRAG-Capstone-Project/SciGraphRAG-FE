@@ -147,3 +147,9 @@ vite.config.ts.timestamp-*
 
 # Turbo Repo
 .turbo
+
+# Frontend generated output
+coverage-*/
+playwright-report/
+test-results/
+
