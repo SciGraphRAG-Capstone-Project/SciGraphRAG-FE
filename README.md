@@ -13,7 +13,7 @@ npm.cmd ci
 npm.cmd run dev
 ```
 
-Open the local URL printed by Vite, normally `http://localhost:5173`. On macOS/Linux or Command Prompt, `npm` can be used in place of `npm.cmd`.
+Open `http://localhost:5173`. Vite stops if that port is occupied so the origin does not silently change. On macOS/Linux or Command Prompt, `npm` can be used in place of `npm.cmd`.
 
 The visual prototype works without a backend. All papers, passages, answers, graph connections, and saved research entries are clearly labeled fictional examples. Import dialogs only preview local selections; no files or arXiv identifiers are uploaded or fetched.
 
@@ -73,11 +73,17 @@ Sample content lives apart from screen components in `src/entities/paper/demo.ts
 
 `.env.example` documents the public Gateway origin. Copy it to `.env.local` only when local configuration is needed; never put secrets in a `VITE_*` variable.
 
-The shared Axios client uses `VITE_API_BASE_URL`, defaulting to `http://localhost:8080`. Requests must use full public paths such as `/api/v1/projects`. The client rejects other paths and arbitrary origins, applies a bounded timeout, enables credentialed requests, and exposes safe errors. Browser components must not call internal AI endpoints or create separate transport clients.
+The shared Axios client uses `VITE_API_BASE_URL`, defaulting to `http://localhost:8080` as a future Gateway example. Core defaults to port `8080` in the local setup; `gateway-service` has no runnable implementation yet. Core's local Swagger URL is for developer inspection. Keep browser integration deferred until a public Gateway is available.
+
+Requests must use full public paths such as `/api/v1/projects`. The client rejects other paths and arbitrary origins, applies a bounded timeout, enables credentialed requests, and exposes safe errors. For `422 VALIDATION_ERROR`, it also preserves bounded `field`/`reason` details for future form feedback, discarding rejected values and transport internals. Feature forms must match known fields and render feedback as text. Browser components must not call internal AI endpoints or create separate transport clients.
+
+The backend's configured frontend origin defaults to `CORE_WEB_ORIGIN=http://localhost:5173`. Future Gateway CORS and cookie-origin settings must allow that exact origin. Keep the same hostname and scheme across the frontend and Gateway for the planned `SameSite=Strict` cookie flow; `localhost` and `127.0.0.1` are different hosts. Playwright's `127.0.0.1:4173` server is for offline UI tests.
 
 Feature endpoint functions will use this shared client. TanStack Query owns remote data and loading/cache/mutation state; Ant Design Form owns interactive form state. The current screen examples use local demo data and do not represent working API integration.
 
 Real sign-in, in-memory access-token handling, cookie refresh, coordinated `401` recovery, and server authorization remain integration work. The current client deliberately strips caller-supplied authorization headers. Do not add browser token storage or treat preview navigation as an access-control boundary.
+
+See [backend alignment notes](docs/backend-alignment.md) for the checked repository revisions, implemented authentication routes, and contract discrepancies to resolve before connecting the frontend.
 
 ## Checks
 

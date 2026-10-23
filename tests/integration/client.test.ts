@@ -22,7 +22,10 @@ describe('Shared Gateway client', () => {
     const response = await api.get('/api/v1/plans', {
       withCredentials: false,
       timeout: 0,
-      headers: { Authorization: 'Bearer caller-value', 'X-Service-Secret': 'caller-value' },
+      headers: {
+        Authorization: 'Bearer caller-value',
+        'X-Service-Secret': 'caller-value',
+      },
     });
     expect(response.config.withCredentials).toBe(true);
     expect(response.config.timeout).toBe(20_000);
@@ -55,7 +58,10 @@ describe('Shared Gateway client', () => {
     const adapter = vi.fn();
     const client = createApiClient(origin);
     await expect(
-      client.get('/api/v1/plans', { baseURL: 'https://other.example', adapter }),
+      client.get('/api/v1/plans', {
+        baseURL: 'https://other.example',
+        adapter,
+      }),
     ).rejects.toMatchObject({ code: 'CLIENT_REQUEST_BLOCKED' });
     expect(adapter).not.toHaveBeenCalled();
   });
@@ -125,11 +131,174 @@ describe('Shared Gateway client', () => {
     expect(requests).toBe(1);
   });
 
+  it('preserves validation fields and plain-text reasons without rejected values or extra properties', async () => {
+    server.use(
+      http.post(`${origin}/api/v1/auth/register`, () =>
+        HttpResponse.json(
+          {
+            code: 422,
+            errorCode: 'VALIDATION_ERROR',
+            message: 'Request validation failed',
+            path: '/api/v1/auth/register',
+            timestamp: '2026-10-23T18:00:00Z',
+            details: [
+              {
+                field: 'email',
+                reason: 'Enter an email address.',
+                rejectedValue: 'private-input',
+                internalTrace: 'private-trace',
+              },
+              {
+                field: 'displayName',
+                reason: '<strong>Choose a display name.</strong>',
+              },
+            ],
+          },
+          { status: 422 },
+        ),
+      ),
+    );
+    const error: unknown = await createApiClient(origin)
+      .post('/api/v1/auth/register', {})
+      .catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(ApiError);
+    expect(error).toMatchObject({ code: 'VALIDATION_ERROR', status: 422 });
+    if (!(error instanceof ApiError)) throw new Error('Expected a normalized API error');
+    expect(error.details).toEqual([
+      { field: 'email', reason: 'Enter an email address.' },
+      {
+        field: 'displayName',
+        reason: '<strong>Choose a display name.</strong>',
+      },
+    ]);
+    expect(JSON.stringify(error)).not.toMatch(
+      /private-input|private-trace|rejectedValue|internalTrace/,
+    );
+  });
+
+  it('drops malformed, oversized, and control-character validation entries while retaining valid entries', async () => {
+    const boundaryDetail = { field: 'f'.repeat(200), reason: 'r'.repeat(500) };
+    const unicodeBoundaryDetail = { field: '𐐀'.repeat(200), reason: '🙂'.repeat(500) };
+    server.use(
+      http.post(`${origin}/api/v1/auth/register`, () =>
+        HttpResponse.json(
+          {
+            errorCode: 'VALIDATION_ERROR',
+            details: [
+              null,
+              [],
+              'invalid',
+              {},
+              { field: 1, reason: 'Invalid field' },
+              { field: 'email', reason: null },
+              { field: '', reason: 'Missing field' },
+              { field: '   ', reason: 'Missing field' },
+              { field: 'email', reason: '' },
+              { field: 'email', reason: '   ' },
+              { field: 'f'.repeat(201), reason: 'Too long' },
+              { field: 'email', reason: 'r'.repeat(501) },
+              { field: '𐐀'.repeat(201), reason: 'Too long' },
+              { field: 'email', reason: '🙂'.repeat(501) },
+              { field: 'email\u0000', reason: 'Contains a control character' },
+              { field: 'email', reason: 'Invalid\r\nvalue' },
+              { field: 'email', reason: 'Invalid\u007fvalue' },
+              { field: 'email', reason: 'Invalid\u0085value' },
+              boundaryDetail,
+              unicodeBoundaryDetail,
+              { field: 'email', reason: 'Enter an email address.' },
+            ],
+          },
+          { status: 422 },
+        ),
+      ),
+    );
+    await expect(createApiClient(origin).post('/api/v1/auth/register', {})).rejects.toMatchObject({
+      details: [
+        boundaryDetail,
+        unicodeBoundaryDetail,
+        { field: 'email', reason: 'Enter an email address.' },
+      ],
+    });
+  });
+
+  it('retains at most 50 validation details and discards a response exceeding that client bound', async () => {
+    const details = Array.from({ length: 50 }, (_, index) => ({
+      field: `items[${index}].name`,
+      reason: 'Enter a name.',
+    }));
+    server.use(
+      http.post(`${origin}/api/v1/auth/register`, () =>
+        HttpResponse.json({ errorCode: 'VALIDATION_ERROR', details }, { status: 422 }),
+      ),
+    );
+    await expect(createApiClient(origin).post('/api/v1/auth/register', {})).rejects.toMatchObject({
+      details,
+    });
+    server.use(
+      http.post(`${origin}/api/v1/auth/register`, () =>
+        HttpResponse.json(
+          { errorCode: 'VALIDATION_ERROR', details: [...details, details[0]] },
+          { status: 422 },
+        ),
+      ),
+    );
+    await expect(createApiClient(origin).post('/api/v1/auth/register', {})).rejects.toMatchObject({
+      details: [],
+    });
+  });
+
+  it.each([undefined, null, {}, 'invalid'])(
+    'ignores a missing or malformed detail list: %s',
+    async (details) => {
+      server.use(
+        http.post(`${origin}/api/v1/auth/register`, () =>
+          HttpResponse.json({ errorCode: 'VALIDATION_ERROR', details }, { status: 422 }),
+        ),
+      );
+      await expect(createApiClient(origin).post('/api/v1/auth/register', {})).rejects.toMatchObject(
+        {
+          details: [],
+        },
+      );
+    },
+  );
+
+  it.each([
+    [400, 'VALIDATION_ERROR'],
+    [422, 'ACCESS_DENIED'],
+    [403, 'ACCESS_DENIED'],
+    [500, 'VALIDATION_ERROR'],
+  ])(
+    'does not retain field details for a non-validation error: %s %s',
+    async (status, errorCode) => {
+      server.use(
+        http.post(`${origin}/api/v1/auth/register`, () =>
+          HttpResponse.json(
+            {
+              errorCode,
+              details: [{ field: 'email', reason: 'Enter an email address.' }],
+            },
+            { status: Number(status) },
+          ),
+        ),
+      );
+      await expect(createApiClient(origin).post('/api/v1/auth/register', {})).rejects.toMatchObject(
+        {
+          details: [],
+        },
+      );
+      expect(new ApiError('NETWORK_ERROR').details).toEqual([]);
+    },
+  );
+
   it('sanitizes malformed server errors and correlation values', async () => {
     server.use(
       http.get(`${origin}/api/v1/plans`, () =>
         HttpResponse.json(
-          { errorCode: 'raw stack trace', correlationId: '<script>secret</script>' },
+          {
+            errorCode: 'raw stack trace',
+            correlationId: '<script>secret</script>',
+          },
           { status: 500 },
         ),
       ),

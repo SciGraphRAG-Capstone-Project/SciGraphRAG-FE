@@ -1,10 +1,43 @@
 import axios, { type AxiosInstance } from 'axios';
 
+export interface ApiValidationDetail {
+  readonly field: string;
+  readonly reason: string;
+}
+
+// Client retention bound; the contract does not specify a maximum detail count.
+const MAX_VALIDATION_DETAILS = 50;
+
+function isValidationText(value: unknown, maxLength: number): value is string {
+  return (
+    typeof value === 'string' &&
+    value.length <= maxLength * 2 &&
+    Array.from(value).length <= maxLength &&
+    Boolean(value.trim()) &&
+    !/\p{Cc}/u.test(value)
+  );
+}
+
+function decodeValidationDetails(value: unknown): readonly ApiValidationDetail[] {
+  if (!Array.isArray(value) || value.length > MAX_VALIDATION_DETAILS) return [];
+
+  return value.flatMap((entry: unknown) => {
+    if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) return [];
+    const { field, reason } = entry as Record<string, unknown>;
+    if (!isValidationText(field, 200) || !isValidationText(reason, 500)) {
+      return [];
+    }
+    // Still untrusted text: features match known fields and render reasons as plain text.
+    return [{ field, reason }];
+  });
+}
+
 export class ApiError extends Error {
   constructor(
     readonly code: string,
     readonly status = 0,
     readonly correlationId?: string,
+    readonly details: readonly ApiValidationDetail[] = [],
   ) {
     super(
       status === 401
@@ -32,7 +65,11 @@ export function createApiClient(gatewayOrigin: string): AxiosInstance {
   ) {
     throw new ApiError('CLIENT_CONFIGURATION_ERROR');
   }
-  const client = axios.create({ baseURL: gateway.origin, timeout: 20_000, withCredentials: true });
+  const client = axios.create({
+    baseURL: gateway.origin,
+    timeout: 20_000,
+    withCredentials: true,
+  });
   client.interceptors.request.use((config) => {
     const path = config.url ?? '';
     const pathname = path.split('?')[0];
@@ -76,7 +113,9 @@ export function createApiClient(gatewayOrigin: string): AxiosInstance {
         /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(body.correlationId)
           ? body.correlationId
           : undefined;
-      return Promise.reject(new ApiError(code, status, correlationId));
+      const details =
+        status === 422 && code === 'VALIDATION_ERROR' ? decodeValidationDetails(body.details) : [];
+      return Promise.reject(new ApiError(code, status, correlationId, details));
     },
   );
   return client;
