@@ -2,6 +2,7 @@ import type { CytoscapeOptions } from 'cytoscape';
 import { ConfigProvider } from 'antd';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { GraphExplorer } from './GraphExplorer';
+import { MemoryRouter } from 'react-router-dom';
 
 vi.mock('cytoscape', async () => {
   const actual = await vi.importActual<{ default: typeof import('cytoscape') }>('cytoscape');
@@ -14,7 +15,9 @@ vi.mock('cytoscape', async () => {
 test('graph search and accessible concept selection present matching source details', () => {
   render(
     <ConfigProvider virtual={false} theme={{ token: { motion: false } }}>
-      <GraphExplorer />
+      <MemoryRouter>
+        <GraphExplorer />
+      </MemoryRouter>
     </ConfigProvider>,
   );
   const details = screen.getByRole('complementary', { name: 'Graph selection details' });
@@ -50,7 +53,9 @@ test('graph search and accessible concept selection present matching source deta
 test('graph filters, connection selection and example path can be previewed independently', () => {
   render(
     <ConfigProvider virtual={false} theme={{ token: { motion: false } }}>
-      <GraphExplorer />
+      <MemoryRouter>
+        <GraphExplorer />
+      </MemoryRouter>
     </ConfigProvider>,
   );
   fireEvent.click(screen.getByRole('switch', { name: 'Highlight example path' }));

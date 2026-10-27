@@ -1,5 +1,5 @@
-import { useRef, useState } from 'react';
-import { NavLink, useLocation, useNavigate } from 'react-router-dom';
+import { useEffect, useRef, useState, type MouseEvent } from 'react';
+import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { Button, Drawer, Menu, Select, Tag, Tooltip } from 'antd';
 import {
   ApartmentOutlined,
@@ -15,17 +15,55 @@ import {
   SunOutlined,
   TeamOutlined,
   UnorderedListOutlined,
+  FolderOpenOutlined,
+  DatabaseOutlined,
+  DeploymentUnitOutlined,
+  CompassOutlined,
+  ClusterOutlined,
+  DownloadOutlined,
+  CreditCardOutlined,
 } from '@ant-design/icons';
 import { useAppTheme } from '../providers/theme-context';
 import { RouteContent } from '../router/RouteContent';
 import { focusMainContent } from '../router/route-focus';
 import { routeTitle } from '../router/route-metadata';
+import { usePreviewProjects } from '@/entities/project';
+import { ProjectPreviewContent } from './ProjectPreviewContent';
+import { usePreviewProfile } from '@/entities/profile';
+
+function AccountNavigation({
+  onNavigate,
+}: {
+  onNavigate?: (event: MouseEvent<HTMLAnchorElement>) => void;
+}) {
+  return (
+    <nav className="account-shortcuts" aria-label="Account navigation">
+      <Link to="/profile" onClick={onNavigate}>
+        Your profile
+      </Link>
+      <Link to="/invitations" onClick={onNavigate}>
+        Invitations
+      </Link>
+      <Link to="/login" onClick={onNavigate}>
+        Sign in preview
+      </Link>
+    </nav>
+  );
+}
 
 const researchNavigation = [
   { key: '/workspace', label: 'Research workspace', icon: <BulbOutlined /> },
   { key: '/papers', label: 'Paper library', icon: <BookOutlined /> },
   { key: '/graph', label: 'Graph explorer', icon: <ApartmentOutlined /> },
   { key: '/saved', label: 'Saved research', icon: <StarOutlined /> },
+  { key: '/projects', label: 'Research projects', icon: <FolderOpenOutlined /> },
+  { key: '/corpora', label: 'Paper collections', icon: <DatabaseOutlined /> },
+  { key: '/builds', label: 'Graph builds', icon: <DeploymentUnitOutlined /> },
+  { key: '/jobs', label: 'Project jobs', icon: <UnorderedListOutlined /> },
+  { key: '/communities', label: 'Communities & trends', icon: <ClusterOutlined /> },
+  { key: '/discovery', label: 'Hidden connections', icon: <CompassOutlined /> },
+  { key: '/exports', label: 'Graph exports', icon: <DownloadOutlined /> },
+  { key: '/billing/plans', label: 'Plans & billing', icon: <CreditCardOutlined /> },
 ];
 const roleViews = {
   researcher: { label: 'Researcher', section: 'Research', navigation: researchNavigation },
@@ -41,6 +79,11 @@ const roleViews = {
       { key: '/admin/users', label: 'User management', icon: <TeamOutlined /> },
       { key: '/admin/monitor', label: 'System monitor', icon: <UnorderedListOutlined /> },
       { key: '/admin/settings', label: 'Settings', icon: <ControlOutlined /> },
+      { key: '/admin/plans', label: 'Plan administration', icon: <CreditCardOutlined /> },
+      { key: '/admin/subscriptions', label: 'Subscriptions', icon: <CreditCardOutlined /> },
+      { key: '/admin/payments', label: 'Payments', icon: <CreditCardOutlined /> },
+      { key: '/admin/credits', label: 'Credit adjustments', icon: <ControlOutlined /> },
+      { key: '/admin/reconciliation', label: 'Reconciliation', icon: <AuditOutlined /> },
     ],
   },
 };
@@ -50,16 +93,51 @@ export function AppLayout() {
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const mobileNavigationPending = useRef(false);
+  const mobileTrigger = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    if (mobileOpen || !mobileTrigger.current) return;
+    // Restore focus after Drawer releases its focus trap, including an early Escape
+    // before the opening animation has finished.
+    if (mobileNavigationPending.current) focusMainContent();
+    else mobileTrigger.current.focus({ preventScroll: true });
+    mobileNavigationPending.current = false;
+  }, [mobileOpen]);
   const { dark, toggleTheme } = useAppTheme();
   const { pathname } = useLocation();
   const navigate = useNavigate();
+  const { projects, activeProject, selectProject } = usePreviewProjects();
+  const { profile } = usePreviewProfile();
+  const initials = profile.name
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0])
+    .join('')
+    .toUpperCase();
+  function closeAfterNavigation(event: MouseEvent<HTMLAnchorElement>) {
+    if (event.button !== 0 || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey)
+      return;
+    mobileNavigationPending.current = mobileOpen;
+    setMobileOpen(false);
+  }
   const role: DemoRole = pathname.startsWith('/admin/')
     ? 'admin'
     : pathname.startsWith('/curation')
       ? 'curator'
       : 'researcher';
   const { navigation, label, section } = roleViews[role];
-  const activeKey = role === 'curator' ? '/curation' : pathname;
+  const activeKey =
+    role === 'curator'
+      ? '/curation'
+      : pathname.startsWith('/billing/')
+        ? '/billing/plans'
+        : pathname.startsWith('/projects/')
+          ? '/projects'
+          : pathname.startsWith('/papers/')
+            ? '/papers'
+            : pathname.startsWith('/builds/')
+              ? '/builds'
+              : pathname;
   const menu = (
     <Menu
       mode="inline"
@@ -78,13 +156,7 @@ export function AppLayout() {
       items={navigation.map((item) => ({
         ...item,
         label: (
-          <NavLink
-            to={item.key}
-            onClick={() => {
-              mobileNavigationPending.current = mobileOpen;
-              setMobileOpen(false);
-            }}
-          >
+          <NavLink to={item.key} onClick={closeAfterNavigation}>
             {item.label}
           </NavLink>
         ),
@@ -114,7 +186,7 @@ export function AppLayout() {
           </span>
           {!collapsed && (
             <div>
-              <strong>{role === 'admin' ? 'SciGraph platform' : 'Connected literature'}</strong>
+              <strong>{role === 'admin' ? 'SciGraph platform' : activeProject.name}</strong>
               <span>
                 {role === 'admin' ? 'Administration preview' : 'Sample research collection'}
               </span>
@@ -139,25 +211,22 @@ export function AppLayout() {
               <div className="preview-note">
                 <span className="status-dot" /> {label} preview
               </div>
+              <AccountNavigation />
             </>
           )}
         </div>
       </aside>
       <Drawer
         title="SciGraph"
+        destroyOnHidden
         placement="left"
         open={mobileOpen}
-        focusable={{ focusTriggerAfterClose: !mobileNavigationPending.current }}
+        focusable={{ focusTriggerAfterClose: false }}
         onClose={() => setMobileOpen(false)}
-        afterOpenChange={(open) => {
-          if (!open && mobileNavigationPending.current) {
-            mobileNavigationPending.current = false;
-            focusMainContent();
-          }
-        }}
         styles={{ body: { padding: 12 } }}
       >
         {menu}
+        <AccountNavigation onNavigate={closeAfterNavigation} />
       </Drawer>
       <div className={`app-body ${collapsed ? 'is-expanded' : ''}`}>
         <header className="topbar">
@@ -174,13 +243,31 @@ export function AppLayout() {
               type="text"
               aria-label="Open navigation"
               icon={<MenuOutlined />}
-              onClick={() => setMobileOpen(true)}
+              onClick={(event) => {
+                mobileTrigger.current = event.currentTarget;
+                setMobileOpen(true);
+              }}
             />
             <span className="breadcrumbs">
               {section} <span>/</span> <strong>{routeTitle(pathname)}</strong>
             </span>
           </div>
           <div className="topbar-actions">
+            {role !== 'admin' && (
+              <Select
+                className="account-project-select"
+                aria-label="Selected project"
+                value={activeProject.id}
+                onChange={(id: string) => {
+                  selectProject(id);
+                  navigate(`/projects/${id}`);
+                }}
+                options={projects.map((project) => ({ value: project.id, label: project.name }))}
+              />
+            )}
+            <Link to="/profile" aria-label="Your profile">
+              {initials}
+            </Link>
             <Tag className="preview-tag">Design preview</Tag>
             <Select
               className="demo-role-select"
@@ -206,7 +293,9 @@ export function AppLayout() {
           </div>
         </header>
         <main id="main-content" tabIndex={-1}>
-          <RouteContent />
+          <ProjectPreviewContent>
+            <RouteContent />
+          </ProjectPreviewContent>
         </main>
         <footer className="app-footer">
           <span>SciGraph · Connected scientific research</span>

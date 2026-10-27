@@ -1,11 +1,20 @@
 import { ConfigProvider } from 'antd';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { PaperLibrary } from './PaperLibrary';
+import { MemoryRouter } from 'react-router-dom';
+import { PreviewProjectProvider } from '@/entities/project';
+import { PreviewCorpusProvider } from '@/entities/corpus';
 
 function renderLibrary() {
   render(
     <ConfigProvider virtual={false} theme={{ token: { motion: false } }}>
-      <PaperLibrary />
+      <MemoryRouter>
+        <PreviewProjectProvider>
+          <PreviewCorpusProvider>
+            <PaperLibrary />
+          </PreviewCorpusProvider>
+        </PreviewProjectProvider>
+      </MemoryRouter>
     </ConfigProvider>,
   );
 }

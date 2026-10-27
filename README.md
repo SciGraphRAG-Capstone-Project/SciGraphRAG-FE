@@ -26,6 +26,8 @@ npm.cmd run preview
 
 ## Screen previews
 
+The complete UI inventory and F01–F26 mapping are in [frontend design coverage](docs/ui-coverage.md). The original screens below are joined by authentication, profile, projects/topic profiles, membership/invitations, billing/credits, corpus management, paper validation/lineage, build/job tracking, communities, discovery, exports, review creation, and commercial administration. All remain offline previews.
+
 | Route                  | Screen                                                                                                                                     | Component                                             |
 | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------- |
 | `/workspace`           | Research workspace with example questions, answer citations, evidence passages, supporting paths, conversation history, and preview states | `src/features/graph/components/ResearchWorkspace.tsx` |
@@ -51,16 +53,22 @@ src/
     providers/        Ant Design theme and TanStack Query providers
     router/           Routes and loading boundaries
     styles/           Shared theme, typography, and spacing
-  entities/paper/     Typed fictional paper records
+  entities/           Fictional records and session preview state for projects, corpora, profiles, offers
   features/
-    admin/            Users, system monitor, and settings previews
-    curation/         Review queue and source comparison
-    graph/            Workspace, evidence panel, graph explorer, saved research
-    paper/            Paper library and import preview
+    admin/            Accounts, commercial administration, reconciliation, monitor, settings
+    auth/             Sign-in, registration, email verification
+    billing/          Plans, checkout, subscription, credits, payments
+    corpus/           Collection management and source membership
+    curation/         Review creation, queue, source comparison, decision proposals
+    graph/            Workspace, explorer, communities, discovery, exports, saved research
+    job/              Build snapshots, readiness, project jobs, recovery previews
+    paper/            Paper library, import, source detail, topic validation, lineage
+    profile/          Account profile and sign-out preview
+    project/          Project lifecycle, topic versions, members, invitations, permissions
   pages/              Route-level fallback screens
   shared/
     api/client/       Gateway HTTP client and safe errors
-    components/       Reusable page heading
+    components/       Page headings, preview surfaces, feedback, statistics
   main.tsx            React entry point
 tests/
   integration/        Test environment and boundary tests

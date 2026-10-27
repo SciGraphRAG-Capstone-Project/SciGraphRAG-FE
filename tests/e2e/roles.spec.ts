@@ -82,7 +82,8 @@ for (const width of [1024, 390]) {
       await expect(drawer).toBeVisible();
       const bounds = await drawer.boundingBox();
       expect(bounds).not.toBeNull();
-      expect(bounds!.width).toBeLessThanOrEqual(width);
+      // Transformed drawer bounds can differ by a fraction of a CSS pixel.
+      expect(bounds!.width).toBeLessThanOrEqual(width + 1);
     }
   });
 }

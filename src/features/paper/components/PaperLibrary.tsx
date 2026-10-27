@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
 import {
   Alert,
   Button,
@@ -16,6 +17,8 @@ import {
 } from 'antd';
 import { FileTextOutlined, InboxOutlined, PlusOutlined } from '@ant-design/icons';
 import { demoPapers, type DemoPaper } from '@/entities/paper/demo';
+import { usePreviewCorpora } from '@/entities/corpus';
+import { usePreviewProjects } from '@/entities/project';
 import { PageHeading } from '@/shared/components/PageHeading';
 import '../paper.css';
 
@@ -24,14 +27,29 @@ const statusColors: Record<DemoPaper['status'], string> = {
   Processing: 'blue',
   'Needs attention': 'orange',
 };
-type ImportMethod = 'pdf' | 'arxiv';
+type ImportMethod = 'pdf' | 'arxiv' | 'semantic' | 'openalex' | 'batch';
 interface ImportValues {
+  corpus: string;
+  source?: string;
   identifier?: string;
+  identifiers?: string;
 }
 
 export function PaperLibrary() {
+  const { activeProject } = usePreviewProjects();
+  const { corpora } = usePreviewCorpora(activeProject.id);
+  const [params, setParams] = useSearchParams();
   const [query, setQuery] = useState('');
-  const [corpus, setCorpus] = useState('all');
+  const requestedCorpus = params.get('corpus') ?? 'all';
+  const collection = corpora.find((item) => item.id === requestedCorpus);
+  const corpus = collection?.id ?? 'all';
+  const setCorpus = (id: string) =>
+    setParams((current) => {
+      const next = new URLSearchParams(current);
+      if (id === 'all') next.delete('corpus');
+      else next.set('corpus', id);
+      return next;
+    });
   const [selected, setSelected] = useState<DemoPaper>();
   const [importOpen, setImportOpen] = useState(false);
   const [method, setMethod] = useState<ImportMethod>('pdf');
@@ -40,9 +58,9 @@ export function PaperLibrary() {
   const [fileError, setFileError] = useState('');
   const [form] = Form.useForm<ImportValues>();
   const normalizedQuery = query.trim().toLowerCase();
-  const papers = demoPapers.filter(
+  const papers = (activeProject.id === 'literature' ? demoPapers : []).filter(
     (paper) =>
-      (corpus === 'all' || corpus === paper.topic) &&
+      (!collection || collection.paperIds.includes(paper.id)) &&
       `${paper.title} ${paper.authors} ${paper.year}`.toLowerCase().includes(normalizedQuery),
   );
 
@@ -52,15 +70,32 @@ export function PaperLibrary() {
     setImportNotice('');
     setFileError('');
     form.resetFields();
+    form.setFieldsValue({ corpus: collection?.id ?? corpora[0]?.id });
     setImportOpen(true);
   }
 
   function previewImport(values: ImportValues) {
     if (method === 'pdf' && files.length === 0) return;
+    if (method === 'batch') {
+      const identifiers = (values.identifiers ?? '')
+        .split('\n')
+        .map((value) => value.trim())
+        .filter(Boolean);
+      if (new Set(identifiers).size !== identifiers.length) {
+        form.setFields([
+          { name: 'identifiers', errors: ['Remove duplicate identifiers before previewing.'] },
+        ]);
+        return;
+      }
+      setImportNotice(
+        `Batch preview for ${identifiers.length} identifiers. Nothing was fetched, charged, or added to your library.`,
+      );
+      return;
+    }
     setImportNotice(
       method === 'pdf'
         ? `${files.length} PDF ${files.length === 1 ? 'file selected' : 'files selected'} for preview. Nothing was uploaded or added to your library.`
-        : `Import preview for arXiv ${values.identifier?.trim()}. Nothing was fetched or added to your library.`,
+        : `Import preview for ${method === 'arxiv' ? 'arXiv' : method === 'semantic' ? 'Semantic Scholar' : 'OpenAlex'} ${values.identifier?.trim()}. Nothing was fetched or added to your library.`,
     );
   }
 
@@ -70,11 +105,24 @@ export function PaperLibrary() {
         title="Paper library"
         description="Your source collection, ready to read and connect."
         actions={
-          <Button type="primary" icon={<PlusOutlined />} onClick={openImport}>
+          <Button
+            type="primary"
+            icon={<PlusOutlined />}
+            onClick={openImport}
+            disabled={activeProject.status !== 'Active'}
+          >
             Add papers
           </Button>
         }
       />
+      {requestedCorpus !== 'all' && !collection && (
+        <Alert
+          showIcon
+          type="warning"
+          title="This collection is unavailable"
+          description={<Link to="/papers">Show all available papers</Link>}
+        />
+      )}
       <section className="surface" aria-label="Paper collection">
         <div className="table-toolbar paper-toolbar">
           <Input.Search
@@ -94,8 +142,7 @@ export function PaperLibrary() {
               style={{ minWidth: 235 }}
               options={[
                 { value: 'all', label: 'All corpora' },
-                { value: 'Scientific question answering', label: 'Scientific question answering' },
-                { value: 'Evaluation methods', label: 'Evaluation methods' },
+                ...corpora.map((item) => ({ value: item.id, label: item.name })),
               ]}
             />
           </Space>
@@ -110,7 +157,13 @@ export function PaperLibrary() {
               <div className="paper-empty">
                 <FileTextOutlined />
                 <h3>No papers found</h3>
-                <p>Try another title, author, year, or corpus.</p>
+                <p>
+                  {activeProject.id === 'literature'
+                    ? 'Try another title, author, year, or corpus.'
+                    : corpora.length
+                      ? 'Preview adding sources to your collection. Imports do not create papers in this demo.'
+                      : 'Create a collection, then preview adding sources to this project.'}
+                </p>
                 <Button
                   onClick={() => {
                     setQuery('');
@@ -185,7 +238,15 @@ export function PaperLibrary() {
               size="small"
               items={[
                 { key: 'year', label: 'Published', children: selected.year },
-                { key: 'corpus', label: 'Corpus', children: selected.topic },
+                {
+                  key: 'corpus',
+                  label: 'Corpora',
+                  children:
+                    corpora
+                      .filter((item) => item.paperIds.includes(selected.id))
+                      .map((item) => item.name)
+                      .join(', ') || 'No collection membership',
+                },
                 { key: 'source', label: 'Collection', children: 'Fictional demo research' },
               ]}
             />
@@ -220,6 +281,7 @@ export function PaperLibrary() {
                 }
               />
             )}
+            <Link to={`/papers/${selected.id}`}>Inspect relevance & processing history →</Link>
           </article>
         )}
       </Drawer>
@@ -229,7 +291,7 @@ export function PaperLibrary() {
         onCancel={() => setImportOpen(false)}
         onOk={() => form.submit()}
         okText="Preview import"
-        okButtonProps={{ disabled: method === 'pdf' && files.length === 0 }}
+        okButtonProps={{ disabled: !corpora.length || (method === 'pdf' && files.length === 0) }}
         destroyOnHidden
         width={580}
       >
@@ -249,11 +311,28 @@ export function PaperLibrary() {
           onValuesChange={() => setImportNotice('')}
           requiredMark="optional"
         >
+          {!corpora.length && (
+            <Alert
+              type="warning"
+              showIcon
+              title="Create a collection first"
+              description={<Link to="/corpora">Open paper collections →</Link>}
+            />
+          )}
+          <Form.Item
+            label="Target corpus"
+            name="corpus"
+            rules={[{ required: true, message: 'Choose a target collection.' }]}
+          >
+            <Select options={corpora.map((item) => ({ value: item.id, label: item.name }))} />
+          </Form.Item>
           <Form.Item label="Import method">
             <Select
               aria-label="Import method"
               value={method}
               onChange={(value: ImportMethod) => {
+                form.resetFields(['identifier', 'identifiers', 'source']);
+                setFiles([]);
                 setMethod(value);
                 setImportNotice('');
                 setFileError('');
@@ -261,6 +340,9 @@ export function PaperLibrary() {
               options={[
                 { value: 'pdf', label: 'Upload PDF files' },
                 { value: 'arxiv', label: 'Import from arXiv' },
+                { value: 'semantic', label: 'Import from Semantic Scholar' },
+                { value: 'openalex', label: 'Import from OpenAlex' },
+                { value: 'batch', label: 'Batch import identifiers' },
               ]}
             />
           </Form.Item>
@@ -291,9 +373,68 @@ export function PaperLibrary() {
                 <p className="ant-upload-hint">PDF · up to 3 sample selections · no upload</p>
               </Upload.Dragger>
             </Form.Item>
+          ) : method === 'batch' ? (
+            <>
+              <Form.Item
+                label="Scholarly source"
+                name="source"
+                initialValue="ARXIV"
+                preserve={false}
+              >
+                <Select
+                  options={['ARXIV', 'SEMANTIC_SCHOLAR', 'OPENALEX'].map((value) => ({
+                    value,
+                    label: value.replaceAll('_', ' '),
+                  }))}
+                />
+              </Form.Item>
+              <Form.Item
+                name="identifiers"
+                preserve={false}
+                label="Paper identifiers"
+                rules={[
+                  { required: true, whitespace: true, message: 'Enter one identifier per line.' },
+                  {
+                    validator(_, value: string | undefined) {
+                      const lines = (value ?? '')
+                        .split('\n')
+                        .map((line) => line.trim())
+                        .filter(Boolean);
+                      return lines.length <= 100 && lines.every((line) => line.length <= 500)
+                        ? Promise.resolve()
+                        : Promise.reject(
+                            new Error('Use at most 100 identifiers, each up to 500 characters.'),
+                          );
+                    },
+                  },
+                ]}
+              >
+                <Input.TextArea
+                  rows={4}
+                  maxLength={50100}
+                  placeholder="One scholarly identifier per line"
+                />
+              </Form.Item>
+            </>
+          ) : method !== 'arxiv' ? (
+            <Form.Item
+              name="identifier"
+              key={method}
+              preserve={false}
+              label={method === 'semantic' ? 'Semantic Scholar identifier' : 'OpenAlex identifier'}
+              normalize={(value: string) => value.trim()}
+              rules={[
+                { required: true, whitespace: true, message: 'Enter a scholarly identifier.' },
+                { max: 500 },
+              ]}
+            >
+              <Input maxLength={500} autoComplete="off" />
+            </Form.Item>
           ) : (
             <Form.Item
               name="identifier"
+              key={method}
+              preserve={false}
               label="arXiv identifier"
               normalize={(value: string) => value.trim()}
               rules={[

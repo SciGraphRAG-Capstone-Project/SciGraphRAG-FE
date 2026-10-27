@@ -23,7 +23,12 @@ export function ReviewQueue() {
       <PageHeading
         title="Review queue"
         description="Inspect source evidence and keep research concepts consistent."
-        actions={<Tag>Project role · Curator</Tag>}
+        actions={
+          <Space wrap>
+            <Tag>Project role · Curator</Tag>
+            <Link to="/reviews/new">New review task</Link>
+          </Space>
+        }
       />
       <div className="curation-context">
         <strong>Connected literature</strong>

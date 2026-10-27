@@ -5,6 +5,7 @@ import 'antd/dist/reset.css';
 import { AppProviders } from './app/providers/AppProviders';
 import { AppRouter } from './app/router/AppRouter';
 import './app/styles/global.css';
+import './app/styles/preview.css';
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

@@ -1,9 +1,23 @@
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import {
+  act,
+  fireEvent,
+  render as renderView,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
+import { StyleProvider } from '@ant-design/cssinjs';
+import type { ReactNode } from 'react';
 import { ConfigProvider } from 'antd';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { AppProviders } from '@/app/providers/AppProviders';
 import { AppLayout } from '@/app/layouts/AppLayout';
 import { AppRouter } from '@/app/router/AppRouter';
+
+function render(content: ReactNode) {
+  // Playwright covers actual styles. Skip JSDOM's costly Ant Design CSS parsing here.
+  return renderView(<StyleProvider mock="server">{content}</StyleProvider>);
+}
 
 // Router transitions and lazy route imports must finish inside the interaction.
 async function clickRoute(element: HTMLElement) {

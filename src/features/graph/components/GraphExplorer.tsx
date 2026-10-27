@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import cytoscape, { type Core, type EventObject } from 'cytoscape';
 import { AimOutlined, MinusOutlined, PlusOutlined, SearchOutlined } from '@ant-design/icons';
 import { Button, Input, Select, Space, Switch, Tag, theme } from 'antd';
@@ -146,6 +147,12 @@ export function GraphExplorer() {
         description="See how concepts connect. Inspect the source behind each step."
         actions={<Tag>Sample graph</Tag>}
       />
+      <nav className="section-links" aria-label="Graph research tools">
+        <Link to="/communities">Communities & trends</Link>
+        <Link to="/discovery">Discover hidden connections</Link>
+        <Link to="/exports">Export graph</Link>
+        <Link to="/reviews/new">Flag for review</Link>
+      </nav>
       <div className="surface table-toolbar">
         <Space wrap>
           <Input
