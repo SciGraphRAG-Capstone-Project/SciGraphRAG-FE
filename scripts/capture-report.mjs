@@ -10,8 +10,26 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const arg = (name) =>
   process.argv.find((value) => value.startsWith(`--${name}=`))?.slice(name.length + 3);
 const origin = arg('origin') ?? 'http://127.0.0.1:4173';
-const output = path.resolve(root, arg('output') ?? 'artifacts/report-screenshots/2026-10-28');
+const reportDate =
+  arg('date') ??
+  new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Bangkok',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date());
+if (!/^\d{4}-\d{2}-\d{2}$/.test(reportDate) || Number.isNaN(Date.parse(reportDate)))
+  throw new Error('Use --date=YYYY-MM-DD.');
+const reportDateLabel = new Intl.DateTimeFormat('en-GB', {
+  timeZone: 'UTC',
+  day: 'numeric',
+  month: 'long',
+  year: 'numeric',
+}).format(new Date(`${reportDate}T00:00:00Z`));
+const output = path.resolve(root, arg('output') ?? `artifacts/report-screenshots/${reportDate}`);
 const only = arg('only')?.split(',');
+const wanted = (id, variant) =>
+  !only || only.some((value) => value === id || value === variant || value === `${id}:${variant}`);
 const manifestPath = path.join(output, 'manifest.json');
 const marker = 'scigraphrag-report-screenshots-v1';
 const profiles = {
@@ -36,15 +54,22 @@ if (previous && previous.generator !== marker)
 const captured = new Map(
   (previous?.images ?? []).map((item) => [`${item.id}:${item.variant}`, item]),
 );
-const audit = { pageErrors: [], blockedRequests: [], failedCaptures: [] };
+const audit = {
+  pageErrors: only ? (previous?.audit.pageErrors ?? []) : [],
+  blockedRequests: only ? (previous?.audit.blockedRequests ?? []) : [],
+  failedCaptures: only
+    ? (previous?.audit.failedCaptures ?? []).filter((item) => !wanted(item.id, item.variant))
+    : [],
+};
 const manifest = () => ({
   generator: marker,
-  reportDate: '2026-10-28',
+  reportDate,
   timezone: 'Asia/Bangkok',
   origin,
   capturedAtUtc: new Date().toISOString(),
   profiles,
   sourceScreenCount: screens.length,
+  flowGroups,
   images: [...captured.values()].sort(
     (a, b) => a.id.localeCompare(b.id) || a.variant.localeCompare(b.variant),
   ),
@@ -61,8 +86,6 @@ await persist();
 const response = await fetch(origin);
 if (!response.ok) throw new Error(`Preview is unavailable at ${origin}`);
 const browser = await chromium.launch({ headless: true });
-const wanted = (id, variant) =>
-  !only || only.some((value) => value === id || value === variant || value === `${id}:${variant}`);
 
 async function contextFor(profile) {
   const context = await browser.newContext({
@@ -112,6 +135,7 @@ async function open(page, screen) {
 }
 
 async function choose(page, label, option) {
+  await settleAnimations(page);
   const control = page.getByRole('combobox', { name: new RegExp(`^(?:\\*\\s*)?${label}$`) });
   await control.click();
   const target = page.getByRole('option', { name: option, exact: true });
@@ -130,7 +154,18 @@ async function choose(page, label, option) {
 const click = (page, name) => page.getByRole('button', { name }).click();
 const byId = (id) => screens.find((screen) => screen.id === id);
 
+async function settleAnimations(page) {
+  // Wait for overlay motion before measuring dropdowns and capturing fixed dialogs.
+  await page.evaluate(async () => {
+    const animations = document
+      .getAnimations()
+      .filter((animation) => Number.isFinite(animation.effect?.getComputedTiming().endTime));
+    await Promise.all(animations.map((animation) => animation.finished.catch(() => {})));
+  });
+}
+
 async function shoot(page, item, variant, fullPage = true) {
+  await settleAnimations(page);
   await page.evaluate(() => {
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
     window.scrollTo(0, 0);
@@ -156,10 +191,12 @@ async function shoot(page, item, variant, fullPage = true) {
   });
   const image = {
     id: item.id,
+    parentId: item.parentId,
+    capturedAtUtc: new Date().toISOString(),
     title: item.title,
     caption: item.caption,
     features: item.features,
-    route: item.route,
+    route: new URL(page.url()).pathname + new URL(page.url()).search,
     url: page.url(),
     variant,
     file,
@@ -195,6 +232,13 @@ const state = (id, parentId, slug, title, caption, setup, options = {}) => ({
   ...options,
 });
 
+async function relationProposal(page) {
+  await page.getByLabel('Relation type', { exact: true }).fill('preserves');
+  await page
+    .getByLabel('Decision reason', { exact: true })
+    .fill('The source passage supports preserving traceability through explicit evidence links.');
+}
+
 const states = [
   state(
     'ST-01',
@@ -222,7 +266,7 @@ const states = [
     'SC-07',
     'invite-member',
     'Invite a project member',
-    'Invitation form with Gmail address and a project role; sending remains a UI preview.',
+    'Invitation form with Gmail address, project role, sample role defaults, and initial permission overrides; sending remains a UI preview.',
     async (page) => {
       await click(page, 'Invite member');
       await page.getByLabel('Gmail address').fill('research.colleague@gmail.com');
@@ -233,7 +277,7 @@ const states = [
     'SC-07',
     'permission-overrides',
     'Project permission overrides',
-    'Member-specific role and inherit, allow, or deny controls for individual project capabilities.',
+    'Member-specific role defaults and explicit permission overrides with a required reason for each allow or deny.',
     async (page) => {
       await page
         .getByRole('row')
@@ -274,7 +318,13 @@ const states = [
     'paper-metadata',
     'Inspect paper metadata and passage',
     'Paper metadata drawer with bibliographic information, abstract, and illustrative source passage.',
-    (page) => click(page, 'Grounded Retrieval for Scientific Question Answering'),
+    (page) =>
+      page
+        .getByRole('button', {
+          name: 'Grounded Retrieval for Scientific Question Answering',
+          exact: true,
+        })
+        .click(),
   ),
   state(
     'ST-08',
@@ -301,7 +351,7 @@ const states = [
     'SC-12',
     'prepare-build',
     'Prepare a graph build',
-    'Build proposal showing the selected source corpus, eligible sources, and captured topic-profile scope.',
+    'Build proposal showing eligible sources, captured scope, and the existing in-progress build that blocks a second request.',
     (page) => click(page, 'New build preview'),
   ),
   state(
@@ -466,8 +516,15 @@ const states = [
     'SC-33',
     'subscription-adjustment',
     'Propose a subscription adjustment',
-    'Subscription inspection and adjustment form retaining the original plan version and effective period.',
-    (page) => page.getByRole('button', { name: 'Inspect & adjust', exact: true }).first().click(),
+    'Subscription inspection with a reasoned status adjustment, retaining the original plan version and effective period.',
+    async (page) => {
+      await page.getByRole('button', { name: 'Inspect & adjust', exact: true }).first().click();
+      await choose(page, 'Adjustment type', 'Set status');
+      await choose(page, 'Target status', 'Past due');
+      await page
+        .getByLabel('Administrative reason', { exact: true })
+        .fill('Review the documented billing state before applying any account adjustment.');
+    },
   ),
   state(
     'ST-28',
@@ -546,11 +603,107 @@ const states = [
     },
     { dialog: false },
   ),
+  state(
+    'ST-36',
+    'SC-23',
+    'relation-correction',
+    'Propose a relation correction',
+    'Relation review exposes source and target concepts, relation type, direction, evidence, and a decision reason.',
+    relationProposal,
+    { route: '/curation/review/evidence-relation', heading: 'Review detail', dialog: false },
+  ),
+  state(
+    'ST-37',
+    'SC-23',
+    'confirm-relation-correction',
+    'Confirm a relation correction',
+    'Relation confirmation retains the proposed endpoints, relation type, and supporting reason without changing the graph.',
+    async (page) => {
+      await relationProposal(page);
+      await click(page, 'Correct relation');
+    },
+    { route: '/curation/review/evidence-relation', heading: 'Review detail' },
+  ),
+  state(
+    'ST-38',
+    'SC-26',
+    'subscription-cancellation',
+    'Preview subscription cancellation',
+    'Cancellation dialog offers immediate or period-end timing with an optional reason; no subscription changes occur.',
+    async (page) => {
+      await click(page, 'Preview cancellation');
+      await page
+        .getByLabel('Reason (optional)', { exact: true })
+        .fill('Review period-end access before making a cancellation decision.');
+    },
+  ),
+  state(
+    'ST-39',
+    'SC-15',
+    'archived-workspace',
+    'Archived project research workspace',
+    'Archived-project notice and disabled question controls preserve access to prepared answers, evidence, and history.',
+    async (page) => {
+      await click(page, 'Archive project');
+      await click(page, 'Preview archive');
+      await page.getByRole('link', { name: 'Ask a research question' }).click();
+      await expect(
+        page.getByRole('heading', { name: 'Research workspace', exact: true }),
+      ).toBeVisible();
+      await expect(page.getByRole('button', { name: 'New question', exact: true })).toBeDisabled();
+    },
+    { route: '/projects/literature', heading: 'Connected literature', dialog: false },
+  ),
+  state(
+    'ST-40',
+    'SC-16',
+    'bounded-neighborhood',
+    'Explore a bounded graph neighborhood',
+    'Neighborhood expansion, depth and concept limits bound the canvas, accessible concept list, connections, and source details together.',
+    async (page) => {
+      await click(page, 'Expand neighborhood');
+      await click(page, 'Expand neighborhood');
+      await page.getByRole('spinbutton', { name: 'Concept limit', exact: true }).fill('3');
+      await page.getByRole('spinbutton', { name: 'Concept limit', exact: true }).press('Tab');
+      await expect(page.locator('.concept-list button')).toHaveCount(3);
+      await click(page, 'Fit graph');
+    },
+    { dialog: false },
+  ),
+  state(
+    'ST-41',
+    'SC-11',
+    'include-before-processing',
+    'Review inclusion before document preparation',
+    'Warning-state inclusion can be proposed before readable evidence is prepared; graph eligibility and existing processing remain unchanged.',
+    async (page) => {
+      await click(page, 'Preview inclusion');
+      await page
+        .getByLabel('Reason', { exact: true })
+        .fill(
+          'Include for scope review before preparation; inspect readable evidence before graph use.',
+        );
+    },
+    { route: '/papers/survey', heading: 'A Survey of Scientific Document Understanding' },
+  ),
 ];
 
 // These states use inline panels rather than modal dialogs.
 const inlineStateIds = new Set(['ST-12', 'ST-13', 'ST-15', 'ST-19', 'ST-20']);
-const mobileStateIds = new Set(['ST-01', 'ST-08', 'ST-12', 'ST-29']);
+const mobileStateIds = new Set([
+  'ST-01',
+  'ST-03',
+  'ST-04',
+  'ST-08',
+  'ST-12',
+  'ST-21',
+  'ST-29',
+  'ST-36',
+  'ST-38',
+  'ST-39',
+  'ST-40',
+  'ST-41',
+]);
 
 try {
   await Promise.all(
@@ -652,7 +805,7 @@ try {
     .join('\n');
   const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>SciGraph · Report screenshots</title><style>
     *{box-sizing:border-box}body{margin:0;background:#f4f7f5;color:#26342f;font:15px/1.55 Arial,sans-serif}header,main{max-width:1500px;margin:auto;padding:28px}header{border-bottom:1px solid #ccd9d1}h1{margin:0 0 8px;font-size:30px}h2{font-size:21px}p{margin:8px 0}a{color:#27665a}nav{display:flex;gap:14px;flex-wrap:wrap;margin:18px 0}.note{padding:14px 18px;border:1px solid #b8d4c5;border-radius:9px;background:#e9f3ed}label{display:flex;gap:10px;align-items:center;margin-top:20px}input,select{padding:9px;border:1px solid #b9c9bf;border-radius:6px;background:white;font:inherit}.filters{display:flex;gap:20px;flex-wrap:wrap}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:22px}figure{margin:0;border:1px solid #d7e1db;background:white;border-radius:9px;overflow:hidden;break-inside:avoid}figure img{display:block;width:100%;height:290px;object-fit:contain;object-position:top;background:#edf1ee}figcaption{padding:16px}figcaption span,code{display:block;font-size:12px;color:#5b6e62}figcaption p{font-size:14px}.download{display:inline-block;margin-top:12px}.flows{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px}.flow{background:white;border:1px solid #d7e1db;border-radius:8px;padding:16px}.flow h3{margin:0 0 8px;font-size:16px}.flow p{font-size:13px}small{color:#53685b}@media print{@page{size:A4 landscape;margin:10mm}header,main{padding:0}header{margin-bottom:14px}nav,.filters,.download,#flows{display:none}.grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:5mm}figure{border-radius:0}figure img{height:53mm}figcaption{padding:3mm;font-size:9px}figcaption b{font-size:10px}figcaption p{font-size:9px;margin:3px 0}figcaption span,code{font-size:8px}h1{font-size:22px}.note{font-size:10px;padding:6px}figure[hidden]{display:none}}
-  </style></head><body><header><h1>SciGraph · Report screenshot catalogue</h1><p>28 October 2026 · ${screens.length} screens · ${all.images.length} PNG captures · Desktop 1440 × 1000 and mobile 390 × 844, at 2× pixel density.</p><div class="note">Actual browser captures of the current frontend. Sample identities, prices, papers, answers, and graph data are fictional. Preview labels are preserved. These figures demonstrate UI design; authentication, API processing, real payments, and durable persistence are deferred.</div><nav><a href="captions.csv">Captions for the report (CSV)</a><a href="manifest.json">Capture manifest</a><a href="screen-overview.pdf">PDF overview</a><a href="#flows">Workflow grouping</a></nav><div class="filters"><label>View <select id="variant"><option value="all">All captures</option><option value="desktop">Desktop screens</option><option value="mobile">Mobile screens</option><option value="interaction">Dialogs and alternative states</option><option value="mobile-interaction">Mobile interactions</option><option value="dark">Dark appearance</option></select></label><label>Find <input id="search" type="search" placeholder="Screen, figure ID, or feature ID"></label></div><p><small>Click an image to open its original PNG. Long pages are captured in full; modal dialogs use the viewport to preserve overlay framing.</small></p></header><main><section id="flows"><h2>Screenshot grouping for the screen-flow section</h2><div class="flows">${flowGroups.map((group) => `<article class="flow"><h3>${escape(group.title)}</h3><p>${group.ids.join(' → ')}</p></article>`).join('')}</div><p><small>Figure groups organize the report illustrations. They are not proof of implemented backend transitions.</small></p></section><h2>Screen captures</h2><div class="grid">${figures}</div></main><script>function filter(){const v=document.getElementById('variant').value;const q=document.getElementById('search').value.toLowerCase();for(const f of document.querySelectorAll('figure'))f.hidden=(v!=='all'&&f.dataset.variant!==v)||!f.dataset.search.includes(q)}document.getElementById('variant').addEventListener('change',filter);document.getElementById('search').addEventListener('input',filter);</script></body></html>`;
+  </style></head><body><header><h1>SciGraph · Report screenshot catalogue</h1><p>${reportDateLabel} · ${screens.length} screens · ${all.images.length} PNG captures · Desktop 1440 × 1000 and mobile 390 × 844, at 2× pixel density.</p><div class="note">Actual browser captures of the current frontend. Sample identities, prices, papers, answers, and graph data are fictional. Preview labels are preserved. These figures demonstrate UI design; authentication, API processing, real payments, and durable persistence are deferred.</div><nav><a href="captions.csv">Captions for the report (CSV)</a><a href="manifest.json">Capture manifest</a><a href="screen-overview.pdf">PDF overview</a><a href="#flows">Workflow grouping</a></nav><div class="filters"><label>View <select id="variant"><option value="all">All captures</option><option value="desktop">Desktop screens</option><option value="mobile">Mobile screens</option><option value="interaction">Dialogs and alternative states</option><option value="mobile-interaction">Mobile interactions</option><option value="dark">Dark appearance</option></select></label><label>Find <input id="search" type="search" placeholder="Screen, figure ID, or feature ID"></label></div><p><small>Click an image to open its original PNG. Long pages are captured in full; modal dialogs use the viewport to preserve overlay framing.</small></p></header><main><section id="flows"><h2>Screenshot grouping for the screen-flow section</h2><div class="flows">${flowGroups.map((group) => `<article class="flow"><h3>${escape(group.title)}</h3><p>${group.ids.join(' → ')}</p></article>`).join('')}</div><p><small>Figure groups organize the report illustrations. They are not proof of implemented backend transitions.</small></p></section><h2>Screen captures</h2><div class="grid">${figures}</div></main><script>function filter(){const v=document.getElementById('variant').value;const q=document.getElementById('search').value.toLowerCase();for(const f of document.querySelectorAll('figure'))f.hidden=(v!=='all'&&f.dataset.variant!==v)||!f.dataset.search.includes(q)}document.getElementById('variant').addEventListener('change',filter);document.getElementById('search').addEventListener('input',filter);</script></body></html>`;
   await writeFile(path.join(output, 'index.html'), html);
   const pdfPage = await browser.newPage();
   await pdfPage.goto(pathToFileURL(path.join(output, 'index.html')).href);
@@ -671,12 +824,14 @@ try {
     displayHeaderFooter: true,
     headerTemplate: '<span></span>',
     footerTemplate:
-      '<div style="font:9px Arial;color:#52665a;width:100%;padding:0 12mm;display:flex;justify-content:space-between"><span>SciGraph · UI design preview · 28 Oct 2026</span><span><span class="pageNumber"></span> / <span class="totalPages"></span></span></div>',
+      '<div style="font:9px Arial;color:#52665a;width:100%;padding:0 12mm;display:flex;justify-content:space-between"><span>SciGraph · UI design preview · ' +
+      reportDateLabel +
+      '</span><span><span class="pageNumber"></span> / <span class="totalPages"></span></span></div>',
   });
   await pdfPage.close();
   await writeFile(
     path.join(output, 'README.md'),
-    `# SciGraph report screenshots\n\nCaptured on 28 October 2026 for the screen-description and screen-flow sections.\n\n- Open **index.html** for a searchable gallery and workflow grouping.\n- Use the original PNG files for report figures; they are captured at 2× pixel density.\n- **desktop/** contains all ${screens.length} screen and fallback designs at a 1440 × 1000 CSS-pixel viewport.\n- **mobile/** contains the same screens at a 390 × 844 CSS-pixel viewport.\n- **interaction/** contains important dialogs and alternative states.\n- **mobile-interaction/** demonstrates selected dialogs and evidence inspection on mobile.\n- **dark/** contains representative dark-appearance screens.\n- **captions.csv** supplies figure IDs, English captions, routes, feature IDs, and image paths.\n- **screen-overview.pdf** is a printable thumbnail index of the desktop screens; use the full-resolution PNGs when inserting figures into the report.\n- **manifest.json** records image dimensions, hashes, routes, viewports, and capture checks.\n\nAll images are actual browser captures. Preview labels remain visible. Account, paper, research, payment, and credit examples are fictional; this package does not claim implemented API or authentication flows. Refreshing resets preview state.\n\nTo regenerate, start the local frontend and run the script documented in docs/report-screenshots.md.\n`,
+    `# SciGraph report screenshots\n\nCaptured on ${reportDateLabel} for the screen-description and screen-flow sections.\n\n- Open **index.html** for a searchable gallery and workflow grouping.\n- Use the original PNG files for report figures; they are captured at 2× pixel density.\n- **desktop/** contains all ${screens.length} screen and fallback designs at a 1440 × 1000 CSS-pixel viewport.\n- **mobile/** contains the same screens at a 390 × 844 CSS-pixel viewport.\n- **interaction/** contains important dialogs and alternative states.\n- **mobile-interaction/** demonstrates selected dialogs and evidence inspection on mobile.\n- **dark/** contains representative dark-appearance screens.\n- **captions.csv** supplies figure IDs, English captions, routes, feature IDs, and image paths.\n- **screen-overview.pdf** is a printable thumbnail index of the desktop screens; use the full-resolution PNGs when inserting figures into the report.\n- **manifest.json** records image dimensions, hashes, routes, viewports, and capture checks.\n\nAll images are actual browser captures. Preview labels remain visible. Account, paper, research, payment, and credit examples are fictional; this package does not claim implemented API or authentication flows. Refreshing resets preview state.\n\nTo regenerate, start the local frontend and run the script documented in docs/report-screenshots.md.\n`,
   );
   await persist();
   console.log(`\n${all.images.length} images written to ${output}`);

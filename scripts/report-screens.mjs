@@ -151,7 +151,7 @@ export const screens = [
     '/graph',
     'Graph explorer',
     'Scientific graph explorer',
-    'Interactive concept graph with concept and relation filters, source details, and an illustrative supporting path.',
+    'Interactive concept graph with concept and relation filters, bounded neighborhood expansion, depth and result limits, source details, and an illustrative supporting path.',
     'F14 F15',
   ),
   screen(
@@ -378,6 +378,7 @@ export const flowGroups = [
       'SC-11',
       'ST-09',
       'ST-33',
+      'ST-41',
     ],
   },
   {
@@ -394,6 +395,7 @@ export const flowGroups = [
       'ST-13',
       'ST-14',
       'SC-16',
+      'ST-40',
       'SC-17',
     ],
   },
@@ -411,11 +413,25 @@ export const flowGroups = [
       'SC-22',
       'SC-23',
       'ST-18',
+      'ST-36',
+      'ST-37',
     ],
   },
   {
     title: 'Plans, checkout, subscription, and credits',
-    ids: ['SC-24', 'SC-25', 'ST-19', 'ST-20', 'SC-26', 'ST-21', 'SC-27', 'ST-22', 'SC-28', 'ST-23'],
+    ids: [
+      'SC-24',
+      'SC-25',
+      'ST-19',
+      'ST-20',
+      'SC-26',
+      'ST-21',
+      'ST-38',
+      'SC-27',
+      'ST-22',
+      'SC-28',
+      'ST-23',
+    ],
   },
   {
     title: 'Administration and reconciliation',
@@ -436,5 +452,8 @@ export const flowGroups = [
       'ST-29',
     ],
   },
-  { title: 'Alternative states and recovery', ids: ['ST-30', 'ST-31', 'ST-32', 'SC-37', 'SC-38'] },
+  {
+    title: 'Alternative states and recovery',
+    ids: ['ST-30', 'ST-31', 'ST-32', 'ST-39', 'SC-37', 'SC-38'],
+  },
 ];
