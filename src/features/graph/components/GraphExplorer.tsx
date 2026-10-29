@@ -1,11 +1,12 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import cytoscape, { type Core, type EventObject } from 'cytoscape';
 import { AimOutlined, MinusOutlined, PlusOutlined, SearchOutlined } from '@ant-design/icons';
-import { Button, Input, Select, Space, Switch, Tag, theme } from 'antd';
+import { Button, Empty, Input, InputNumber, Select, Space, Switch, Tag, theme } from 'antd';
 import { PageHeading } from '@/shared/components/PageHeading';
 import { demoPapers } from '@/entities/paper/demo';
 import { graphEdges, graphNodes } from '../model/explorer';
+import { boundedGraph } from '../model/bounded-graph';
 
 export function GraphExplorer() {
   const canvas = useRef<HTMLDivElement>(null);
@@ -15,9 +16,22 @@ export function GraphExplorer() {
   const [filter, setFilter] = useState('All concepts');
   const [path, setPath] = useState(true);
   const [notFound, setNotFound] = useState(false);
+  const [center, setCenter] = useState<string>();
+  const [maxDepth, setMaxDepth] = useState(1);
+  const [maxNodes, setMaxNodes] = useState(100);
+  const [relationTypes, setRelationTypes] = useState(graphEdges.map((edge) => edge.label));
+  const visible = useMemo(
+    () => boundedGraph({ center, maxDepth, maxNodes, relationTypes, kind: filter }),
+    [center, maxDepth, maxNodes, relationTypes, filter],
+  );
+  const visibleSelection =
+    visible.nodes.some((item) => item.id === selected) ||
+    visible.edges.some((item) => item.id === selected)
+      ? selected
+      : visible.nodes[0]?.id;
   const { token } = theme.useToken();
-  const node = graphNodes.find((item) => item.id === selected);
-  const edge = graphEdges.find((item) => item.id === selected);
+  const node = visible.nodes.find((item) => item.id === visibleSelection);
+  const edge = visible.edges.find((item) => item.id === visibleSelection);
   const paper = demoPapers.find((item) => item.id === (node?.paper ?? edge?.paper));
 
   useEffect(() => {
@@ -25,8 +39,8 @@ export function GraphExplorer() {
     const graph = cytoscape({
       container: canvas.current,
       elements: [
-        ...graphNodes.map((item) => ({ data: item, position: { x: item.x, y: item.y } })),
-        ...graphEdges.map((item) => ({ data: item })),
+        ...visible.nodes.map((item) => ({ data: item, position: { x: item.x, y: item.y } })),
+        ...visible.edges.map((item) => ({ data: item })),
       ],
       layout: { name: 'preset', padding: 60 },
       minZoom: 0.25,
@@ -106,6 +120,7 @@ export function GraphExplorer() {
       graphRef.current = null;
     };
   }, [
+    visible,
     token.colorPrimary,
     token.colorPrimaryBg,
     token.colorPrimaryBorder,
@@ -120,15 +135,14 @@ export function GraphExplorer() {
     if (!graph) return;
     graph.elements().removeClass('selected-path dimmed is-selected');
     if (path) graph.edges().addClass('selected-path');
-    if (filter !== 'All concepts')
-      graph
-        .nodes()
-        .filter((item) => item.data('kind') !== filter)
-        .addClass('dimmed');
-    graph.getElementById(selected).addClass('is-selected');
-  }, [selected, filter, path, token]);
+    if (visibleSelection) graph.getElementById(visibleSelection).addClass('is-selected');
+  }, [visibleSelection, visible, path, token]);
 
   function findConcept() {
+    if (!search.trim()) {
+      setNotFound(true);
+      return;
+    }
     const match = graphNodes.find((item) =>
       `${item.label} ${item.description}`.toLowerCase().includes(search.trim().toLowerCase()),
     );
@@ -136,6 +150,7 @@ export function GraphExplorer() {
     if (match) {
       setSelected(match.id);
       setFilter('All concepts');
+      setCenter(match.id);
       graphRef.current?.center(graphRef.current.getElementById(match.id));
     }
   }
@@ -189,6 +204,73 @@ export function GraphExplorer() {
           <span className="small">Example path</span>
         </Space>
       </div>
+      <div className="surface table-toolbar graph-query-controls">
+        <Space wrap>
+          <label>
+            Relation types{' '}
+            <Select
+              aria-label="Relation types"
+              mode="multiple"
+              value={relationTypes}
+              onChange={setRelationTypes}
+              options={graphEdges.map((edge) => ({ value: edge.label, label: edge.label }))}
+              style={{ minWidth: 240, maxWidth: '100%' }}
+              maxTagCount="responsive"
+            />
+          </label>
+          <label>
+            Depth{' '}
+            <InputNumber
+              aria-label="Neighborhood depth"
+              min={1}
+              max={5}
+              precision={0}
+              value={maxDepth}
+              onChange={(value) => value !== null && setMaxDepth(Math.min(5, Math.max(1, value)))}
+            />
+          </label>
+          <label>
+            Concept limit{' '}
+            <InputNumber
+              aria-label="Concept limit"
+              min={1}
+              max={500}
+              precision={0}
+              value={maxNodes}
+              onChange={(value) => value !== null && setMaxNodes(Math.min(500, Math.max(1, value)))}
+            />
+          </label>
+          <Button
+            disabled={!node}
+            onClick={() => {
+              if (node) {
+                setCenter(node.id);
+                setMaxDepth(center === node.id ? Math.min(5, maxDepth + 1) : 1);
+              }
+            }}
+          >
+            Expand neighborhood
+          </Button>
+          <Button
+            onClick={() => {
+              setCenter(undefined);
+              setFilter('All concepts');
+              setRelationTypes(graphEdges.map((item) => item.label));
+              setMaxNodes(100);
+              setMaxDepth(1);
+            }}
+          >
+            Reset graph view
+          </Button>
+        </Space>
+        <span className="muted small" role="status">
+          {center
+            ? `Neighborhood of ${graphNodes.find((item) => item.id === center)?.label} · ${maxDepth} hops`
+            : 'All sample concepts'}{' '}
+          · {visible.nodes.length} concepts · {visible.edges.length} connections
+          {visible.truncated ? ' · Result limited; increase the concept limit to see more.' : ''}
+        </span>
+      </div>
       {notFound && (
         <p className="graph-notice" role="status">
           No matching concept. Try “RAG” or “evidence”.
@@ -203,7 +285,9 @@ export function GraphExplorer() {
               role="img"
               aria-label="Sample concept graph. Select an equivalent concept button below to inspect its source."
             />
-            <span className="graph-hint">6 concepts · 5 source-backed connections</span>
+            <span className="graph-hint">
+              {visible.nodes.length} concepts · {visible.edges.length} source-backed connections
+            </span>
             <div className="graph-controls">
               <Button
                 aria-label="Zoom in"
@@ -239,37 +323,44 @@ export function GraphExplorer() {
           </div>
         </div>
         <aside className="surface graph-detail" aria-label="Graph selection details">
-          <span className="eyebrow">{node ? 'CONCEPT' : 'RELATION'} DETAILS</span>
-          <h2>{node?.label ?? edge?.label}</h2>
-          {node ? (
-            <>
-              <Tag>{node.kind}</Tag>
-              <p>{node.description}</p>
-            </>
-          ) : (
-            <p>
-              {graphNodes.find((item) => item.id === edge?.source)?.label} →{' '}
-              {graphNodes.find((item) => item.id === edge?.target)?.label}
-            </p>
+          {!node && !edge && (
+            <Empty description="No concepts match this view. Reset the graph filters to continue." />
           )}
-          {paper && (
+          {(node || edge) && (
             <>
-              <span className="eyebrow">SUPPORTING SOURCE</span>
-              <h3>{paper.title}</h3>
-              <span className="small muted">
-                {paper.authors} · {paper.year} · Page {paper.page}
-              </span>
-              <blockquote>{paper.passage}</blockquote>
+              <span className="eyebrow">{node ? 'CONCEPT' : 'RELATION'} DETAILS</span>
+              <h2>{node?.label ?? edge?.label}</h2>
+              {node ? (
+                <>
+                  <Tag>{node.kind}</Tag>
+                  <p>{node.description}</p>
+                </>
+              ) : (
+                <p>
+                  {graphNodes.find((item) => item.id === edge?.source)?.label} →{' '}
+                  {graphNodes.find((item) => item.id === edge?.target)?.label}
+                </p>
+              )}
+              {paper && (
+                <>
+                  <span className="eyebrow">SUPPORTING SOURCE</span>
+                  <h3>{paper.title}</h3>
+                  <span className="small muted">
+                    {paper.authors} · {paper.year} · Page {paper.page}
+                  </span>
+                  <blockquote>{paper.passage}</blockquote>
+                </>
+              )}
             </>
           )}
           <span className="eyebrow">INSPECT A CONCEPT</span>
           <div className="concept-list">
-            {graphNodes.map((item) => (
+            {visible.nodes.map((item) => (
               <Button
                 key={item.id}
                 size="small"
-                type={selected === item.id ? 'primary' : 'default'}
-                aria-pressed={selected === item.id}
+                type={visibleSelection === item.id ? 'primary' : 'default'}
+                aria-pressed={visibleSelection === item.id}
                 onClick={() => setSelected(item.id)}
               >
                 {item.id === 'rag' ? 'RAG' : item.label}
@@ -282,7 +373,8 @@ export function GraphExplorer() {
               placeholder="Inspect a connection"
               value={edge?.id}
               onChange={setSelected}
-              options={graphEdges.map((item) => ({ value: item.id, label: item.label }))}
+              disabled={!visible.edges.length}
+              options={visible.edges.map((item) => ({ value: item.id, label: item.label }))}
               style={{ width: '100%' }}
             />
           </div>

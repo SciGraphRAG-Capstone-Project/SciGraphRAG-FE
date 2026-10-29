@@ -22,6 +22,13 @@ import {
 } from '@/entities/project';
 import { PreviewFeedback, PreviewPage, StatGrid } from '@/shared/components/PreviewPage';
 import { useRouteProject } from '../model/useRouteProject';
+import {
+  projectNameRules,
+  topicNameRules,
+  scopeRules,
+  projectListRule,
+  trimProjectInput,
+} from '../model/project-input';
 
 const domains = [
   'Computer science / Artificial intelligence',
@@ -44,42 +51,37 @@ function TopicFields() {
       >
         <Select options={domains.map((value) => ({ value, label: value }))} />
       </Form.Item>
-      <Form.Item
-        name="topic"
-        label="Research topic"
-        rules={[{ required: true, whitespace: true, message: 'Describe your research topic.' }]}
-      >
-        <Input maxLength={200} />
+      <Form.Item name="topic" label="Research topic" rules={topicNameRules}>
+        <Input maxLength={300} />
       </Form.Item>
-      <Form.Item
-        name="scope"
-        label="Topic scope"
-        rules={[{ required: true, whitespace: true, message: 'Describe the scope.' }]}
-      >
-        <Input.TextArea rows={2} maxLength={2000} />
+      <Form.Item name="scope" label="Topic scope" rules={scopeRules}>
+        <Input.TextArea rows={2} maxLength={5000} />
       </Form.Item>
       <div className="form-grid">
         <Form.Item
           name="inclusion"
           label="Inclusion criteria"
-          rules={[{ required: true, whitespace: true, message: 'Add inclusion criteria.' }]}
+          rules={[projectListRule('\n')]}
+          extra="One criterion per line; up to 50 criteria, 1,000 characters each."
         >
-          <Input.TextArea rows={2} maxLength={1000} />
+          <Input.TextArea rows={2} maxLength={50049} />
         </Form.Item>
         <Form.Item
           name="exclusion"
           label="Exclusion criteria"
-          rules={[{ required: true, whitespace: true, message: 'Add exclusion criteria.' }]}
+          rules={[projectListRule('\n')]}
+          extra="One criterion per line; up to 50 criteria, 1,000 characters each."
         >
-          <Input.TextArea rows={2} maxLength={1000} />
+          <Input.TextArea rows={2} maxLength={50049} />
         </Form.Item>
       </div>
       <Form.Item
         name="keywords"
         label="Keywords"
-        rules={[{ required: true, whitespace: true, message: 'Add research keywords.' }]}
+        rules={[projectListRule(',')]}
+        extra="Up to 100 unique, comma-separated keywords; 100 characters each."
       >
-        <Input placeholder="Separate keywords with commas" maxLength={500} />
+        <Input placeholder="Separate keywords with commas" maxLength={10099} />
       </Form.Item>
     </>
   );
@@ -195,7 +197,7 @@ export function ProjectList() {
           onFinish={(values) => {
             const id = crypto.randomUUID();
             addProject({
-              ...values,
+              ...trimProjectInput(values),
               id,
               status: 'Active',
               role: 'Owner',
@@ -207,15 +209,11 @@ export function ProjectList() {
             navigate(`/projects/${id}`);
           }}
         >
-          <Form.Item
-            name="name"
-            label="Project name"
-            rules={[{ required: true, whitespace: true, message: 'Enter a project name.' }]}
-          >
+          <Form.Item name="name" label="Project name" rules={projectNameRules}>
             <Input maxLength={150} />
           </Form.Item>
-          <Form.Item name="description" label="Description">
-            <Input.TextArea rows={2} maxLength={1000} />
+          <Form.Item name="description" label="Description" rules={[{ max: 2000 }]}>
+            <Input.TextArea rows={2} maxLength={2000} />
           </Form.Item>
           <TopicFields />
         </Form>
@@ -448,8 +446,9 @@ export function ProjectDetail() {
             form={form}
             layout="vertical"
             onFinish={(values) => {
+              if (!editable) return;
               updateProject(project.id, {
-                ...values,
+                ...trimProjectInput(values),
                 ...(editing === 'topic' ? { profileVersion: project.profileVersion + 1 } : {}),
               });
               setFeedback(
@@ -464,15 +463,11 @@ export function ProjectDetail() {
               <TopicFields />
             ) : (
               <>
-                <Form.Item
-                  name="name"
-                  label="Project name"
-                  rules={[{ required: true, whitespace: true, message: 'Enter a project name.' }]}
-                >
+                <Form.Item name="name" label="Project name" rules={projectNameRules}>
                   <Input maxLength={150} />
                 </Form.Item>
-                <Form.Item name="description" label="Description">
-                  <Input.TextArea rows={3} maxLength={1000} />
+                <Form.Item name="description" label="Description" rules={[{ max: 2000 }]}>
+                  <Input.TextArea rows={3} maxLength={2000} />
                 </Form.Item>
               </>
             )}

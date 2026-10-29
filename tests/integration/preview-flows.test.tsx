@@ -21,10 +21,12 @@ function openApp(path: string) {
 }
 
 async function choose(label: string, option: string) {
+  const control = controlScope().getByRole('combobox', { name: new RegExp(label) });
   await act(async () => {
-    fireEvent.mouseDown(controlScope().getByRole('combobox', { name: new RegExp(label) }));
+    fireEvent.mouseDown(control);
   });
-  const selectedOption = await screen.findByRole('option', { name: option });
+  const list = document.getElementById(control.getAttribute('aria-controls') ?? '');
+  const selectedOption = await within(list!).findByRole('option', { name: option });
   await act(async () => {
     fireEvent.click(selectedOption);
   });
@@ -214,6 +216,9 @@ test('permission previews retain explicit overrides and removal preserves resear
   await choose('Project role', 'Curator');
   await choose('Export graph', 'Deny');
   await click('Apply permission preview');
+  expect(await screen.findByText('Explain this permission override.')).toBeInTheDocument();
+  fill('Reason for Export graph', 'Keep exports under owner review.');
+  await click('Apply permission preview');
   expect(await screen.findByText(/Project access has not changed/)).toBeInTheDocument();
   expect(
     within(screen.getByRole('row', { name: /Alex Patel/ })).getByText('Curator'),
@@ -295,7 +300,7 @@ test.each([
   ).toBeInTheDocument();
 });
 
-test('paper validation failure prevents inclusion of unprepared evidence', async () => {
+test('inclusion can precede processing but failed or insufficient validation blocks it', async () => {
   openApp('/papers/evaluation');
   await screen.findByRole('heading', {
     name: 'Evaluating Multi-hop Evidence in Research Collections',
@@ -303,7 +308,9 @@ test('paper validation failure prevents inclusion of unprepared evidence', async
   expect(screen.getByRole('button', { name: 'Preview inclusion' })).toBeDisabled();
   for (const outcome of ['Warning', 'Validation failed', 'Relevant']) {
     await choose('Validation preview outcome', outcome);
-    expect(screen.getByRole('button', { name: 'Preview inclusion' })).toBeDisabled();
+    if (outcome === 'Validation failed')
+      expect(screen.getByRole('button', { name: 'Preview inclusion' })).toBeDisabled();
+    else expect(screen.getByRole('button', { name: 'Preview inclusion' })).toBeEnabled();
   }
 });
 
@@ -312,10 +319,9 @@ test('build requests never start work and only ready historical builds offer act
   await screen.findByRole('heading', { name: 'Graph builds' });
   await click('New build preview');
   fill('Build note', 'Inspect snapshot lineage.');
-  await click('Preview build request');
-  expect(
-    await screen.findByText(/No snapshot was created, credits reserved, or job started/),
-  ).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Preview build request' })).toBeDisabled();
+  expect(screen.getByText('A build is already in progress')).toBeInTheDocument();
+  await click('Cancel');
   fireEvent.click(screen.getByRole('link', { name: 'Build 01' }));
   await screen.findByRole('heading', { name: 'Build 01' });
   await click('Preview activation');
@@ -354,18 +360,20 @@ test('checkout outcomes never activate a subscription in a preview', async () =>
   expect(screen.getByRole('button', { name: 'Preview checkout' })).toBeInTheDocument();
 });
 
-test('subscription changes and cancellations remain reasoned requests', async () => {
+test('subscription changes show timing and cancellation supports an optional reason', async () => {
   openApp('/billing/subscription');
   await screen.findByRole('heading', { name: 'Your subscription' });
   await click('Preview plan change');
-  fill('Reason', 'Compare team resources.');
+  await choose('Change takes effect', 'Next billing period');
   await click('Preview request');
   expect(await screen.findByText(/No payment or entitlement was changed/)).toBeInTheDocument();
   await click('Preview cancellation');
-  fill('Reason', 'Inspect end of period.');
+  fireEvent.change(screen.getByLabelText('Reason (optional)'), {
+    target: { value: 'Inspect end of period.' },
+  });
   await click('Preview request');
   expect(await screen.findByText(/No subscription was cancelled/)).toBeInTheDocument();
-  await choose('Subscription preview state', 'Suspended');
+  await choose('Subscription preview state', 'Expired');
   expect(screen.getByRole('button', { name: 'Preview plan change' })).toBeDisabled();
 });
 
@@ -477,10 +485,10 @@ test('plan editing retains version history and retiring an offer preserves exist
 test('subscription adjustments require a reason and leave immutable payment data alone', async () => {
   openApp('/admin/subscriptions');
   await screen.findByRole('heading', { name: 'Subscription administration' });
-  await choose('Admin subscription status', 'Suspended');
+  await choose('Admin subscription status', 'Past due');
   await click('Inspect & adjust');
-  await choose('Adjustment type', 'Restore access');
-  fill('Proposed effective date', '2026-11-01');
+  await choose('Adjustment type', 'Set status');
+  await choose('Target status', 'Active');
   fill('Administrative reason', 'Review the documented account state.');
   await click('Preview adjustment');
   expect(

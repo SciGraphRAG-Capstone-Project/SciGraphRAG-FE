@@ -28,6 +28,11 @@ export function GraphBuilds() {
   const [feedback, setFeedback] = useState('');
   const [form] = Form.useForm();
   const available = activeProject.id === 'literature';
+  const conflictingBuild = available
+    ? sampleBuilds.find((build) =>
+        ['Queued', 'Running', 'Processing', 'Quality check'].includes(build.status),
+      )
+    : undefined;
   const corpusId = Form.useWatch('corpus', form);
   const selectedCorpus = corpora.find((corpus) => corpus.id === corpusId);
   const scopeValidated = available && activeProject.profileVersion === 3;
@@ -127,7 +132,12 @@ export function GraphBuilds() {
         onCancel={() => setOpen(false)}
         onOk={() => form.submit()}
         okText="Preview build request"
-        okButtonProps={{ disabled: eligiblePapers.length === 0 }}
+        okButtonProps={{
+          disabled:
+            eligiblePapers.length === 0 ||
+            Boolean(conflictingBuild) ||
+            activeProject.status !== 'Active',
+        }}
         width={640}
         destroyOnHidden
       >
@@ -135,13 +145,28 @@ export function GraphBuilds() {
           form={form}
           layout="vertical"
           onFinish={() => {
-            if (!eligiblePapers.length) return;
+            if (!eligiblePapers.length || conflictingBuild || activeProject.status !== 'Active')
+              return;
             setFeedback(
               `Build request previewed with ${eligiblePapers.length} eligible sample papers and topic profile v${activeProject.profileVersion}. No snapshot was created, credits reserved, or job started.`,
             );
             setOpen(false);
           }}
         >
+          {conflictingBuild && (
+            <Alert
+              showIcon
+              type="warning"
+              title="A build is already in progress"
+              description={
+                <>
+                  <Link to={`/builds/${conflictingBuild.id}`}>Inspect {conflictingBuild.name}</Link>
+                  . Only one build can run per project. Review the proposed snapshot below while
+                  waiting.
+                </>
+              }
+            />
+          )}
           <Form.Item name="corpus" label="Source corpus" rules={[{ required: true }]}>
             <Select
               options={corpora.map((corpus) => ({
@@ -299,7 +324,7 @@ export function BuildDetail() {
             ) : (
               <Button
                 type="primary"
-                disabled={build.status !== 'Ready'}
+                disabled={build.status !== 'Ready' || activeProject.status !== 'Active'}
                 onClick={() => setConfirm(true)}
               >
                 Preview activation
@@ -331,6 +356,7 @@ export function BuildDetail() {
         onCancel={() => setConfirm(false)}
         okText="Preview activation"
         onOk={() => {
+          if (activeProject.status !== 'Active') return;
           setFeedback(
             `${build.name} activation previewed. The active sample graph remains Build 03.`,
           );

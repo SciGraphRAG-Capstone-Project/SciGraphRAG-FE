@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { Button, Empty, Space } from 'antd';
+import { Alert, Button, Empty, Space } from 'antd';
 import { usePreviewProjects } from '@/entities/project';
 import { PreviewPage } from '@/shared/components/PreviewPage';
 import { routeTitle } from '../router/route-metadata';
@@ -42,6 +42,18 @@ export function ProjectPreviewContent({ children }: { children: ReactNode }) {
   return activeProject.id !== 'literature' && hasScientificFixture && pathname !== '/papers' ? (
     <EmptyProjectPreview />
   ) : (
-    children
+    <>
+      {activeProject.status === 'Archived' &&
+        (hasScientificFixture || /^\/(builds|jobs|corpora)(\/|$)/.test(pathname)) && (
+          <Alert
+            showIcon
+            type="warning"
+            title="Archived project · read-only"
+            description="Inspect research, evidence, and history. New activity is disabled for this project."
+            style={{ marginBottom: 24 }}
+          />
+        )}
+      {children}
+    </>
   );
 }

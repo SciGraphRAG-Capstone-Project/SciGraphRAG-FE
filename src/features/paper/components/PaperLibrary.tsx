@@ -75,6 +75,8 @@ export function PaperLibrary() {
   }
 
   function previewImport(values: ImportValues) {
+    if (activeProject.status !== 'Active' || !corpora.some((item) => item.id === values.corpus))
+      return;
     if (method === 'pdf' && files.length === 0) return;
     if (method === 'batch') {
       const identifiers = (values.identifiers ?? '')
@@ -223,6 +225,8 @@ export function PaperLibrary() {
       </section>
       <Drawer
         title="Paper details"
+        // A closing source drawer must not steal focus from a newly opened intake dialog.
+        focusable={{ focusTriggerAfterClose: !importOpen }}
         open={Boolean(selected)}
         onClose={() => setSelected(undefined)}
         size={540}

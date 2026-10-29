@@ -3,12 +3,15 @@ import { ConfigProvider } from 'antd';
 import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom';
 import { ResearchWorkspace } from './ResearchWorkspace';
 import { SavedResearch } from './SavedResearch';
+import { PreviewProjectProvider } from '@/entities/project';
 
 function renderWorkspace(question = 'synthesis') {
   return render(
     <ConfigProvider virtual={false} theme={{ token: { motion: false } }}>
       <MemoryRouter initialEntries={[`/workspace?question=${question}`]}>
-        <WorkspaceNavigation />
+        <PreviewProjectProvider>
+          <WorkspaceNavigation />
+        </PreviewProjectProvider>
       </MemoryRouter>
     </ConfigProvider>,
   );

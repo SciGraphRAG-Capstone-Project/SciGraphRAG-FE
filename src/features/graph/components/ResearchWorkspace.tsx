@@ -10,6 +10,7 @@ import {
   StarOutlined,
 } from '@ant-design/icons';
 import { Alert, Button, Drawer, Form, Grid, Input, Select, Skeleton, Space, Tag } from 'antd';
+import { usePreviewProjects } from '@/entities/project';
 import { PageHeading } from '@/shared/components/PageHeading';
 import {
   citationNumbers,
@@ -60,6 +61,8 @@ function ResearchConversation({
   questionHeading: RefObject<HTMLHeadingElement | null>;
   onChooseExample: (id: ResearchExample['id']) => void;
 }) {
+  const { activeProject } = usePreviewProjects();
+  const readOnly = activeProject.status !== 'Active';
   const [state, setState] = useState<PreviewState>('populated');
   const [paperId, setPaperId] = useState<string | null>(null);
   const [tab, setTab] = useState('passage');
@@ -99,6 +102,7 @@ function ResearchConversation({
     if (!historyOpen) requestAnimationFrame(revealQuestion);
   }
   function startQuestion() {
+    if (readOnly) return;
     setState('empty');
     setCustomQuestion('');
     setPaperId(null);
@@ -107,6 +111,7 @@ function ResearchConversation({
     requestAnimationFrame(() => composer.current?.focus());
   }
   function submitQuestion(values: { question: string }) {
+    if (readOnly) return;
     setCustomQuestion(values.question.trim());
     setState('insufficient');
     setPaperId(null);
@@ -139,7 +144,12 @@ function ResearchConversation({
             >
               History
             </Button>
-            <Button aria-label="New question" icon={<PlusOutlined />} onClick={startQuestion}>
+            <Button
+              disabled={readOnly}
+              aria-label="New question"
+              icon={<PlusOutlined />}
+              onClick={startQuestion}
+            >
               New question
             </Button>
           </Space>
@@ -336,7 +346,12 @@ function ResearchConversation({
             )}
           </div>
           <div className="research-composer-wrap">
-            <Form form={form} onFinish={submitQuestion} className="research-composer">
+            <Form
+              disabled={readOnly}
+              form={form}
+              onFinish={submitQuestion}
+              className="research-composer"
+            >
               <Form.Item
                 name="question"
                 rules={[
@@ -353,7 +368,7 @@ function ResearchConversation({
                   aria-label="Research question"
                   placeholder="Ask a question about your papers…"
                   rows={2}
-                  disabled={state === 'loading'}
+                  disabled={readOnly || state === 'loading'}
                   onKeyDown={(event) => {
                     if (
                       event.key === 'Enter' &&
@@ -375,7 +390,7 @@ function ResearchConversation({
                   htmlType="submit"
                   aria-label="Send question"
                   icon={<ArrowUpOutlined />}
-                  disabled={!draft?.trim() || state === 'loading'}
+                  disabled={readOnly || !draft?.trim() || state === 'loading'}
                 />
               </div>
             </Form>

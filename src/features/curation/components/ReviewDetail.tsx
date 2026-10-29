@@ -3,6 +3,7 @@ import { Link, useParams } from 'react-router-dom';
 import { Alert, Button, Empty, Form, Input, Modal, Select, Space, Tag } from 'antd';
 import { ArrowLeftOutlined, MergeCellsOutlined } from '@ant-design/icons';
 import { PageHeading } from '@/shared/components/PageHeading';
+import { usePreviewProjects } from '@/entities/project';
 import { reviewIssues, sourcePaper, type ReviewIssue } from '../model/demo';
 import '../curation.css';
 
@@ -11,10 +12,15 @@ interface Proposal {
   aliases: string;
   reason: string;
   splitNames?: string;
+  source?: string;
+  target?: string;
+  relationType?: string;
+  direction?: string;
 }
 type Action =
   | 'Merge entities'
   | 'Edit details'
+  | 'Correct relation'
   | 'Approve'
   | 'Reject'
   | 'Split entity'
@@ -33,6 +39,9 @@ export function ReviewDetail() {
 }
 
 function ReviewIssueDetail({ issue }: { issue: ReviewIssue }) {
+  const { activeProject } = usePreviewProjects();
+  const readOnly = activeProject.status !== 'Active';
+  const relation = issue.type === 'Relation review';
   const [form] = Form.useForm<Proposal>();
   const [proposal, setProposal] = useState<{ action: Action; values: Proposal }>();
   const [previewed, setPreviewed] = useState(false);
@@ -40,6 +49,7 @@ function ReviewIssueDetail({ issue }: { issue: ReviewIssue }) {
   const [assignmentFeedback, setAssignmentFeedback] = useState('');
 
   async function previewAction(action: Action) {
+    if (readOnly) return;
     const values = await form.validateFields().catch(() => undefined);
     if (
       values &&
@@ -90,6 +100,7 @@ function ReviewIssueDetail({ issue }: { issue: ReviewIssue }) {
         </div>
         <Space wrap>
           <Select
+            disabled={readOnly}
             aria-label="Assigned reviewer"
             style={{ width: 200 }}
             value={assignee}
@@ -103,6 +114,7 @@ function ReviewIssueDetail({ issue }: { issue: ReviewIssue }) {
             }))}
           />
           <Button
+            disabled={readOnly}
             onClick={() =>
               setAssignmentFeedback(
                 `Assignment to ${assignee.toLowerCase() === 'unassigned' ? 'no reviewer' : assignee} previewed. No task was reassigned.`,
@@ -112,6 +124,7 @@ function ReviewIssueDetail({ issue }: { issue: ReviewIssue }) {
             Preview assignment
           </Button>
           <Button
+            disabled={readOnly}
             onClick={() => {
               setAssignee('Mira Chen');
               setAssignmentFeedback('Claim previewed for Mira Chen. No review status was changed.');
@@ -152,27 +165,86 @@ function ReviewIssueDetail({ issue }: { issue: ReviewIssue }) {
           Inspect the sources, then explain the change you would propose.
         </p>
         <Form
+          disabled={readOnly}
           form={form}
           layout="vertical"
-          initialValues={{ canonicalName: issue.canonicalName, aliases: issue.aliases, reason: '' }}
+          initialValues={{
+            canonicalName: issue.canonicalName,
+            aliases: issue.aliases,
+            reason: '',
+            source: issue.sources[0]?.name,
+            target: issue.sources[1]?.name,
+            relationType: 'supports',
+            direction: 'FORWARD',
+          }}
           onValuesChange={() => setPreviewed(false)}
           requiredMark="optional"
         >
-          <div className="curation-form-columns">
-            <Form.Item
-              name="canonicalName"
-              label="Canonical name"
-              rules={[
-                { required: true, whitespace: true, message: 'Enter a canonical name.' },
-                { max: 200 },
-              ]}
-            >
-              <Input />
-            </Form.Item>
-            <Form.Item name="aliases" label="Aliases" help="Separate aliases with commas.">
-              <Input />
-            </Form.Item>
-          </div>
+          {relation ? (
+            <>
+              <div className="curation-form-columns">
+                <Form.Item
+                  name="source"
+                  label="Source concept"
+                  rules={[{ required: true, whitespace: true }, { max: 200 }]}
+                >
+                  <Input maxLength={200} />
+                </Form.Item>
+                <Form.Item
+                  name="target"
+                  label="Target concept"
+                  dependencies={['source']}
+                  rules={[
+                    { required: true, whitespace: true },
+                    { max: 200 },
+                    ({ getFieldValue }) => ({
+                      validator(_, value: string) {
+                        return value?.trim() && value.trim() === getFieldValue('source')?.trim()
+                          ? Promise.reject(new Error('Choose two distinct concepts.'))
+                          : Promise.resolve();
+                      },
+                    }),
+                  ]}
+                >
+                  <Input maxLength={200} />
+                </Form.Item>
+                <Form.Item
+                  name="relationType"
+                  label="Relation type"
+                  rules={[{ required: true, whitespace: true }, { max: 100 }]}
+                >
+                  <Input maxLength={100} />
+                </Form.Item>
+                <Form.Item name="direction" label="Relation direction" rules={[{ required: true }]}>
+                  <Select
+                    options={[
+                      { value: 'FORWARD', label: 'Source → Target' },
+                      { value: 'REVERSE', label: 'Target → Source' },
+                    ]}
+                  />
+                </Form.Item>
+              </div>
+              <p className="muted small">
+                Propose the endpoints, relation type, and direction supported by the passages.
+              </p>
+            </>
+          ) : (
+            <div className="curation-form-columns">
+              <Form.Item
+                name="canonicalName"
+                label="Canonical name"
+                rules={[
+                  { required: true, whitespace: true, message: 'Enter a canonical name.' },
+                  { max: 200 },
+                ]}
+              >
+                <Input />
+              </Form.Item>
+              <Form.Item name="aliases" label="Aliases" help="Separate aliases with commas.">
+                <Input />
+              </Form.Item>
+            </div>
+          )}
           {issue.type === 'Entity duplicate' && (
             <Form.Item
               name="splitNames"
@@ -191,27 +263,41 @@ function ReviewIssueDetail({ issue }: { issue: ReviewIssue }) {
                 whitespace: true,
                 message: 'Explain how the source passages support your decision.',
               },
-              { max: 2000 },
+              { max: 5000 },
             ]}
           >
-            <Input.TextArea rows={3} placeholder="Describe what the evidence supports and why." />
+            <Input.TextArea
+              rows={3}
+              maxLength={5000}
+              placeholder="Describe what the evidence supports and why."
+            />
           </Form.Item>
         </Form>
         <div className="curation-actions">
-          <Button danger onClick={() => void previewAction('Reject')}>
+          <Button disabled={readOnly} danger onClick={() => void previewAction('Reject')}>
             Reject
           </Button>
           <Space wrap>
-            <Button onClick={() => void previewAction('Edit details')}>Edit details</Button>
-            <Button onClick={() => void previewAction('Approve')}>Approve</Button>
-            <Button onClick={() => void previewAction('Request more evidence')}>
+            <Button
+              disabled={readOnly}
+              onClick={() => void previewAction(relation ? 'Correct relation' : 'Edit details')}
+            >
+              {relation ? 'Correct relation' : 'Edit details'}
+            </Button>
+            <Button disabled={readOnly} onClick={() => void previewAction('Approve')}>
+              Approve
+            </Button>
+            <Button disabled={readOnly} onClick={() => void previewAction('Request more evidence')}>
               Request more evidence
             </Button>
             {issue.type === 'Entity duplicate' && (
-              <Button onClick={() => void previewAction('Split entity')}>Split entity</Button>
+              <Button disabled={readOnly} onClick={() => void previewAction('Split entity')}>
+                Split entity
+              </Button>
             )}
             {issue.type === 'Entity duplicate' && (
               <Button
+                disabled={readOnly}
                 type="primary"
                 icon={<MergeCellsOutlined />}
                 onClick={() => void previewAction('Merge entities')}
@@ -238,6 +324,7 @@ function ReviewIssueDetail({ issue }: { issue: ReviewIssue }) {
         open={Boolean(proposal)}
         onCancel={() => setProposal(undefined)}
         onOk={() => {
+          if (readOnly) return;
           setPreviewed(true);
           setProposal(undefined);
         }}
@@ -247,10 +334,29 @@ function ReviewIssueDetail({ issue }: { issue: ReviewIssue }) {
       >
         <p>Review this sample proposal before previewing the confirmation.</p>
         <dl className="curation-proposal-summary">
-          <dt>Canonical name</dt>
-          <dd>{proposal?.values.canonicalName}</dd>
-          <dt>Aliases</dt>
-          <dd>{proposal?.values.aliases || 'None'}</dd>
+          {relation ? (
+            <>
+              <dt>Proposed relation</dt>
+              <dd>
+                {proposal?.values.direction === 'REVERSE'
+                  ? proposal.values.target
+                  : proposal?.values.source}{' '}
+                →{' '}
+                {proposal?.values.direction === 'REVERSE'
+                  ? proposal.values.source
+                  : proposal?.values.target}
+              </dd>
+              <dt>Relation type</dt>
+              <dd>{proposal?.values.relationType}</dd>
+            </>
+          ) : (
+            <>
+              <dt>Canonical name</dt>
+              <dd>{proposal?.values.canonicalName}</dd>
+              <dt>Aliases</dt>
+              <dd>{proposal?.values.aliases || 'None'}</dd>
+            </>
+          )}
           <dt>Reason</dt>
           <dd>{proposal?.values.reason}</dd>
         </dl>

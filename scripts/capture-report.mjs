@@ -241,6 +241,9 @@ const states = [
         .getByRole('button', { name: 'Permissions', exact: true })
         .click();
       await choose(page, 'Export graph', 'Deny');
+      await page
+        .getByLabel('Reason for Export graph', { exact: true })
+        .fill('Keep exports under owner review.');
     },
   ),
   state(
@@ -410,7 +413,7 @@ const states = [
     'SC-26',
     'subscription-change',
     'Preview a subscription plan change',
-    'Plan-change form with an available offer and mandatory reason for the proposed change.',
+    'Plan-change form with an available offer, next-period scheduling, and immediate checkout timing.',
     (page) => click(page, 'Preview plan change'),
   ),
   state(

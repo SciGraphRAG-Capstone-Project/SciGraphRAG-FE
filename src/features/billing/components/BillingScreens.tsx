@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link, NavLink, useSearchParams } from 'react-router-dom';
+import { Link, NavLink, useSearchParams, useNavigate } from 'react-router-dom';
 import {
   Alert,
   Button,
@@ -19,7 +19,15 @@ import {
 import { CheckOutlined } from '@ant-design/icons';
 import { PreviewFeedback, PreviewPage, StatGrid } from '@/shared/components/PreviewPage';
 import { demoLedger, demoPayments, demoPlans, formatVnd } from '@/entities/billing/demo';
-import { usePreviewBilling, planFeatures, planPeriod } from '@/entities/billing';
+import {
+  usePreviewBilling,
+  planFeatures,
+  planPeriod,
+  subscriptionStates,
+  changeTiming,
+  canChangeSubscription,
+  type SubscriptionStatus,
+} from '@/entities/billing';
 
 function BillingNavigation() {
   return (
@@ -217,10 +225,17 @@ export function Subscription() {
   const changePlans = plans.filter(
     (plan) => plan.active && (plan.id !== 'research' || plan.version !== 1),
   );
-  const [state, setState] = useState('Active');
+  const [state, setState] = useState<SubscriptionStatus>('ACTIVE');
   const [action, setAction] = useState<'cancel' | 'change'>();
   const [feedback, setFeedback] = useState('');
-  const [form] = Form.useForm<{ plan: string; reason: string }>();
+  const [form] = Form.useForm<{
+    plan: string;
+    reason?: string;
+    effectiveWhen: string;
+    atPeriodEnd: boolean;
+  }>();
+  const navigate = useNavigate();
+  const stateLabel = subscriptionStates.find((item) => item.value === state)?.label;
   return (
     <PreviewPage
       title="Your subscription"
@@ -232,11 +247,12 @@ export function Subscription() {
         <Select
           aria-label="Subscription preview state"
           value={state}
-          onChange={setState}
-          options={['Active', 'Expiring', 'Expired', 'Suspended', 'Cancelled'].map((value) => ({
-            value,
-            label: value,
-          }))}
+          onChange={(value) => {
+            setState(value);
+            setFeedback('');
+            setAction(undefined);
+          }}
+          options={subscriptionStates}
         />
       </div>
       <div className="split-grid">
@@ -246,7 +262,7 @@ export function Subscription() {
               <span className="eyebrow">CURRENT SAMPLE PLAN</span>
               <h2>Research</h2>
             </div>
-            <Tag color={state === 'Active' ? 'green' : 'gold'}>{state}</Tag>
+            <Tag color={state === 'ACTIVE' ? 'green' : 'gold'}>{stateLabel}</Tag>
           </div>
           <div className="price">
             199,000<small> VND / month · fictional price</small>
@@ -262,11 +278,12 @@ export function Subscription() {
           <Space wrap style={{ marginTop: 24 }}>
             <Button
               type="primary"
-              disabled={state === 'Suspended' || !changePlans.length}
+              disabled={!canChangeSubscription(state) || !changePlans.length}
               onClick={() => {
                 form.resetFields();
                 form.setFieldsValue({
                   plan: changePlans.find((plan) => plan.id === 'team')?.id ?? changePlans[0]?.id,
+                  effectiveWhen: 'NEXT_PERIOD',
                 });
                 setAction('change');
               }}
@@ -274,21 +291,22 @@ export function Subscription() {
               Preview plan change
             </Button>
             <Button
-              disabled={state !== 'Active' && state !== 'Expiring'}
+              disabled={!canChangeSubscription(state) && state !== 'CANCEL_AT_PERIOD_END'}
               onClick={() => {
                 form.resetFields();
+                form.setFieldsValue({ atPeriodEnd: state !== 'CANCEL_AT_PERIOD_END' });
                 setAction('cancel');
               }}
             >
               Preview cancellation
             </Button>
           </Space>
-          {state !== 'Active' && (
+          {state !== 'ACTIVE' && (
             <Alert
               style={{ marginTop: 20 }}
               showIcon
               type="warning"
-              title={`${state} subscription example`}
+              title={`${stateLabel} subscription example`}
               description="Resource access would follow the subscription’s effective entitlement. Existing research history is retained."
             />
           )}
@@ -329,26 +347,65 @@ export function Subscription() {
           form={form}
           layout="vertical"
           onFinish={(values) => {
+            if (action === 'change' && !canChangeSubscription(state)) return;
+            if (action === 'change' && values.effectiveWhen === 'IMMEDIATELY') {
+              setAction(undefined);
+              navigate(`/billing/checkout?plan=${encodeURIComponent(values.plan)}`);
+              return;
+            }
             setFeedback(
               action === 'cancel'
-                ? 'Cancellation request previewed. No subscription was cancelled.'
-                : `Plan change to ${plans.find((plan) => plan.id === values.plan)?.name} previewed. No payment or entitlement was changed.`,
+                ? `Cancellation ${values.atPeriodEnd ? 'at the end of the current period' : 'immediately'} previewed. No subscription was cancelled.`
+                : `Plan change to ${plans.find((plan) => plan.id === values.plan)?.name} for the next billing period previewed. No payment or entitlement was changed.`,
             );
             setAction(undefined);
           }}
         >
           {action === 'change' && (
-            <Form.Item label="New plan" name="plan" rules={[{ required: true }]}>
-              <Select options={changePlans.map((plan) => ({ value: plan.id, label: plan.name }))} />
+            <>
+              <Form.Item label="New plan" name="plan" rules={[{ required: true }]}>
+                <Select
+                  options={changePlans.map((plan) => ({ value: plan.id, label: plan.name }))}
+                />
+              </Form.Item>
+              <Form.Item
+                label="Change takes effect"
+                name="effectiveWhen"
+                rules={[{ required: true }]}
+              >
+                <Select options={changeTiming} />
+              </Form.Item>
+              <Alert
+                type="info"
+                showIcon
+                title="Immediate changes require checkout confirmation"
+                description="The checkout preview does not activate a plan or charge your account."
+              />
+            </>
+          )}
+          {action === 'cancel' && (
+            <Form.Item
+              label="Cancellation takes effect"
+              name="atPeriodEnd"
+              rules={[{ required: true }]}
+            >
+              <Select
+                options={[
+                  {
+                    value: true,
+                    label: 'At the end of the current period',
+                    disabled: state === 'CANCEL_AT_PERIOD_END',
+                  },
+                  { value: false, label: 'Immediately' },
+                ]}
+              />
             </Form.Item>
           )}
-          <Form.Item
-            label="Reason"
-            name="reason"
-            rules={[{ required: true, whitespace: true, message: 'Add a reason to review.' }]}
-          >
-            <Input.TextArea rows={3} maxLength={500} />
-          </Form.Item>
+          {action === 'cancel' && (
+            <Form.Item label="Reason (optional)" name="reason" rules={[{ max: 500 }]}>
+              <Input.TextArea rows={3} maxLength={500} />
+            </Form.Item>
+          )}
         </Form>
       </Modal>
     </PreviewPage>

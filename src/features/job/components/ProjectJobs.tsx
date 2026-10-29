@@ -122,6 +122,7 @@ export function ProjectJobs() {
             />
             {selected.status === 'Failed' && (
               <Button
+                disabled={activeProject.status !== 'Active'}
                 onClick={() => {
                   form.resetFields();
                   setRetrying(true);
@@ -146,6 +147,7 @@ export function ProjectJobs() {
           form={form}
           layout="vertical"
           onFinish={() => {
+            if (activeProject.status !== 'Active') return;
             setFeedback(
               `Retry for ${selected?.id} previewed. No job was restarted and no credits were used.`,
             );

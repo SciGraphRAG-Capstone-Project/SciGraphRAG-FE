@@ -68,6 +68,9 @@ test('member changes, permission overrides, and pending invitations survive a ro
   await member.getByRole('button', { name: 'Permissions', exact: true }).click();
   await select(page, 'Project role', 'Curator');
   await select(page, 'Export graph', 'Deny');
+  await page
+    .getByLabel('Reason for Export graph', { exact: true })
+    .fill('Keep exports under owner review.');
   await page.getByRole('button', { name: 'Apply permission preview' }).click();
   await page.getByRole('link', { name: 'Overview & topic' }).click();
   await page.getByRole('link', { name: 'Members & permissions', exact: true }).click();

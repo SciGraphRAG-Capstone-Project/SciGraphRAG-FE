@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Alert, Button, Descriptions, Drawer, Form, InputNumber, Select, Table, Tag } from 'antd';
+import { usePreviewProjects } from '@/entities/project';
 import { DownloadOutlined } from '@ant-design/icons';
 import { PreviewFeedback, PreviewPage } from '@/shared/components/PreviewPage';
 import { graphEdges, graphNodes } from '../model/explorer';
@@ -58,6 +59,8 @@ function downloadSampleGraph() {
 }
 
 export function GraphExports() {
+  const { activeProject } = usePreviewProjects();
+  const readOnly = activeProject.status !== 'Active';
   const [form] = Form.useForm();
   const scope = Form.useWatch<string>('scope', form) ?? 'FULL_GRAPH';
   const subgraphMode = Form.useWatch<string>('subgraphMode', form) ?? 'selection';
@@ -73,6 +76,7 @@ export function GraphExports() {
         <section className="surface panel">
           <h2>New export preview</h2>
           <Form
+            disabled={readOnly}
             form={form}
             layout="vertical"
             initialValues={{
@@ -84,6 +88,7 @@ export function GraphExports() {
             }}
             onValuesChange={() => setFeedback('')}
             onFinish={(values) =>
+              !readOnly &&
               setFeedback(
                 `${values.format} export request for ${String(values.scope).replaceAll('_', ' ').toLowerCase()} previewed against Build 03. No export job or artifact was created. The ready sample JSON below can be downloaded separately.`,
               )

@@ -5,18 +5,15 @@ import { UserAddOutlined } from '@ant-design/icons';
 import { PreviewFeedback, PreviewPage } from '@/shared/components/PreviewPage';
 import { ProjectNavigation } from './Projects';
 import { useRouteProject } from '../model/useRouteProject';
-import type { PreviewMember as Member } from '@/entities/project';
+import {
+  permissionDraft,
+  explicitOverrides,
+  previewPermissionCatalog,
+  type PermissionDraft,
+  type PreviewMember as Member,
+} from '@/entities/project';
 import { usePreviewProfile } from '@/entities/profile';
-const permissions = [
-  'View research',
-  'Manage corpora',
-  'Decide paper inclusion',
-  'Build graph',
-  'Ask questions',
-  'Discover connections',
-  'Review scientific content',
-  'Export graph',
-];
+import { PermissionFields } from './PermissionFields';
 
 export function ProjectMembers() {
   const { project, teams, updateTeam } = useRouteProject();
@@ -24,10 +21,9 @@ export function ProjectMembers() {
   const [invite, setInvite] = useState(false);
   const [editing, setEditing] = useState<Member>();
   const [removing, setRemoving] = useState<Member>();
-  const [role, setRole] = useState('Researcher');
-  const [draftOverrides, setDraftOverrides] = useState<Record<string, string>>({});
   const [feedback, setFeedback] = useState('');
-  const [form] = Form.useForm<{ email: string; role: string }>();
+  const [form] = Form.useForm<{ email: string; role: string; overrides: PermissionDraft }>();
+  const [permissionForm] = Form.useForm<{ role: Member['role']; overrides: PermissionDraft }>();
   if (!project)
     return <Empty description={<Link to="/projects">Choose an available project</Link>} />;
   const editable = project.role === 'Owner' && project.status === 'Active';
@@ -94,8 +90,10 @@ export function ProjectMembers() {
                     disabled={!editable || member.role === 'Owner'}
                     onClick={() => {
                       setEditing(member);
-                      setRole(member.role);
-                      setDraftOverrides(overrides[member.id] ?? {});
+                      permissionForm.setFieldsValue({
+                        role: member.role,
+                        overrides: permissionDraft(overrides[member.id] ?? {}),
+                      });
                     }}
                   >
                     Permissions
@@ -123,8 +121,21 @@ export function ProjectMembers() {
               <div>
                 <strong>{item.email}</strong>
                 <p>
-                  {item.role} · {item.status}
+                  {item.role} · {item.status} · {Object.keys(item.permissionOverrides ?? {}).length}{' '}
+                  explicit overrides
                 </p>
+                {Object.keys(item.permissionOverrides ?? {}).length > 0 && (
+                  <details className="small">
+                    <summary>Inspect invitation permissions</summary>
+                    {Object.entries(item.permissionOverrides ?? {}).map(([code, override]) => (
+                      <p key={code}>
+                        {previewPermissionCatalog.find((permission) => permission.code === code)
+                          ?.label ?? code}
+                        : {override.effect === 'ALLOW' ? 'Allow' : 'Deny'} · {override.reason}
+                      </p>
+                    ))}
+                  </details>
+                )}
               </div>
               <Button
                 disabled={!editable || item.status !== 'Pending'}
@@ -151,6 +162,8 @@ export function ProjectMembers() {
       {feedback && <PreviewFeedback>{feedback}</PreviewFeedback>}
       <Modal
         title="Invite a project member"
+        style={{ top: 24 }}
+        styles={{ body: { maxHeight: 'calc(100dvh - 180px)', overflowY: 'auto' } }}
         open={invite}
         onCancel={() => setInvite(false)}
         onOk={() => form.submit()}
@@ -164,8 +177,9 @@ export function ProjectMembers() {
         <Form
           form={form}
           layout="vertical"
-          initialValues={{ role: 'Researcher' }}
+          initialValues={{ role: 'Researcher', overrides: permissionDraft({}) }}
           onFinish={(values) => {
+            if (!editable) return;
             const email = values.email.trim().toLowerCase();
             if (
               members.some((member) => member.email === email) ||
@@ -183,7 +197,12 @@ export function ProjectMembers() {
               ...team,
               invitations: [
                 ...team.invitations.filter((item) => item.email !== email),
-                { email, role: values.role, status: 'Pending' },
+                {
+                  email,
+                  role: values.role,
+                  status: 'Pending',
+                  permissionOverrides: explicitOverrides(values.overrides),
+                },
               ],
             }));
             setFeedback(
@@ -209,56 +228,46 @@ export function ProjectMembers() {
           <Form.Item name="role" label="Project role" rules={[{ required: true }]}>
             <Select options={['Researcher', 'Curator'].map((value) => ({ value, label: value }))} />
           </Form.Item>
+          <PermissionFields />
         </Form>
       </Modal>
       <Modal
         title={`Permissions for ${editing?.name ?? 'member'}`}
+        style={{ top: 24 }}
+        styles={{ body: { maxHeight: 'calc(100dvh - 180px)', overflowY: 'auto' } }}
         open={Boolean(editing)}
         onCancel={() => setEditing(undefined)}
         okText="Apply permission preview"
-        onOk={() => {
-          if (!editing) return;
-          updateTeam(project.id, (team) => ({
-            ...team,
-            members: team.members.map((member) =>
-              member.id === editing.id ? { ...member, role: role as Member['role'] } : member,
-            ),
-            overrides: { ...team.overrides, [editing.id]: draftOverrides },
-          }));
-          setFeedback(
-            'Role and permission overrides updated in this view. Project access has not changed.',
-          );
-          setEditing(undefined);
-        }}
+        onOk={() => permissionForm.submit()}
         width={640}
+        destroyOnHidden
       >
-        <Form layout="vertical">
-          <Form.Item label="Project role">
+        <Form
+          form={permissionForm}
+          layout="vertical"
+          onFinish={(values) => {
+            if (!editing || !editable) return;
+            updateTeam(project.id, (team) => ({
+              ...team,
+              members: team.members.map((member) =>
+                member.id === editing.id ? { ...member, role: values.role } : member,
+              ),
+              overrides: { ...team.overrides, [editing.id]: explicitOverrides(values.overrides) },
+            }));
+            setFeedback(
+              'Role and permission overrides updated in this view. Project access has not changed.',
+            );
+            setEditing(undefined);
+          }}
+        >
+          <Form.Item name="role" label="Project role" rules={[{ required: true }]}>
             <Select
               aria-label="Project role"
-              value={role}
-              onChange={setRole}
               options={['Researcher', 'Curator'].map((value) => ({ value, label: value }))}
             />
           </Form.Item>
+          <PermissionFields />
         </Form>
-        <p className="muted small">
-          Inherit uses the selected role’s defaults. Allow and deny represent explicit project
-          overrides.
-        </p>
-        {permissions.map((permission) => (
-          <div className="permission-row" key={permission}>
-            <span>{permission}</span>
-            <Select
-              aria-label={permission}
-              value={draftOverrides[permission] ?? 'Inherit'}
-              onChange={(value) =>
-                setDraftOverrides((current) => ({ ...current, [permission]: value }))
-              }
-              options={['Inherit', 'Allow', 'Deny'].map((value) => ({ value, label: value }))}
-            />
-          </div>
-        ))}
       </Modal>
       <Modal
         title={`Remove ${removing?.name ?? 'member'}?`}

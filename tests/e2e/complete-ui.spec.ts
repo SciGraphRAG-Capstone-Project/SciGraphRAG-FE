@@ -138,6 +138,9 @@ test('member permissions and invitations never claim to change account access', 
   const member = page.getByRole('row').filter({ hasText: 'Alex Patel' });
   await member.getByRole('button', { name: 'Permissions', exact: true }).click();
   await select(page, 'Export graph', 'Deny');
+  await page
+    .getByLabel('Reason for Export graph', { exact: true })
+    .fill('Keep exports under owner review.');
   await page.getByRole('button', { name: 'Apply permission preview' }).click();
   await expect(page.getByText(/Project access has not changed/)).toBeVisible();
 });
@@ -222,7 +225,7 @@ test('mobile forms and dark appearance remain usable across the new screens', as
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
   await page.getByRole('link', { name: 'Subscription', exact: true }).click();
   await page.getByRole('button', { name: 'Preview plan change' }).click();
-  await expect(page.getByRole('dialog').getByLabel('Reason')).toBeVisible();
+  await expect(page.getByRole('dialog').getByLabel('Change takes effect')).toBeVisible();
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1),
   ).toBe(true);

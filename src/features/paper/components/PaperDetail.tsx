@@ -15,9 +15,12 @@ import {
   Tag,
 } from 'antd';
 import { demoPapers } from '@/entities/paper/demo';
+import { usePreviewProjects } from '@/entities/project';
 import { PreviewFeedback, PreviewPage } from '@/shared/components/PreviewPage';
 
 export function PaperDetail() {
+  const { activeProject } = usePreviewProjects();
+  const readOnly = activeProject.status !== 'Active';
   const { paperId } = useParams();
   const paper = demoPapers.find((item) => item.id === paperId);
   const [outcome, setOutcome] = useState(
@@ -118,14 +121,12 @@ export function PaperDetail() {
           <p className="muted small" style={{ marginTop: 16 }}>
             {outcome === 'Relevant' && paper.status === 'Ready'
               ? 'Sample inclusion: eligible for a future build snapshot.'
-              : 'Sample inclusion: excluded until an authorized decision and required preparation.'}
+              : 'Inclusion and processing are separate. An inclusion decision can precede preparation; graph eligibility still requires readable evidence and compatible validation.'}
           </p>
           <Space wrap>
             <Button
               disabled={
-                outcome === 'Validation failed' ||
-                outcome === 'Insufficient evidence' ||
-                paper.status !== 'Ready'
+                readOnly || outcome === 'Validation failed' || outcome === 'Insufficient evidence'
               }
               onClick={() => {
                 form.resetFields();
@@ -135,6 +136,7 @@ export function PaperDetail() {
               Preview inclusion
             </Button>
             <Button
+              disabled={readOnly}
               onClick={() => {
                 form.resetFields();
                 setAction('exclude');
@@ -143,6 +145,7 @@ export function PaperDetail() {
               Preview exclusion
             </Button>
             <Button
+              disabled={readOnly}
               onClick={() => {
                 form.resetFields();
                 setAction('validate');
@@ -160,6 +163,7 @@ export function PaperDetail() {
             <p>Inspect document preparation without changing existing research evidence.</p>
           </div>
           <Button
+            disabled={readOnly}
             onClick={() => {
               form.resetFields();
               setAction('reprocess');
@@ -227,6 +231,7 @@ export function PaperDetail() {
           form={form}
           layout="vertical"
           onFinish={() => {
+            if (readOnly) return;
             setFeedback(
               `${action === 'include' ? 'Inclusion decision' : action === 'exclude' ? 'Exclusion decision' : action === 'reprocess' ? 'Reprocessing request' : 'Validation request'} previewed. No paper state, processing job, or graph was changed.`,
             );

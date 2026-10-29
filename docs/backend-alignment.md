@@ -1,6 +1,6 @@
-# Backend alignment review — 2026-10-23
+# Backend alignment review — 2026-10-29
 
-Fetched all three repositories and confirmed the local `dev` branches match `origin/dev`. Reviewed `Harness` at `4d031c6` and `SciGraphRAG-BE` at `f121db4`, with frontend baseline `2325a3c`. This records source inspection, not a live full-stack verification. Backend and Harness files were left unchanged.
+Reviewed the local Harness and the newly pulled `SciGraphRAG-BE` at `fa0520f`. This records source inspection, not live full-stack verification or a claim that local branches match their remotes. Backend and Harness files were left unchanged. Feature screens remain offline previews.
 
 ## Frontend decisions
 
@@ -14,7 +14,7 @@ Sources: [stack](../../Harness/docs/04-techstack-architecture.md), [structure](.
 
 ## Implemented backend surface
 
-Core currently has one production controller, [AuthController](../../SciGraphRAG-BE/core-service/src/main/java/com/scigraphrag/core/modules/identity/controller/AuthController.java). All seven routes below use `POST`:
+Core includes [AuthController](../../SciGraphRAG-BE/core-service/src/main/java/com/scigraphrag/core/modules/identity/controller/AuthController.java). All seven routes below use `POST`:
 
 | Path suffix under `/api/v1/auth` | Response                                           |
 | -------------------------------- | -------------------------------------------------- |
@@ -26,7 +26,9 @@ Core currently has one production controller, [AuthController](../../SciGraphRAG
 | `/token/refresh`                 | `200`, access session and rotated refresh cookie   |
 | `/logout`                        | `200`, success envelope and cleared refresh cookie |
 
-There are no implemented public profile, project, paper, graph, curation, job, or admin controllers at this revision. The [Gateway directory](../../SciGraphRAG-BE/gateway-service/README.md) is reserved for a later implementation. Core's [local Swagger documentation](../../SciGraphRAG-BE/README.md) is a development view; Harness `06-api-contract.yaml` remains authoritative.
+Core now also includes project, member, invitation, plan, payment/checkout, subscription, credit, and PayOS webhook controllers. See the [project controllers](../../SciGraphRAG-BE/core-service/src/main/java/com/scigraphrag/core/modules/project/controller) and [billing controllers](../../SciGraphRAG-BE/core-service/src/main/java/com/scigraphrag/core/modules/billing/controller). Public profile, paper, graph, curation, job, and administration controllers are still absent at this revision. Gateway and AI directories contain placeholders rather than runnable services. Core's [local Swagger documentation](../../SciGraphRAG-BE/README.md) is a development view; Harness `06-api-contract.yaml` remains authoritative.
+
+The UI now follows the stable project/topic size bounds and keyword uniqueness, permission override effects with required reasons, and subscription lifecycle vocabulary. Invitations and member editing share permission controls; their catalog and defaults remain fictional until fetched from Core. Plan changes expose `NEXT_PERIOD` or `IMMEDIATELY`; immediate changes open the checkout preview because Core requires confirmed checkout. Cancellation exposes `atPeriodEnd` with an optional reason. Administrative subscription proposals follow the contract's four action types; those admin endpoints are not implemented in Core yet.
 
 Success responses use `{ code, message, data }`, omitting `data` for approved empty results. Errors use `{ code, errorCode, message, path, timestamp, correlationId?, details? }`. Branch on `errorCode`; do not derive behavior from message text. Session responses contain an access token and user; the refresh token stays in its HttpOnly cookie.
 

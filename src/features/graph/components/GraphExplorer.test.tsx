@@ -45,7 +45,7 @@ test('graph search and accessible concept selection present matching source deta
     target: { value: 'missing concept' },
   });
   fireEvent.click(screen.getByRole('button', { name: 'Find' }));
-  expect(screen.getByRole('status')).toHaveTextContent('No matching concept');
+  expect(screen.getByText('No matching concept. Try “RAG” or “evidence”.')).toBeInTheDocument();
   for (const control of ['Zoom in', 'Zoom out', 'Fit graph'])
     fireEvent.click(screen.getByRole('button', { name: control }));
 });
@@ -64,6 +64,8 @@ test('graph filters, connection selection and example path can be previewed inde
   expect(screen.getByText('From terminology to traceable answers')).toBeInTheDocument();
   fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Concept type' }));
   fireEvent.click(screen.getByRole('option', { name: 'Method' }));
+  expect(screen.queryByRole('button', { name: 'Source passages' })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Reset graph view' }));
   fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Inspect a connection' }));
   fireEvent.click(screen.getByRole('option', { name: 'retrieves' }));
   expect(screen.getByText('RELATION DETAILS')).toBeInTheDocument();

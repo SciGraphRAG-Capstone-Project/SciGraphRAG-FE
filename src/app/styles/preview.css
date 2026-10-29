@@ -207,6 +207,29 @@
   padding: 14px 0;
   border-bottom: 1px solid var(--border);
 }
+
+.permission-fields {
+  max-height: 48vh;
+  overflow: auto;
+  padding-right: 12px;
+}
+
+.permission-setting {
+  border-bottom: 1px solid var(--border);
+  padding: 8px 0;
+}
+
+.permission-setting .permission-row {
+  border: 0;
+  padding: 4px 0;
+}
+
+.graph-query-controls label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
 .permission-row .ant-select {
   flex-shrink: 0;
   width: 110px;

@@ -1,9 +1,12 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Alert, Button, Form, Input, Select, Space, Tag } from 'antd';
+import { usePreviewProjects } from '@/entities/project';
 import { PreviewFeedback, PreviewPage } from '@/shared/components/PreviewPage';
 
 export function CreateReview() {
+  const { activeProject } = usePreviewProjects();
+  const readOnly = activeProject.status !== 'Active';
   const [feedback, setFeedback] = useState('');
   return (
     <PreviewPage
@@ -13,6 +16,7 @@ export function CreateReview() {
       <div className="split-grid">
         <section className="surface panel">
           <Form
+            disabled={readOnly}
             layout="vertical"
             initialValues={{
               type: 'ENTITY',
@@ -22,6 +26,7 @@ export function CreateReview() {
             }}
             onValuesChange={() => setFeedback('')}
             onFinish={() =>
+              !readOnly &&
               setFeedback(
                 'Review task request previewed. No task was submitted, assigned, or added to the review queue.',
               )

@@ -17,7 +17,11 @@ import {
 } from 'antd';
 import { PlusOutlined } from '@ant-design/icons';
 import { demoPayments, formatVnd } from '@/entities/billing/demo';
-import { usePreviewBilling, type PreviewPlan as AdminPlan } from '@/entities/billing';
+import {
+  usePreviewBilling,
+  subscriptionStates,
+  type PreviewPlan as AdminPlan,
+} from '@/entities/billing';
 import { PreviewFeedback, PreviewPage, StatGrid } from '@/shared/components/PreviewPage';
 
 function AdminCommercialNavigation() {
@@ -313,7 +317,7 @@ const subscriptions = [
     id: 'SUB-1018',
     user: 'Jonas Weber',
     plan: 'Research team · v1',
-    status: 'Suspended',
+    status: 'Past due',
     period: '18 Oct – 17 Nov 2026',
   },
   {
@@ -326,6 +330,9 @@ const subscriptions = [
 ];
 
 export function AdminSubscriptions() {
+  const { plans } = usePreviewBilling();
+  const [adjustmentForm] = Form.useForm();
+  const action = Form.useWatch('action', adjustmentForm);
   const [status, setStatus] = useState('All');
   const [selected, setSelected] = useState<(typeof subscriptions)[number]>();
   const [feedback, setFeedback] = useState('');
@@ -343,7 +350,7 @@ export function AdminSubscriptions() {
             value={status}
             onChange={setStatus}
             style={{ width: 170 }}
-            options={['All', 'Active', 'Suspended', 'Expired'].map((value) => ({
+            options={['All', ...subscriptionStates.map((item) => item.label)].map((value) => ({
               value,
               label: value,
             }))}
@@ -363,7 +370,14 @@ export function AdminSubscriptions() {
             {
               title: 'Action',
               render: (_, item) => (
-                <Button onClick={() => setSelected(item)}>Inspect & adjust</Button>
+                <Button
+                  onClick={() => {
+                    adjustmentForm.resetFields();
+                    setSelected(item);
+                  }}
+                >
+                  Inspect & adjust
+                </Button>
               ),
             },
           ]}
@@ -391,12 +405,13 @@ export function AdminSubscriptions() {
               ]}
             />
             <Form
+              form={adjustmentForm}
               key={selected.id}
               layout="vertical"
               style={{ marginTop: 24 }}
-              onFinish={(values: { action: string }) => {
+              onFinish={(values) => {
                 setFeedback(
-                  `${values.action} adjustment for ${selected.id} previewed. No subscription or payment record was changed.`,
+                  `${String(values.action).replaceAll('_', ' ')} adjustment for ${selected.id} previewed${values.targetStatus ? `: ${values.targetStatus}` : values.targetPlanId ? `: ${plans.find((plan) => plan.id === values.targetPlanId)?.name}` : values.periodStart ? `: ${values.periodStart} through ${values.periodEnd}` : ''}. No subscription or payment record was changed.`,
                 );
                 setSelected(undefined);
               }}
@@ -408,24 +423,76 @@ export function AdminSubscriptions() {
               >
                 <Select
                   options={[
-                    'Extend period',
-                    'Suspend access',
-                    'Restore access',
-                    'Cancel at period end',
-                  ].map((value) => ({ value, label: value }))}
+                    { value: 'SET_STATUS', label: 'Set status' },
+                    { value: 'SCHEDULE_PLAN', label: 'Schedule plan' },
+                    { value: 'CANCEL_SCHEDULED_CHANGE', label: 'Cancel scheduled change' },
+                    { value: 'CORRECT_PERIOD', label: 'Correct period' },
+                  ]}
                 />
               </Form.Item>
-              <Form.Item
-                name="effective"
-                label="Proposed effective date"
-                rules={[{ required: true, message: 'Choose an effective date.' }]}
-              >
-                <Input type="date" />
-              </Form.Item>
+              {action === 'SET_STATUS' && (
+                <Form.Item
+                  name="targetStatus"
+                  label="Target status"
+                  preserve={false}
+                  rules={[{ required: true }]}
+                >
+                  <Select options={subscriptionStates} />
+                </Form.Item>
+              )}
+              {action === 'SCHEDULE_PLAN' && (
+                <Form.Item
+                  name="targetPlanId"
+                  label="Target plan"
+                  preserve={false}
+                  rules={[{ required: true }]}
+                >
+                  <Select
+                    options={plans
+                      .filter((plan) => plan.active)
+                      .map((plan) => ({ value: plan.id, label: plan.name }))}
+                  />
+                </Form.Item>
+              )}
+              {action === 'CORRECT_PERIOD' && (
+                <>
+                  <Form.Item
+                    name="periodStart"
+                    label="Period start"
+                    preserve={false}
+                    rules={[{ required: true }]}
+                  >
+                    <Input type="date" />
+                  </Form.Item>
+                  <Form.Item
+                    name="periodEnd"
+                    label="Period end"
+                    preserve={false}
+                    dependencies={['periodStart']}
+                    rules={[
+                      { required: true },
+                      ({ getFieldValue }) => ({
+                        validator(_, value: string) {
+                          return !value ||
+                            !getFieldValue('periodStart') ||
+                            value > getFieldValue('periodStart')
+                            ? Promise.resolve()
+                            : Promise.reject(new Error('Period end must be after the start.'));
+                        },
+                      }),
+                    ]}
+                  >
+                    <Input type="date" />
+                  </Form.Item>
+                </>
+              )}
               <Form.Item
                 name="reason"
                 label="Administrative reason"
-                rules={[{ required: true, whitespace: true, message: 'Explain the adjustment.' }]}
+                rules={[
+                  { required: true, whitespace: true, message: 'Explain the adjustment.' },
+                  { max: 2000 },
+                ]}
               >
                 <Input.TextArea rows={3} maxLength={2000} />
               </Form.Item>

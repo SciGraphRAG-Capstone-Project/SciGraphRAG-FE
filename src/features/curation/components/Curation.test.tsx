@@ -3,16 +3,19 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { Link, MemoryRouter, Route, Routes } from 'react-router-dom';
 import { ReviewQueue } from './ReviewQueue';
 import { ReviewDetail } from './ReviewDetail';
+import { PreviewProjectProvider } from '@/entities/project';
 
 function renderCuration(path = '/curation', showNavigation = false) {
   render(
     <ConfigProvider virtual={false} theme={{ token: { motion: false } }}>
       <MemoryRouter initialEntries={[path]}>
         {showNavigation && <Link to="/curation/review/evidence-relation">Open next review</Link>}
-        <Routes>
-          <Route path="/curation" element={<ReviewQueue />} />
-          <Route path="/curation/review/:id" element={<ReviewDetail />} />
-        </Routes>
+        <PreviewProjectProvider>
+          <Routes>
+            <Route path="/curation" element={<ReviewQueue />} />
+            <Route path="/curation/review/:id" element={<ReviewDetail />} />
+          </Routes>
+        </PreviewProjectProvider>
       </MemoryRouter>
     </ConfigProvider>,
   );
@@ -128,11 +131,10 @@ describe('curation review detail', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     fireEvent.click(screen.getByRole('link', { name: 'Open next review' }));
     await waitFor(() =>
-      expect(screen.getByLabelText('Canonical name')).toHaveValue('Evidence graph'),
+      expect(screen.getByLabelText('Source concept')).toHaveValue('Evidence graph'),
     );
-    expect(screen.getByRole('textbox', { name: /^Aliases/ })).toHaveValue(
-      'Source-backed concept graph',
-    );
+    expect(screen.queryByLabelText('Canonical name')).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Target concept')).toHaveValue('Answer traceability');
     expect(screen.getByLabelText('Decision reason')).toHaveValue('');
     expect(screen.queryByText('Preview only. No review was submitted.')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Merge entities/ })).not.toBeInTheDocument();
@@ -140,14 +142,20 @@ describe('curation review detail', () => {
 
   it('supports cancelling a relation correction while preserving the proposal fields', async () => {
     renderCuration('/curation/review/evidence-relation');
-    await readyForm();
+    await waitFor(() => expect(screen.getByLabelText('Source concept')).not.toHaveValue(''));
     expect(screen.queryByRole('button', { name: /Merge entities/ })).not.toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Decision reason'), {
       target: { value: 'Keep the relation limited to the scope described by the passage.' },
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Edit details' }));
+    fireEvent.change(screen.getByLabelText('Relation type'), { target: { value: 'preserves' } });
+    await selectOption('Relation direction', 'Target → Source');
+    fireEvent.click(screen.getByRole('button', { name: 'Correct relation' }));
     const confirmation = await screen.findByRole('dialog');
-    expect(within(confirmation).getByText('Confirm edit details')).toBeInTheDocument();
+    expect(within(confirmation).getByText('Confirm correct relation')).toBeInTheDocument();
+    expect(
+      within(confirmation).getByText('Answer traceability → Evidence graph'),
+    ).toBeInTheDocument();
+    expect(within(confirmation).getByText('preserves')).toBeInTheDocument();
     fireEvent.click(within(confirmation).getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(screen.queryByText('Preview only. No review was submitted.')).not.toBeInTheDocument();

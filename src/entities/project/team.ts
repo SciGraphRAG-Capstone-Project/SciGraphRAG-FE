@@ -1,4 +1,5 @@
 import type { PreviewProject } from './demo';
+import type { PreviewOverrides } from './permissions';
 
 export interface PreviewMember {
   id: string;
@@ -9,8 +10,13 @@ export interface PreviewMember {
 
 export interface PreviewTeam {
   members: PreviewMember[];
-  invitations: { email: string; role: string; status: 'Pending' | 'Withdrawn' }[];
-  overrides: Record<string, Record<string, string>>;
+  invitations: {
+    email: string;
+    role: string;
+    status: 'Pending' | 'Withdrawn';
+    permissionOverrides?: PreviewOverrides;
+  }[];
+  overrides: Record<string, PreviewOverrides>;
 }
 
 export function initialTeam(project: PreviewProject): PreviewTeam {
