@@ -4,4 +4,5 @@ coverage
 coverage-*
 playwright-report
 test-results
+artifacts/report-screenshots
 package-lock.json
