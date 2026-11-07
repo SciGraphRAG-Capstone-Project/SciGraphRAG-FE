@@ -1,360 +1,417 @@
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
-import { Alert, Button, Empty, Form, Input, Modal, Select, Space, Table, Tag } from 'antd';
-import { UserAddOutlined } from '@ant-design/icons';
-import { PreviewFeedback, PreviewPage } from '@/shared/components/PreviewPage';
-import { ProjectNavigation } from './Projects';
-import { useRouteProject } from '../model/useRouteProject';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  permissionDraft,
-  explicitOverrides,
-  previewPermissionCatalog,
-  type PermissionDraft,
-  type PreviewMember as Member,
-} from '@/entities/project';
-import { usePreviewProfile } from '@/entities/profile';
-import { PermissionFields } from './PermissionFields';
-
+  Alert,
+  App,
+  Button,
+  Form,
+  Input,
+  Modal,
+  Pagination,
+  Select,
+  Space,
+  Table,
+  Tag,
+} from 'antd';
+import {
+  can,
+  writable,
+  type Membership,
+  type PermissionCode,
+  type PermissionOverride,
+} from '@/entities/project/types';
+import { PageHeading } from '@/shared/components/PageHeading';
+import { RemoteState } from '@/shared/components/RemoteState';
+import { MutationFeedback } from '@/shared/components/MutationFeedback';
+import { useCommand } from '@/shared/hooks/useCommand';
+import { useServerValidation } from '@/shared/hooks/useServerValidation';
+import { projectApi, projectKeys } from '../api';
+import { useProject } from '@/entities/project';
 export function ProjectMembers() {
-  const { project, teams, updateTeam } = useRouteProject();
-  const { profile } = usePreviewProfile();
-  const [invite, setInvite] = useState(false);
-  const [editing, setEditing] = useState<Member>();
-  const [removing, setRemoving] = useState<Member>();
-  const [feedback, setFeedback] = useState('');
-  const [form] = Form.useForm<{ email: string; role: string; overrides: PermissionDraft }>();
-  const [permissionForm] = Form.useForm<{ role: Member['role']; overrides: PermissionDraft }>();
-  if (!project)
-    return <Empty description={<Link to="/projects">Choose an available project</Link>} />;
-  const editable = project.role === 'Owner' && project.status === 'Active';
-  const { members, invitations, overrides } = teams[project.id];
-  const projectMembers = members.map((member) =>
-    member.id === 'mira' ? { ...member, name: profile.name, email: profile.email } : member,
+  const project = useProject();
+  const client = useQueryClient();
+  const navigate = useNavigate();
+  const { modal } = App.useApp();
+  const [selected, setSelected] = useState<Membership>();
+  const [memberPage, setMemberPage] = useState(0);
+  const [invitationPage, setInvitationPage] = useState(0);
+  const [inviteForm] = Form.useForm<{ email: string; role: 'RESEARCHER' | 'CURATOR' }>();
+  const [overrideForm] = Form.useForm<{
+    permissions: Partial<
+      Record<PermissionCode, { effect?: 'INHERIT' | 'ALLOW' | 'DENY'; reason?: string }>
+    >;
+  }>();
+  const owner = project.currentMembership.role === 'OWNER' && can(project, 'MEMBER_MANAGE');
+  const editable = owner && writable(project);
+  const members = useQuery({
+    queryKey: projectKeys.members(project.id, memberPage),
+    queryFn: () => projectApi.members(project.id, memberPage),
+  });
+  const catalog = useQuery({
+    queryKey: projectKeys.permissions(project.id),
+    queryFn: () => projectApi.permissions(project.id),
+    enabled: owner,
+  });
+  const invitations = useQuery({
+    queryKey: projectKeys.invitations(project.id, invitationPage),
+    queryFn: () => projectApi.invitations(project.id, invitationPage),
+    enabled: owner,
+  });
+  const invalidate = async () => {
+    await client.invalidateQueries({ queryKey: projectKeys.detail(project.id) });
+  };
+  const invite = useCommand(
+    (input: { email: string; role: 'RESEARCHER' | 'CURATOR' }, key) =>
+      projectApi.invite(project.id, input, key),
+    async () => {
+      inviteForm.resetFields();
+      await invalidate();
+    },
   );
+  useServerValidation(inviteForm, invite.error, ['email', 'role']);
+  const action = useMutation({
+    mutationFn: async (input: {
+      kind: 'remove' | 'role' | 'revoke' | 'leave';
+      id?: string;
+      role?: 'RESEARCHER' | 'CURATOR';
+    }) => {
+      if (input.kind === 'leave') {
+        await projectApi.leave(project.id);
+        client.removeQueries({ queryKey: projectKeys.detail(project.id) });
+        await client.invalidateQueries({ queryKey: projectKeys.all });
+        navigate('/projects');
+      } else if (input.kind === 'remove') await projectApi.remove(project.id, input.id!);
+      else if (input.kind === 'revoke') await projectApi.revoke(project.id, input.id!);
+      else await projectApi.role(project.id, input.id!, input.role!);
+    },
+    onSuccess: invalidate,
+  });
+  const overrides = useMutation({
+    mutationFn: (values: {
+      permissions: Partial<
+        Record<PermissionCode, { effect?: 'INHERIT' | 'ALLOW' | 'DENY'; reason?: string }>
+      >;
+    }) => {
+      const inputs: PermissionOverride[] = (catalog.data ?? [])
+        .filter((item) => item.customizable && !item.protected)
+        .flatMap((item) => {
+          const value = values.permissions[item.code];
+          return value?.effect === 'ALLOW' || value?.effect === 'DENY'
+            ? [{ permissionCode: item.code, effect: value.effect, reason: value.reason!.trim() }]
+            : [];
+        });
+      return projectApi.overrides(project.id, selected!.id, inputs);
+    },
+    onSuccess: async () => {
+      setSelected(undefined);
+      await invalidate();
+    },
+  });
   return (
-    <PreviewPage
-      title="Members & permissions"
-      description={`${project.name} · Keep access specific to your research team.`}
-      actions={
-        <Button
-          type="primary"
-          disabled={!editable}
-          icon={<UserAddOutlined />}
-          onClick={() => {
-            form.resetFields();
-            setInvite(true);
-          }}
-        >
-          Invite member
-        </Button>
-      }
-    >
-      <ProjectNavigation />
-      <Alert
-        showIcon
-        type="info"
-        title={editable ? 'Project owner view' : 'Read-only membership view'}
-        description="Owner manages membership. Researcher and Curator are project roles; they do not grant system administration access."
+    <div className="page-stack">
+      <PageHeading
+        title="Members & permissions"
+        description="Roles and access apply only to this Project."
       />
-      <section className="surface preview-table">
-        <div className="table-toolbar">
-          <h2 style={{ margin: 0 }}>Project members</h2>
-          <Tag>{projectMembers.length} members</Tag>
-        </div>
-        <Table<Member>
+      <MutationFeedback error={action.error} success={action.isSuccess && 'Membership updated.'} />
+      <RemoteState
+        pending={members.isPending}
+        error={members.error}
+        retry={() => {
+          void members.refetch();
+        }}
+      >
+        <Table<Membership>
+          className="surface"
           rowKey="id"
-          dataSource={projectMembers}
-          pagination={false}
-          scroll={{ x: 720 }}
+          dataSource={members.data?.items ?? []}
+          scroll={{ x: 750 }}
+          pagination={{
+            current: memberPage + 1,
+            pageSize: 20,
+            total: members.data?.page.totalElements ?? 0,
+            showSizeChanger: false,
+            onChange: (value) => setMemberPage(value - 1),
+          }}
           columns={[
             {
               title: 'Member',
-              dataIndex: 'name',
-              render: (name: string, member) => (
-                <>
-                  <span className="record-title">{name}</span>
-                  <span className="record-subtitle">{member.email}</span>
-                </>
-              ),
+              render: (_, member) => member.userDisplayName || member.userEmail || member.userId,
             },
             {
-              title: 'Project role',
-              dataIndex: 'role',
-              render: (value: string) => <Tag>{value}</Tag>,
-            },
-            {
-              title: 'Access',
-              render: (_, member) => (
-                <Space>
-                  <Button
-                    disabled={!editable || member.role === 'Owner'}
-                    onClick={() => {
-                      setEditing(member);
-                      permissionForm.setFieldsValue({
-                        role: member.role,
-                        overrides: permissionDraft(overrides[member.id] ?? {}),
+              title: 'Role',
+              render: (_, member) =>
+                editable && member.role !== 'OWNER' ? (
+                  <Select
+                    aria-label={`Role for ${member.userDisplayName || member.userId}`}
+                    value={member.role}
+                    disabled={action.isPending}
+                    options={['RESEARCHER', 'CURATOR'].map((value) => ({ value, label: value }))}
+                    onChange={(role) => {
+                      modal.confirm({
+                        title: 'Change this member’s role?',
+                        onOk: () => action.mutateAsync({ kind: 'role', id: member.id, role }),
                       });
                     }}
-                  >
-                    Permissions
-                  </Button>
-                  <Button
-                    danger
-                    disabled={!editable || member.role === 'Owner'}
-                    onClick={() => setRemoving(member)}
-                  >
-                    Remove
-                  </Button>
-                </Space>
-              ),
+                  />
+                ) : (
+                  <Tag>{member.role}</Tag>
+                ),
+            },
+            { title: 'Status', dataIndex: 'status' },
+            {
+              title: 'Actions',
+              render: (_, member) =>
+                owner &&
+                member.role !== 'OWNER' &&
+                member.status === 'ACTIVE' && (
+                  <Space wrap>
+                    {editable && (
+                      <Button
+                        onClick={() => {
+                          overrides.reset();
+                          overrideForm.resetFields();
+                          overrideForm.setFieldsValue({
+                            permissions: Object.fromEntries(
+                              (member.permissionOverrides ?? []).map((item) => [
+                                item.permissionCode,
+                                item,
+                              ]),
+                            ),
+                          });
+                          setSelected(member);
+                        }}
+                      >
+                        Permissions
+                      </Button>
+                    )}
+                    {(writable(project) || project.status === 'ARCHIVED') && (
+                      <Button
+                        danger
+                        onClick={() => {
+                          modal.confirm({
+                            title: 'Remove this member?',
+                            content:
+                              'Access ends immediately. Historical contributions are retained.',
+                            onOk: () => action.mutateAsync({ kind: 'remove', id: member.id }),
+                          });
+                        }}
+                      >
+                        Remove
+                      </Button>
+                    )}
+                  </Space>
+                ),
             },
           ]}
         />
-      </section>
-      <section className="surface panel">
-        <h2>Pending invitations</h2>
-        {!invitations.length ? (
-          <Empty description="No invitations in this preview" />
-        ) : (
-          invitations.map((item) => (
-            <div className="permission-row" key={item.email}>
-              <div>
-                <strong>{item.email}</strong>
-                <p>
-                  {item.role} · {item.status} · {Object.keys(item.permissionOverrides ?? {}).length}{' '}
-                  explicit overrides
-                </p>
-                {Object.keys(item.permissionOverrides ?? {}).length > 0 && (
-                  <details className="small">
-                    <summary>Inspect invitation permissions</summary>
-                    {Object.entries(item.permissionOverrides ?? {}).map(([code, override]) => (
-                      <p key={code}>
-                        {previewPermissionCatalog.find((permission) => permission.code === code)
-                          ?.label ?? code}
-                        : {override.effect === 'ALLOW' ? 'Allow' : 'Deny'} · {override.reason}
-                      </p>
-                    ))}
-                  </details>
-                )}
-              </div>
-              <Button
-                disabled={!editable || item.status !== 'Pending'}
-                onClick={() => {
-                  updateTeam(project.id, (team) => ({
-                    ...team,
-                    invitations: team.invitations.map((invitation) =>
-                      invitation.email === item.email
-                        ? { ...invitation, status: 'Withdrawn' }
-                        : invitation,
-                    ),
-                  }));
-                  setFeedback(
-                    'Invitation withdrawal previewed. No email or membership was changed.',
-                  );
-                }}
-              >
-                Withdraw
-              </Button>
-            </div>
-          ))
-        )}
-      </section>
-      {feedback && <PreviewFeedback>{feedback}</PreviewFeedback>}
-      <Modal
-        title="Invite a project member"
-        style={{ top: 24 }}
-        styles={{ body: { maxHeight: 'calc(100dvh - 180px)', overflowY: 'auto' } }}
-        open={invite}
-        onCancel={() => setInvite(false)}
-        onOk={() => form.submit()}
-        okText="Preview invitation"
-        destroyOnHidden
-      >
-        <p className="muted">
-          Invite an active, registered Gmail account. The invitee must accept before receiving
-          access.
-        </p>
-        <Form
-          form={form}
-          layout="vertical"
-          initialValues={{ role: 'Researcher', overrides: permissionDraft({}) }}
-          onFinish={(values) => {
-            if (!editable) return;
-            const email = values.email.trim().toLowerCase();
-            if (
-              members.some((member) => member.email === email) ||
-              invitations.some((item) => item.email === email && item.status === 'Pending')
-            ) {
-              form.setFields([
-                {
-                  name: 'email',
-                  errors: ['This person is already a member or has a pending invitation.'],
-                },
-              ]);
-              return;
-            }
-            updateTeam(project.id, (team) => ({
-              ...team,
-              invitations: [
-                ...team.invitations.filter((item) => item.email !== email),
-                {
-                  email,
-                  role: values.role,
-                  status: 'Pending',
-                  permissionOverrides: explicitOverrides(values.overrides),
-                },
-              ],
-            }));
-            setFeedback(
-              'Invitation added to the sample list. Registration was not checked and no invitation was sent.',
-            );
-            setInvite(false);
-          }}
-        >
-          <Form.Item
-            name="email"
-            label="Gmail address"
-            normalize={(value: string) => value.trim().toLowerCase()}
-            rules={[
-              {
-                required: true,
-                pattern: /^[^\s@]+@gmail\.com$/,
-                message: 'Enter a Gmail address.',
-              },
-            ]}
+      </RemoteState>
+      {project.currentMembership.role !== 'OWNER' &&
+        (writable(project) || project.status === 'ARCHIVED') && (
+          <Button
+            danger
+            onClick={() => {
+              modal.confirm({
+                title: 'Leave this Project?',
+                content:
+                  'A new invitation is required to rejoin. Previous permission overrides will not be restored.',
+                onOk: () => action.mutateAsync({ kind: 'leave' }),
+              });
+            }}
           >
-            <Input type="email" maxLength={254} />
-          </Form.Item>
-          <Form.Item name="role" label="Project role" rules={[{ required: true }]}>
-            <Select options={['Researcher', 'Curator'].map((value) => ({ value, label: value }))} />
-          </Form.Item>
-          <PermissionFields />
-        </Form>
-      </Modal>
-      <Modal
-        title={`Permissions for ${editing?.name ?? 'member'}`}
-        style={{ top: 24 }}
-        styles={{ body: { maxHeight: 'calc(100dvh - 180px)', overflowY: 'auto' } }}
-        open={Boolean(editing)}
-        onCancel={() => setEditing(undefined)}
-        okText="Apply permission preview"
-        onOk={() => permissionForm.submit()}
-        width={640}
-        destroyOnHidden
-      >
-        <Form
-          form={permissionForm}
-          layout="vertical"
-          onFinish={(values) => {
-            if (!editing || !editable) return;
-            updateTeam(project.id, (team) => ({
-              ...team,
-              members: team.members.map((member) =>
-                member.id === editing.id ? { ...member, role: values.role } : member,
-              ),
-              overrides: { ...team.overrides, [editing.id]: explicitOverrides(values.overrides) },
-            }));
-            setFeedback(
-              'Role and permission overrides updated in this view. Project access has not changed.',
-            );
-            setEditing(undefined);
-          }}
-        >
-          <Form.Item name="role" label="Project role" rules={[{ required: true }]}>
-            <Select
-              aria-label="Project role"
-              options={['Researcher', 'Curator'].map((value) => ({ value, label: value }))}
+            Leave project
+          </Button>
+        )}
+      {owner && (
+        <>
+          <section className="surface panel">
+            <h2>Invite a collaborator</h2>
+            <p className="muted">
+              Invitations expire after seven days. New users must verify the invited email before
+              accepting.
+            </p>
+            <Form
+              form={inviteForm}
+              layout="vertical"
+              initialValues={{ role: 'RESEARCHER' }}
+              onFinish={(values) => invite.mutate(values)}
+              disabled={!editable}
+            >
+              <Form.Item
+                label="Invitee email"
+                name="email"
+                rules={[{ required: true, type: 'email', max: 254 }]}
+              >
+                <Input />
+              </Form.Item>
+              <Form.Item label="Project role" name="role" rules={[{ required: true }]}>
+                <Select
+                  options={['RESEARCHER', 'CURATOR'].map((value) => ({ value, label: value }))}
+                />
+              </Form.Item>
+              <Button type="primary" htmlType="submit" loading={invite.isPending}>
+                Send invitation
+              </Button>
+            </Form>
+            <MutationFeedback
+              error={invite.error}
+              success={invite.isSuccess && 'Invitation created.'}
             />
-          </Form.Item>
-          <PermissionFields />
-        </Form>
-      </Modal>
+          </section>
+          <section className="surface panel">
+            <h2>Invitations</h2>
+            <RemoteState pending={invitations.isPending} error={invitations.error}>
+              {invitations.data?.items.map((invitation) => (
+                <div className="panel-header" key={invitation.id}>
+                  <span>
+                    {invitation.email} · {invitation.role} · {invitation.status}
+                    <br />
+                    <small>Expires {new Date(invitation.expiresAt).toLocaleString()}</small>
+                  </span>
+                  {editable && invitation.status === 'PENDING' && (
+                    <Button
+                      loading={action.isPending}
+                      onClick={() => action.mutate({ kind: 'revoke', id: invitation.id })}
+                    >
+                      Revoke
+                    </Button>
+                  )}
+                </div>
+              ))}
+              <Pagination
+                hideOnSinglePage
+                current={invitationPage + 1}
+                pageSize={20}
+                total={invitations.data?.page.totalElements ?? 0}
+                showSizeChanger={false}
+                onChange={(value) => setInvitationPage(value - 1)}
+              />
+            </RemoteState>
+          </section>
+          <Alert
+            type="info"
+            title="Ownership transfer"
+            description="Recipient acceptance is required. Transfer completion and administrative recovery remain unavailable until their remaining rules are approved."
+          />
+        </>
+      )}
       <Modal
-        title={`Remove ${removing?.name ?? 'member'}?`}
-        open={Boolean(removing)}
-        onCancel={() => setRemoving(undefined)}
-        okText="Preview removal"
-        okButtonProps={{ danger: true }}
-        onOk={() => {
-          updateTeam(project.id, (team) => ({
-            ...team,
-            members: team.members.filter((member) => member.id !== removing?.id),
-            overrides: Object.fromEntries(
-              Object.entries(team.overrides).filter(([id]) => id !== removing?.id),
-            ),
-          }));
-          setFeedback(
-            'Member removed from this sample view. Past research and activity are retained.',
-          );
-          setRemoving(undefined);
+        title="Member permission overrides"
+        open={Boolean(selected)}
+        destroyOnHidden
+        footer={null}
+        onCancel={() => {
+          setSelected(undefined);
+          overrideForm.resetFields();
         }}
       >
-        <p>This would revoke future access while preserving their contribution history.</p>
+        <RemoteState pending={catalog.isPending} error={catalog.error}>
+          <p>Inherit uses the role default. Protected permissions cannot be overridden.</p>
+          <Form
+            key={selected?.id}
+            form={overrideForm}
+            layout="vertical"
+            onFinish={(values) => overrides.mutate(values)}
+          >
+            {catalog.data
+              ?.filter((item) => item.active && item.customizable && !item.protected)
+              .map((item) => (
+                <section key={item.code}>
+                  <Form.Item
+                    label={`${item.name} (default ${selected ? item.roleDefaults[selected.role] : 'DENY'})`}
+                    name={['permissions', item.code, 'effect']}
+                    initialValue="INHERIT"
+                  >
+                    <Select
+                      options={['INHERIT', 'ALLOW', 'DENY'].map((value) => ({
+                        value,
+                        label: value,
+                      }))}
+                    />
+                  </Form.Item>
+                  <Form.Item
+                    label={`Reason for ${item.name}`}
+                    name={['permissions', item.code, 'reason']}
+                    dependencies={[['permissions', item.code, 'effect']]}
+                    rules={[
+                      { max: 500 },
+                      {
+                        validator: (_, value: string | undefined) => {
+                          const effect: string | undefined = overrideForm.getFieldValue([
+                            'permissions',
+                            item.code,
+                            'effect',
+                          ]);
+                          return effect && effect !== 'INHERIT' && !value?.trim()
+                            ? Promise.reject(new Error('Provide a reason for this override.'))
+                            : Promise.resolve();
+                        },
+                      },
+                    ]}
+                  >
+                    <Input />
+                  </Form.Item>
+                </section>
+              ))}
+            <Button
+              type="primary"
+              htmlType="submit"
+              loading={overrides.isPending}
+              disabled={!editable}
+            >
+              Save permission overrides
+            </Button>
+          </Form>
+          <MutationFeedback error={overrides.error} />
+        </RemoteState>
       </Modal>
-    </PreviewPage>
+    </div>
   );
 }
-
 export function Invitations() {
-  const [decision, setDecision] = useState('');
-  const [state, setState] = useState('Pending');
+  const { invitationToken = '' } = useParams();
+  const response = useMutation({
+    mutationFn: (accept: boolean) => projectApi.respond(invitationToken, accept),
+  });
   return (
-    <PreviewPage
-      title="Your invitations"
-      description="Review a project invitation before joining a research team."
-    >
-      <div className="preview-toolbar">
-        <Select
-          aria-label="Invitation preview state"
-          value={state}
-          onChange={(value) => {
-            setState(value);
-            setDecision('');
-          }}
-          options={['Pending', 'Expired', 'Withdrawn', 'Wrong account'].map((value) => ({
-            value,
-            label: value,
-          }))}
-        />
-      </div>
-      <article className="surface panel">
-        <Tag color={state === 'Pending' ? 'gold' : 'default'}>{decision || state}</Tag>
-        <h2 style={{ marginTop: 16 }}>Evidence synthesis lab</h2>
-        <p className="muted">
-          Sam Park invited the sample account mira.chen@gmail.com to join as a{' '}
-          <strong>Researcher</strong>.
-        </p>
-        <p>Study source-grounded explanations and compare research evidence with the team.</p>
-        {state === 'Pending' && !decision ? (
-          <Space wrap>
-            <Button type="primary" onClick={() => setDecision('Accepted preview')}>
-              Preview accept invitation
+    <div className="page-stack">
+      <PageHeading
+        title="Project invitation"
+        description="Sign in with the invited, verified email before responding."
+      />
+      {invitationToken ? (
+        <>
+          <Space>
+            <Button
+              type="primary"
+              loading={response.isPending}
+              disabled={response.isSuccess}
+              onClick={() => response.mutate(true)}
+            >
+              Accept invitation
             </Button>
-            <Button onClick={() => setDecision('Declined preview')}>Preview decline</Button>
+            <Button
+              loading={response.isPending}
+              disabled={response.isSuccess}
+              onClick={() => response.mutate(false)}
+            >
+              Decline invitation
+            </Button>
           </Space>
-        ) : (
-          !decision && (
-            <Alert
-              showIcon
-              type="warning"
-              title={
-                state === 'Wrong account'
-                  ? 'This invitation belongs to another account'
-                  : `Invitation ${state.toLowerCase()}`
-              }
-              description={
-                state === 'Wrong account'
-                  ? 'Sign in with the invited email address.'
-                  : 'Ask the project owner for a new invitation.'
-              }
-            />
-          )
-        )}
-      </article>
-      {decision && (
-        <PreviewFeedback>{decision}. No project membership was created or changed.</PreviewFeedback>
+          <MutationFeedback
+            error={response.error}
+            success={response.isSuccess && 'Invitation response recorded.'}
+          />
+        </>
+      ) : (
+        <Alert
+          type="info"
+          title="Open the invitation link from your email"
+          description="Open the link sent to your invited email, then accept or decline before it expires."
+        />
       )}
-      <Link to="/projects">Back to projects →</Link>
-    </PreviewPage>
+      <Link to="/projects">View your projects</Link>
+    </div>
   );
 }

@@ -1,254 +1,161 @@
-import { useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
-import {
-  Alert,
-  Button,
-  Descriptions,
-  Empty,
-  Form,
-  Input,
-  Modal,
-  Select,
-  Space,
-  Steps,
-  Table,
-  Tag,
-} from 'antd';
-import { demoPapers } from '@/entities/paper/demo';
-import { usePreviewProjects } from '@/entities/project';
-import { PreviewFeedback, PreviewPage } from '@/shared/components/PreviewPage';
-
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Alert, App, Button, Descriptions, Space, Table, Tag } from 'antd';
+import { canResearch } from '@/entities/project/types';
+import { useProject } from '@/entities/project';
+import { PageHeading } from '@/shared/components/PageHeading';
+import { RemoteState } from '@/shared/components/RemoteState';
+import { MutationFeedback } from '@/shared/components/MutationFeedback';
+import { useCommand } from '@/shared/hooks/useCommand';
+import { paperApi, paperKeys } from '../api';
+import { PaperContent } from './PaperContent';
 export function PaperDetail() {
-  const { activeProject } = usePreviewProjects();
-  const readOnly = activeProject.status !== 'Active';
-  const { paperId } = useParams();
-  const paper = demoPapers.find((item) => item.id === paperId);
-  const [outcome, setOutcome] = useState(
-    paper?.status === 'Ready'
-      ? 'Relevant'
-      : paper?.status === 'Processing'
-        ? 'Insufficient evidence'
-        : 'Warning',
+  const project = useProject();
+  const { paperId = '' } = useParams();
+  const navigate = useNavigate();
+  const client = useQueryClient();
+  const { modal } = App.useApp();
+  const paper = useQuery({
+    queryKey: paperKeys.detail(project.id, paperId),
+    queryFn: () => paperApi.detail(project.id, paperId),
+  });
+  const versions = useQuery({
+    queryKey: paperKeys.versions(project.id, paperId),
+    queryFn: () => paperApi.versions(project.id, paperId),
+    enabled: Boolean(paper.data),
+  });
+  const reprocess = useCommand(
+    (_input: void, key) => paperApi.reprocess(project.id, paperId, key),
+    async () => {
+      await client.invalidateQueries({ queryKey: paperKeys.versions(project.id, paperId) });
+    },
   );
-  const [action, setAction] = useState<'include' | 'exclude' | 'validate' | 'reprocess'>();
-  const [feedback, setFeedback] = useState('');
-  const [form] = Form.useForm<{ reason: string }>();
-  if (!paper)
-    return (
-      <PreviewPage title="Paper unavailable" description="This sample paper could not be found.">
-        <Empty description="Choose a paper from the sample collection" />
-        <Link to="/papers">Back to paper library</Link>
-      </PreviewPage>
-    );
+  const unlink = useMutation({
+    mutationFn: () => paperApi.unlink(project.id, paperId),
+    onSuccess: async () => {
+      client.removeQueries({ queryKey: paperKeys.detail(project.id, paperId) });
+      await client.invalidateQueries({ queryKey: ['project', project.id, 'papers'] });
+      navigate(`/projects/${project.id}/papers`);
+    },
+  });
+  const item = paper.data;
   return (
-    <PreviewPage
-      title={paper.title}
-      description={`${paper.authors} · ${paper.year} · Fictional paper record`}
-      actions={<Link to="/papers">Back to library</Link>}
+    <RemoteState
+      pending={paper.isPending}
+      error={paper.error}
+      retry={() => {
+        void paper.refetch();
+      }}
     >
-      <div className="split-grid">
-        <section className="surface panel">
-          <h2>Source & metadata</h2>
-          <Descriptions
-            column={1}
-            items={[
-              { key: 'collection', label: 'Corpus', children: paper.topic },
-              { key: 'document', label: 'Document state', children: <Tag>{paper.status}</Tag> },
-              {
-                key: 'version',
-                label: 'Processing version',
-                children: 'Version 1 · sample record',
-              },
-              {
-                key: 'topic',
-                label: 'Validation scope',
-                children: 'Connected literature · topic profile v3',
-              },
-            ]}
+      {item && (
+        <div className="page-stack">
+          <PageHeading
+            title={item.paper.title}
+            description={`${item.paper.authors?.join(', ') || 'Authors not provided'} · ${item.paper.publicationYear ?? 'Year not provided'}`}
+            actions={<Link to={`/projects/${project.id}/papers`}>Back to Library</Link>}
           />
-          <h3 style={{ marginTop: 24 }}>Abstract</h3>
-          <p className="muted">{paper.abstract}</p>
-          {paper.status === 'Ready' ? (
-            <>
-              <h3>Source passage · page {paper.page}</h3>
-              <blockquote className="source-quote">{paper.passage}</blockquote>
-              <span className="muted small">Fictional source text for interface review.</span>
-            </>
-          ) : (
+          <Tag>{item.status}</Tag>
+          {item.domainSoftWarning && (
             <Alert
-              showIcon
               type="warning"
-              title="Readable evidence is not available"
-              description="This paper cannot support graph answers until readable evidence has been prepared."
+              title="Domain relevance warning"
+              description={item.domainSoftWarning}
             />
           )}
-        </section>
-        <aside className="surface panel">
-          <h2>Topic relevance</h2>
-          <Form layout="vertical">
-            <Form.Item label="Validation preview outcome">
-              <Select
-                aria-label="Validation preview outcome"
-                value={outcome}
-                onChange={(value) => {
-                  setOutcome(value);
-                  setFeedback('');
-                }}
-                options={['Relevant', 'Warning', 'Insufficient evidence', 'Validation failed'].map(
-                  (value) => ({ value, label: value }),
-                )}
+          <section className="surface panel">
+            <h2>Source and provenance</h2>
+            <Descriptions
+              column={1}
+              items={[
+                {
+                  key: 'method',
+                  label: 'Ingestion method',
+                  children: item.provenance.ingestionMethod,
+                },
+                {
+                  key: 'source',
+                  label: 'Full-text source',
+                  children: item.provenance.fullTextSource,
+                },
+                {
+                  key: 'metadata',
+                  label: 'Metadata source',
+                  children: item.provenance.metadataSource,
+                },
+                {
+                  key: 'retrieved',
+                  label: 'Retrieved',
+                  children: new Date(item.provenance.retrievedAt).toLocaleString(),
+                },
+                {
+                  key: 'sha',
+                  label: 'SHA-256',
+                  children: <code className="break-text">{item.provenance.sha256}</code>,
+                },
+                { key: 'rights', label: 'Access level', children: item.provenance.accessLevel },
+                { key: 'basis', label: 'Rights basis', children: item.provenance.rightsBasis },
+                {
+                  key: 'terms',
+                  label: 'Policy checked',
+                  children: new Date(item.provenance.termsCheckedAt).toLocaleString(),
+                },
+                {
+                  key: 'abstract',
+                  label: 'Abstract',
+                  children: item.paper.abstract || 'Not provided',
+                },
+              ]}
+            />
+            <PaperContent item={item} />
+          </section>
+          <section className="surface panel">
+            <h2>Processing history</h2>
+            <RemoteState pending={versions.isPending} error={versions.error}>
+              <Table
+                rowKey="id"
+                dataSource={versions.data ?? []}
+                pagination={false}
+                columns={[
+                  { title: 'Version', dataIndex: 'versionNumber' },
+                  { title: 'Status', dataIndex: 'status' },
+                  { title: 'Started', dataIndex: 'createdAt' },
+                ]}
               />
-            </Form.Item>
-          </Form>
-          <Alert
-            showIcon
-            type={outcome === 'Relevant' ? 'info' : 'warning'}
-            title={
-              outcome === 'Relevant'
-                ? 'Relevant to the sample scope'
-                : outcome === 'Warning'
-                  ? 'Possible topic mismatch'
-                  : outcome
-            }
-            description={
-              outcome === 'Relevant'
-                ? 'The example discusses retrieval and evidence-grounded scientific reasoning.'
-                : outcome === 'Warning'
-                  ? 'This sample spans document understanding beyond the selected research topic. Review before including.'
-                  : 'There is not enough validated content for an inclusion recommendation. Request validation or review the source.'
-            }
-          />
-          <p className="muted small" style={{ marginTop: 16 }}>
-            {outcome === 'Relevant' && paper.status === 'Ready'
-              ? 'Sample inclusion: eligible for a future build snapshot.'
-              : 'Inclusion and processing are separate. An inclusion decision can precede preparation; graph eligibility still requires readable evidence and compatible validation.'}
-          </p>
-          <Space wrap>
-            <Button
-              disabled={
-                readOnly || outcome === 'Validation failed' || outcome === 'Insufficient evidence'
-              }
-              onClick={() => {
-                form.resetFields();
-                setAction('include');
-              }}
-            >
-              Preview inclusion
-            </Button>
-            <Button
-              disabled={readOnly}
-              onClick={() => {
-                form.resetFields();
-                setAction('exclude');
-              }}
-            >
-              Preview exclusion
-            </Button>
-            <Button
-              disabled={readOnly}
-              onClick={() => {
-                form.resetFields();
-                setAction('validate');
-              }}
-            >
-              Request validation preview
-            </Button>
-          </Space>
-        </aside>
-      </div>
-      <section className="surface panel">
-        <div className="panel-header">
-          <div>
-            <h2>Processing & lineage</h2>
-            <p>Inspect document preparation without changing existing research evidence.</p>
-          </div>
-          <Button
-            disabled={readOnly}
-            onClick={() => {
-              form.resetFields();
-              setAction('reprocess');
-            }}
-          >
-            Preview reprocessing
-          </Button>
+            </RemoteState>
+            <p className="muted">
+              Reprocessing preserves canonical identity and does not rebuild the graph.
+            </p>
+            <Space wrap>
+              {canResearch(project, 'PAPER_REPROCESS') && (
+                <Button loading={reprocess.isPending} onClick={() => reprocess.mutate()}>
+                  Reprocess paper
+                </Button>
+              )}
+              {project.currentMembership.role === 'OWNER' &&
+                canResearch(project, 'PAPER_UNLINK') && (
+                  <Button
+                    danger
+                    loading={unlink.isPending}
+                    onClick={() => {
+                      modal.confirm({
+                        title: 'Unlink this Paper?',
+                        content:
+                          'The current Library link is removed. Historical builds, evidence and provenance remain. Re-adding requires fresh ingestion.',
+                        onOk: () => unlink.mutateAsync(),
+                      });
+                    }}
+                  >
+                    Unlink paper
+                  </Button>
+                )}
+            </Space>
+            <MutationFeedback
+              error={reprocess.error ?? unlink.error}
+              success={reprocess.isSuccess && 'Reprocessing accepted.'}
+            />
+          </section>
         </div>
-        <Steps
-          size="small"
-          current={paper.status === 'Ready' ? 3 : 1}
-          status={paper.status === 'Needs attention' ? 'error' : 'process'}
-          items={[
-            { title: 'Intake' },
-            { title: 'Topic validation' },
-            { title: 'Document preparation' },
-            { title: 'Ready for graph' },
-          ]}
-        />
-        <Table
-          style={{ marginTop: 24 }}
-          rowKey="id"
-          pagination={false}
-          scroll={{ x: 500 }}
-          dataSource={[
-            {
-              id: 'v1',
-              version: 'Version 1',
-              scope: 'Topic profile v3',
-              status: paper.status,
-              note: 'Original sample processing record',
-            },
-          ]}
-          columns={[
-            { title: 'Version', dataIndex: 'version' },
-            { title: 'Scope', dataIndex: 'scope' },
-            { title: 'State', dataIndex: 'status' },
-            { title: 'Lineage', dataIndex: 'note' },
-          ]}
-        />
-      </section>
-      {feedback && <PreviewFeedback>{feedback}</PreviewFeedback>}
-      <Modal
-        title={
-          action === 'include'
-            ? 'Review paper inclusion'
-            : action === 'exclude'
-              ? 'Review paper exclusion'
-              : action === 'reprocess'
-                ? 'Request a new processing version'
-                : 'Request topic validation'
-        }
-        open={Boolean(action)}
-        onCancel={() => setAction(undefined)}
-        onOk={() => form.submit()}
-        okText="Preview request"
-        destroyOnHidden
-      >
-        <p className="muted">
-          {action === 'reprocess'
-            ? 'A new version would retain the original processing record and existing build references.'
-            : 'The decision applies to this corpus and topic-profile version. Existing graph snapshots remain unchanged.'}
-        </p>
-        <Form
-          form={form}
-          layout="vertical"
-          onFinish={() => {
-            if (readOnly) return;
-            setFeedback(
-              `${action === 'include' ? 'Inclusion decision' : action === 'exclude' ? 'Exclusion decision' : action === 'reprocess' ? 'Reprocessing request' : 'Validation request'} previewed. No paper state, processing job, or graph was changed.`,
-            );
-            setAction(undefined);
-          }}
-        >
-          <Form.Item
-            name="reason"
-            label="Reason"
-            rules={[
-              { required: true, whitespace: true, message: 'Add a reason for this request.' },
-            ]}
-          >
-            <Input.TextArea maxLength={1000} rows={3} />
-          </Form.Item>
-        </Form>
-      </Modal>
-    </PreviewPage>
+      )}
+    </RemoteState>
   );
 }

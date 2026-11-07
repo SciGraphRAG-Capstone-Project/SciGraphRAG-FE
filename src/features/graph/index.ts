@@ -1,22 +1,6 @@
-import { lazy } from 'react';
-export const Discovery = lazy(() =>
-  import('./components/Discovery').then((m) => ({ default: m.Discovery })),
-);
-export const Communities = lazy(() =>
-  import('./components/Communities').then((m) => ({ default: m.Communities })),
-);
-export const GraphExports = lazy(() =>
-  import('./components/GraphExports').then((m) => ({ default: m.GraphExports })),
-);
-
-export const ResearchWorkspace = lazy(() =>
-  import('./components/ResearchWorkspace').then((module) => ({
-    default: module.ResearchWorkspace,
-  })),
-);
-export const SavedResearch = lazy(() =>
-  import('./components/SavedResearch').then((module) => ({ default: module.SavedResearch })),
-);
-export const GraphExplorer = lazy(() =>
-  import('./components/GraphExplorer').then((module) => ({ default: module.GraphExplorer })),
-);
+export { ResearchWorkspace } from './components/ResearchWorkspace';
+export { GraphExplorer } from './components/GraphExplorer';
+export { Discovery } from './components/Discovery';
+export { SourceEvidence } from './components/SourceEvidence';
+export { graphApi, graphKeys } from './api';
+export type { GraphResult, EvidenceUnit } from './types';

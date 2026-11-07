@@ -1,0 +1,905 @@
+import { http, HttpResponse } from 'msw';
+import type { Envelope, Session, User } from '@/shared/api/types';
+import type { Invitation, PermissionCode, Project, ProjectRole } from '@/entities/project/types';
+import type { Batch, PaperImport } from '@/entities/paper/types';
+import { batchTerminal } from '@/entities/paper/types';
+import {
+  defaults,
+  domain,
+  evidence,
+  findingFixtures,
+  fixtureId,
+  fixturePaper,
+  fixtureTime,
+  jobFixture,
+  member,
+  pageOf,
+  permissionCatalog,
+  graphFixture,
+  assertionFixtures,
+  pdfFixture,
+} from './fixtures';
+import { mockState as db } from './state';
+const origin = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:8080';
+const ok = <T>(data: T, status = 200) =>
+  HttpResponse.json({ code: status, message: 'Success', data } satisfies Envelope<T>, { status });
+function fail(
+  request: Request,
+  status: number,
+  errorCode: string,
+  details?: { field: string; reason: string }[],
+) {
+  return HttpResponse.json(
+    {
+      code: status,
+      errorCode,
+      message: 'The mock request could not be completed.',
+      path: new URL(request.url).pathname,
+      timestamp: new Date().toISOString(),
+      correlationId: request.headers.get('X-Correlation-ID') ?? fixtureId(999),
+      ...(details ? { details } : {}),
+    },
+    { status },
+  );
+}
+function issue(user: User) {
+  const accessToken = `mock.${crypto.randomUUID()}`;
+  db.tokens.add(accessToken);
+  db.user = user;
+  return {
+    tokenType: 'Bearer',
+    accessToken,
+    expiresInSeconds: 900,
+    refreshExpiresAt: new Date(Date.now() + 86400000).toISOString(),
+    user,
+  } satisfies Session;
+}
+function challenge() {
+  return {
+    challengeId: crypto.randomUUID(),
+    emailMasked: 'd***@demo.scigraph.test',
+    purpose: 'REGISTER',
+    expiresAt: new Date(Date.now() + 600000).toISOString(),
+    resendAvailableAt: new Date(Date.now() + 30000).toISOString(),
+  };
+}
+const importedMethods = ['DOI', 'ARXIV_ID', 'PAPER_URL', 'SEARCH_CANDIDATE'];
+const inputValid = (input: unknown): input is PaperImport =>
+  typeof input === 'object' &&
+  input !== null &&
+  'method' in input &&
+  importedMethods.includes(String(input.method)) &&
+  'reference' in input &&
+  typeof input.reference === 'string' &&
+  input.reference.trim().length > 0 &&
+  input.reference.length <= 2000;
+function savePaper(projectId: string) {
+  const item = fixturePaper(db.papers.length + 1);
+  item.paper.id = crypto.randomUUID();
+  item.paper.projectId = projectId;
+  db.papers.push(item);
+  return item;
+}
+// Development/test-only adapter. It models contract outcomes, not backend security or scientific execution.
+export const handlers = [
+  http.all(`${origin}/api/v1/*`, async ({ request }) => {
+    const url = new URL(request.url);
+    const path = url.pathname;
+    const method = request.method;
+    const body: Record<string, unknown> =
+      ['POST', 'PATCH', 'PUT'].includes(method) &&
+      request.headers.get('content-type')?.includes('application/json')
+        ? ((await request.json()) as Record<string, unknown>)
+        : {};
+    if (path === '/api/v1/auth/register' && method === 'POST') {
+      if (
+        typeof body.email !== 'string' ||
+        typeof body.displayName !== 'string' ||
+        typeof body.password !== 'string' ||
+        body.password.length < 8 ||
+        body.password.length > 128
+      )
+        return fail(request, 422, 'VALIDATION_ERROR', [
+          { field: 'password', reason: 'Use 8–128 characters.' },
+        ]);
+      if (db.users.some((user) => user.email === body.email))
+        return fail(request, 409, 'DUPLICATE_RESOURCE');
+      db.users.push({
+        id: crypto.randomUUID(),
+        email: body.email,
+        displayName: body.displayName,
+        systemRole: 'RESEARCHER',
+        status: 'PENDING_VERIFICATION',
+        createdAt: new Date().toISOString(),
+      });
+      db.passwords.set(body.email, body.password);
+      db.otpExpires.set(body.email, Date.now() + 600000);
+      return ok(challenge(), 201);
+    }
+    if (path === '/api/v1/auth/email-verifications/resend') {
+      if (
+        typeof body.email === 'string' &&
+        db.users.some((user) => user.email === body.email && user.status === 'PENDING_VERIFICATION')
+      )
+        db.otpExpires.set(body.email, Date.now() + 600000);
+      return ok(challenge());
+    }
+    if (path === '/api/v1/auth/email-verifications/confirm') {
+      const user = db.users.find((item) => item.email === body.email);
+      if (!user || body.otp !== '123456' || (db.otpExpires.get(user.email) ?? 0) < Date.now())
+        return fail(request, 422, 'VALIDATION_ERROR', [
+          { field: 'otp', reason: 'The verification code is invalid.' },
+        ]);
+      user.status = 'ACTIVE';
+      db.otpExpires.delete(user.email);
+      db.verified.add(user.email);
+      return ok(user);
+    }
+    if (path === '/api/v1/auth/login') {
+      const user = db.users.find((item) => item.email === body.email);
+      if (!user || body.password !== db.passwords.get(user.email))
+        return fail(request, 401, 'INVALID_CREDENTIALS');
+      if (user.status === 'PENDING_VERIFICATION') return fail(request, 403, 'EMAIL_NOT_VERIFIED');
+      if (user.status !== 'ACTIVE') return fail(request, 403, 'ACCESS_DENIED');
+      return ok(issue(user));
+    }
+    if (path === '/api/v1/auth/token/refresh')
+      return db.user?.status === 'ACTIVE'
+        ? ok(issue(db.user))
+        : fail(request, 401, 'AUTHENTICATION_REQUIRED');
+    const token = request.headers.get('Authorization')?.replace(/^Bearer /, '');
+    if (!db.user || db.user.status !== 'ACTIVE' || !token || !db.tokens.has(token))
+      return fail(request, 401, 'AUTHENTICATION_REQUIRED');
+    if (path === '/api/v1/auth/logout' || path === '/api/v1/auth/logout-all') {
+      db.user = undefined;
+      db.tokens.clear();
+      return ok({});
+    }
+    if (path === '/api/v1/users/me') {
+      if (method === 'PATCH') {
+        if (
+          typeof body.displayName !== 'string' ||
+          !body.displayName.trim() ||
+          body.displayName.length > 100
+        )
+          return fail(request, 422, 'VALIDATION_ERROR', [
+            { field: 'displayName', reason: 'Provide a display name of up to 100 characters.' },
+          ]);
+        db.user.displayName = body.displayName;
+      }
+      return ok(db.user);
+    }
+    if (path === '/api/v1/research-domains') return ok([domain]);
+    const page = Math.max(0, Number(url.searchParams.get('page')) || 0);
+    const size = Math.min(100, Math.max(1, Number(url.searchParams.get('size')) || 20));
+    if (path.startsWith('/api/v1/admin/')) {
+      if (db.user.systemRole !== 'ADMIN') return fail(request, 403, 'ADMIN_REQUIRED');
+      const id = path.split('/')[5];
+      const user = db.users.find((item) => item.id === id);
+      if (path === '/api/v1/admin/users' && method === 'GET')
+        return ok(
+          pageOf(
+            db.users.filter(
+              (item) =>
+                !url.searchParams.get('status') || item.status === url.searchParams.get('status'),
+            ),
+            page,
+            size,
+          ),
+        );
+      if (!user) return fail(request, 404, 'RESOURCE_NOT_FOUND');
+      if (method === 'PATCH' && path.endsWith('/status')) {
+        if (
+          !['ACTIVE', 'SUSPENDED'].includes(String(body.status)) ||
+          typeof body.reason !== 'string' ||
+          !body.reason.trim()
+        )
+          return fail(request, 422, 'VALIDATION_ERROR');
+        user.status = body.status as 'ACTIVE' | 'SUSPENDED';
+        return ok(user);
+      }
+      if (method === 'DELETE') {
+        db.users = db.users.filter((item) => item.id !== user.id);
+        if (user.id === db.user.id) {
+          db.user = undefined;
+          db.tokens.clear();
+        }
+        return new HttpResponse(null, { status: 204 });
+      }
+    }
+    if (path === '/api/v1/projects' && method === 'GET') {
+      const visible = db.projects.flatMap((item) => {
+        const own = item.members.find((m) => m.userId === db.user!.id && m.status === 'ACTIVE');
+        return own &&
+          (!url.searchParams.get('status') ||
+            item.project.status === url.searchParams.get('status'))
+          ? [{ ...item.project, currentMembership: own }]
+          : [];
+      });
+      return ok(pageOf(visible, page, size));
+    }
+    const commandKey = request.headers.get('Idempotency-Key');
+    const fingerprint = JSON.stringify({ path, method, body });
+    const previous = commandKey ? db.idempotency.get(`${db.user.id}:${commandKey}`) : undefined;
+    if (previous)
+      return previous.fingerprint === fingerprint
+        ? ok(previous.body, previous.status)
+        : fail(request, 409, 'IDEMPOTENCY_CONFLICT');
+    function command<T>(data: T, status = 200) {
+      if (commandKey)
+        db.idempotency.set(`${db.user!.id}:${commandKey}`, { fingerprint, body: data, status });
+      return ok(data, status);
+    }
+    if (path === '/api/v1/projects' && method === 'POST') {
+      if (!commandKey) return fail(request, 400, 'MALFORMED_REQUEST');
+      if (typeof body.name !== 'string' || body.name.trim().length < 3 || body.name.length > 150)
+        return fail(request, 422, 'VALIDATION_ERROR', [
+          { field: 'name', reason: 'Use 3–150 characters.' },
+        ]);
+      const id = crypto.randomUUID();
+      const own = member(db.user, 'OWNER', id);
+      const project: Project = {
+        id,
+        name: body.name,
+        description: typeof body.description === 'string' ? body.description : undefined,
+        researchDomainId:
+          typeof body.researchDomainId === 'string' ? body.researchDomainId : undefined,
+        status: 'DRAFT',
+        currentMembership: own,
+        createdAt: new Date().toISOString(),
+      };
+      db.projects.push({ project, members: [own] });
+      return command(project, 201);
+    }
+    if (path === '/api/v1/jobs')
+      return ok(
+        pageOf(
+          db.user.systemRole === 'ADMIN'
+            ? [jobFixture]
+            : db.projects.some(
+                  (item) =>
+                    item.project.id === jobFixture.projectId &&
+                    item.members.some((m) => m.userId === db.user!.id && m.status === 'ACTIVE'),
+                ) &&
+                (!url.searchParams.get('projectId') ||
+                  url.searchParams.get('projectId') === jobFixture.projectId)
+              ? [jobFixture]
+              : [],
+          page,
+          size,
+        ),
+      );
+    const invitationMatch = path.match(
+      /^\/api\/v1\/project-invitations\/([^/]+)\/(accept|decline)$/,
+    );
+    if (invitationMatch) {
+      const invite = db.invitations.find((item) => item.token === invitationMatch[1]);
+      if (!invite || invite.status !== 'PENDING')
+        return fail(request, 409, 'INVITATION_INVALID_OR_USED');
+      if (invite.email !== db.user.email) return fail(request, 403, 'INVITATION_EMAIL_MISMATCH');
+      if (Date.parse(invite.expiresAt) <= Date.now())
+        return fail(request, 409, 'INVITATION_EXPIRED');
+      const target = db.projects.find((item) => item.project.id === invite.projectId);
+      if (!target || !['DRAFT', 'ACTIVE'].includes(target.project.status))
+        return fail(request, 409, 'PROJECT_MEMBERSHIP_LOCKED');
+      invite.status = invitationMatch[2] === 'accept' ? 'ACCEPTED' : 'DECLINED';
+      if (invite.status === 'ACCEPTED') {
+        if (target.members.some((item) => item.userId === db.user!.id && item.status === 'ACTIVE'))
+          return fail(request, 409, 'DUPLICATE_RESOURCE');
+        target.members.push(member(db.user, invite.role, target.project.id));
+      }
+      return ok(invite);
+    }
+    const match = path.match(/^\/api\/v1\/projects\/([^/]+)(.*)$/);
+    if (!match) return fail(request, 404, 'RESOURCE_NOT_FOUND');
+    const projectId = match[1];
+    const suffix = match[2];
+    const record = db.projects.find((item) => item.project.id === projectId);
+    const membership = record?.members.find(
+      (item) => item.userId === db.user!.id && item.status === 'ACTIVE',
+    );
+    if (!record || !membership) return fail(request, 404, 'RESOURCE_NOT_FOUND');
+    const project = { ...record.project, currentMembership: membership };
+    const permitted = (permission: PermissionCode) =>
+      membership.effectivePermissions.includes(permission);
+    const owner = membership.role === 'OWNER';
+    const mutable = ['DRAFT', 'ACTIVE'].includes(project.status);
+    const scientific = project.status === 'ACTIVE';
+    if (suffix === '' && method === 'GET') return ok(project);
+    if (suffix === '' && method === 'PATCH') {
+      if (!mutable || !permitted('PROJECT_METADATA_EDIT'))
+        return fail(request, 403, 'PERMISSION_DENIED');
+      if (body.researchDomainId && project.status !== 'DRAFT')
+        return fail(request, 409, 'INVALID_STATE_TRANSITION');
+      Object.assign(record.project, body);
+      return ok({ ...record.project, currentMembership: membership });
+    }
+    if (suffix === '/permissions') return ok(permissionCatalog);
+    if (
+      ['/archive', '/unarchive', '/activate', '/restore', '/permanent-delete'].includes(suffix) ||
+      (suffix === '' && method === 'DELETE')
+    ) {
+      if (!owner) return fail(request, 403, 'PERMISSION_DENIED');
+      if (suffix === '/activate' || suffix === '/restore')
+        return fail(request, 409, 'INVALID_STATE_TRANSITION');
+      if (suffix === '/archive' && project.status === 'ACTIVE') record.project.status = 'ARCHIVED';
+      else if (suffix === '/unarchive' && project.status === 'ARCHIVED')
+        record.project.status = 'ACTIVE';
+      else if (suffix === '' && project.status !== 'RECYCLE_BIN') {
+        record.project.status = 'RECYCLE_BIN';
+        record.project.deletedAt = new Date().toISOString();
+        record.project.purgeAfter = new Date(Date.now() + 30 * 86400000).toISOString();
+      } else if (suffix === '/permanent-delete' && project.status === 'RECYCLE_BIN') {
+        db.projects = db.projects.filter((item) => item.project.id !== projectId);
+        return new HttpResponse(null, { status: 204 });
+      } else return fail(request, 409, 'INVALID_STATE_TRANSITION');
+      return ok({ ...record.project, currentMembership: membership });
+    }
+    if (suffix.startsWith('/members')) {
+      if (suffix === '/members' && method === 'GET') return ok(pageOf(record.members, page, size));
+      const memberId = suffix.split('/')[2];
+      const target = record.members.find(
+        (item) => item.id === memberId || (memberId === 'me' && item.userId === db.user!.id),
+      );
+      if (!target) return fail(request, 404, 'RESOURCE_NOT_FOUND');
+      if (project.status === 'RECYCLE_BIN') return fail(request, 409, 'PROJECT_MEMBERSHIP_LOCKED');
+      if (method === 'DELETE') {
+        if (!(mutable || project.status === 'ARCHIVED') || target.role === 'OWNER')
+          return fail(request, 409, 'OWNER_TRANSFER_REQUIRED');
+        if (!owner && target.userId !== db.user.id) return fail(request, 403, 'PERMISSION_DENIED');
+        target.status = memberId === 'me' ? 'LEFT' : 'REMOVED';
+        return ok(target);
+      }
+      if (!owner || !mutable || target.role === 'OWNER')
+        return fail(request, 403, 'PERMISSION_DENIED');
+      if (method === 'PATCH') {
+        if (!['RESEARCHER', 'CURATOR'].includes(String(body.role)))
+          return fail(request, 422, 'VALIDATION_ERROR');
+        target.role = body.role as ProjectRole;
+        target.effectivePermissions = defaults(target.role);
+        return ok(target);
+      }
+      if (method === 'PUT' && suffix.endsWith('/permission-overrides')) {
+        const overrides = body.overrides as {
+          permissionCode: PermissionCode;
+          effect: 'ALLOW' | 'DENY';
+          reason: string;
+        }[];
+        if (
+          !Array.isArray(overrides) ||
+          overrides.some(
+            (item) => !permissionCatalog.find((p) => p.code === item.permissionCode)?.customizable,
+          )
+        )
+          return fail(request, 403, 'PROTECTED_PERMISSION');
+        target.permissionOverrides = overrides;
+        target.effectivePermissions = defaults(target.role);
+        for (const input of overrides) {
+          target.effectivePermissions = target.effectivePermissions.filter(
+            (code) => code !== input.permissionCode,
+          );
+          if (input.effect === 'ALLOW') target.effectivePermissions.push(input.permissionCode);
+        }
+        return ok(target);
+      }
+    }
+    if (suffix.startsWith('/invitations')) {
+      if (!owner) return fail(request, 403, 'PERMISSION_DENIED');
+      if (suffix === '/invitations' && method === 'GET')
+        return ok(
+          pageOf(
+            db.invitations
+              .filter((item) => item.projectId === projectId)
+              .map(({ token: unused, ...item }) => {
+                void unused;
+                return item;
+              }),
+            page,
+            size,
+          ),
+        );
+      if (!mutable) return fail(request, 409, 'PROJECT_MEMBERSHIP_LOCKED');
+      if (method === 'POST') {
+        if (
+          !['RESEARCHER', 'CURATOR'].includes(String(body.role)) ||
+          typeof body.email !== 'string'
+        )
+          return fail(request, 422, 'VALIDATION_ERROR');
+        if (
+          db.invitations.some(
+            (item) =>
+              item.projectId === projectId &&
+              item.email === body.email &&
+              item.status === 'PENDING',
+          )
+        )
+          return fail(request, 409, 'INVALID_STATE_TRANSITION');
+        const invite: Invitation & { token: string } = {
+          id: crypto.randomUUID(),
+          projectId,
+          email: body.email,
+          role: body.role as 'RESEARCHER' | 'CURATOR',
+          status: 'PENDING',
+          createdAt: new Date().toISOString(),
+          expiresAt: new Date(Date.now() + 7 * 86400000).toISOString(),
+          token: crypto.randomUUID(),
+        };
+        db.invitations.push(invite);
+        const { token: unused, ...result } = invite;
+        void unused;
+        return command(result, 201);
+      }
+      const invite = db.invitations.find(
+        (item) => item.id === suffix.split('/')[2] && item.projectId === projectId,
+      );
+      if (!invite) return fail(request, 404, 'RESOURCE_NOT_FOUND');
+      invite.status = 'REVOKED';
+      return ok(invite);
+    }
+    if (suffix.startsWith('/paper-ingestion-batches')) {
+      const parts = suffix.split('/');
+      if (parts.length === 2 && method === 'POST') {
+        if (!scientific || !permitted('PAPER_INGEST'))
+          return fail(request, 403, 'PERMISSION_DENIED');
+        if (
+          !Array.isArray(body.items) ||
+          !body.items.length ||
+          body.items.length > 100 ||
+          !body.items.every(inputValid)
+        )
+          return fail(request, 422, 'VALIDATION_ERROR', [
+            { field: 'items', reason: 'Provide 1–100 supported references.' },
+          ]);
+        if (db.batches.some((item) => item.projectId === projectId && !batchTerminal(item.status)))
+          return fail(request, 409, 'INVALID_STATE_TRANSITION');
+        const batch: Batch = {
+          batchId: crypto.randomUUID(),
+          projectId,
+          status: 'QUEUED',
+          totalItems: body.items.length,
+          completedItems: 0,
+          createdAt: new Date().toISOString(),
+          items: body.items.map((item) => ({
+            itemId: crypto.randomUUID(),
+            method: item.method,
+            reference: item.reference,
+            status: 'CANDIDATE',
+          })),
+        };
+        db.batches.push(batch);
+        return command(batch, 202);
+      }
+      const batch = db.batches.find(
+        (item) => item.batchId === parts[2] && item.projectId === projectId,
+      );
+      if (!batch) return fail(request, 404, 'RESOURCE_NOT_FOUND');
+      if (suffix.endsWith('/cancel')) {
+        if (!scientific || !permitted('PAPER_INGEST_CANCEL'))
+          return fail(request, 403, 'PERMISSION_DENIED');
+        if (batchTerminal(batch.status)) return fail(request, 409, 'INVALID_STATE_TRANSITION');
+        batch.status = 'CANCEL_REQUESTED';
+        return ok(batch);
+      }
+      if (!batchTerminal(batch.status)) {
+        if (batch.status === 'CANCEL_REQUESTED') {
+          batch.items
+            .filter((item) => item.status === 'CANDIDATE')
+            .forEach((item) => {
+              item.status = 'CANCELLED';
+            });
+          batch.status = batch.items.some((item) => item.status === 'READY')
+            ? 'PARTIALLY_CANCELLED'
+            : 'CANCELLED';
+          batch.completedItems = batch.totalItems;
+        } else {
+          batch.items
+            .filter((item) => item.status === 'CANDIDATE')
+            .slice(0, 4)
+            .forEach((item) => {
+              if (item.reference.includes('unavailable')) {
+                item.status = 'FAILED';
+                item.outcomeCode = 'SOURCE_RETRIEVAL_FAILED';
+              } else {
+                item.status = 'READY';
+                item.paperId = savePaper(projectId).paper.id;
+              }
+            });
+          batch.completedItems = batch.items.filter((item) => item.status !== 'CANDIDATE').length;
+          batch.status =
+            batch.completedItems === batch.totalItems
+              ? batch.items.some((item) => item.status === 'FAILED')
+                ? 'PARTIAL'
+                : 'SUCCEEDED'
+              : 'RUNNING';
+        }
+      }
+      return ok(batch);
+    }
+    if (suffix === '/paper-searches') {
+      if (!permitted('PAPER_SEARCH') || !scientific) return fail(request, 403, 'PERMISSION_DENIED');
+      return ok([
+        {
+          candidateId: fixtureId(150),
+          title: 'Synthetic candidate paper',
+          source: 'Synthetic provider',
+          sourceReference: 'fixture:paper',
+          fullTextAvailability: 'AVAILABLE',
+        },
+      ]);
+    }
+    if (suffix === '/papers/import' || suffix === '/papers/upload') {
+      if (!scientific || !permitted('PAPER_INGEST')) return fail(request, 403, 'PERMISSION_DENIED');
+      if (suffix.endsWith('/upload')) {
+        const multipart = await request.formData();
+        const file = multipart.get('file');
+        const rights = multipart.get('rightsAttestation');
+        if (!file || !rights) return fail(request, 422, 'VALIDATION_ERROR');
+      } else if (!inputValid(body)) return fail(request, 422, 'VALIDATION_ERROR');
+      const item = savePaper(projectId);
+      return command(
+        {
+          ingestionRunId: item.provenance.ingestionRunId,
+          method: suffix.endsWith('/upload') ? 'UPLOAD_PDF' : body.method,
+          status: 'STAGED',
+        },
+        202,
+      );
+    }
+    if (suffix === '/papers')
+      return ok(
+        pageOf(
+          db.papers.filter((item) => item.paper.projectId === projectId && item.linked),
+          page,
+          size,
+        ),
+      );
+    if (suffix.startsWith('/papers/')) {
+      const paperId = suffix.split('/')[2];
+      const item = db.papers.find(
+        (value) =>
+          value.paper.projectId === projectId && value.paper.id === paperId && value.linked,
+      );
+      if (!item) return fail(request, 404, 'RESOURCE_NOT_FOUND');
+      if (suffix.includes('/content/')) {
+        const download = suffix.endsWith('/download');
+        if (
+          !permitted(download ? 'PAPER_CONTENT_DOWNLOAD' : 'PAPER_CONTENT_VIEW') ||
+          item.provenance.accessLevel === 'METADATA_ONLY' ||
+          (download && item.provenance.accessLevel !== 'DOWNLOAD_ALLOWED')
+        )
+          return fail(request, 403, 'PERMISSION_DENIED');
+        return new HttpResponse(pdfFixture, {
+          headers: { 'Content-Type': 'application/pdf', 'Cache-Control': 'no-store' },
+        });
+      }
+      if (suffix.endsWith('/processing-versions')) {
+        if (method === 'POST') {
+          if (!scientific || !permitted('PAPER_REPROCESS'))
+            return fail(request, 403, 'PERMISSION_DENIED');
+          return command(jobFixture, 202);
+        }
+        return ok([
+          {
+            id: fixtureId(61),
+            paperId,
+            versionNumber: 1,
+            jobId: jobFixture.id,
+            status: 'READY',
+            createdAt: fixtureTime,
+          },
+        ]);
+      }
+      if (method === 'DELETE') {
+        if (!scientific || !owner) return fail(request, 403, 'PERMISSION_DENIED');
+        item.linked = false;
+        return ok({});
+      }
+      return ok(item);
+    }
+    if (suffix.startsWith('/graph-builds')) {
+      if (suffix === '/graph-builds' && method === 'GET')
+        return ok(
+          pageOf(
+            db.builds.filter((item) => item.projectId === projectId),
+            page,
+            size,
+          ),
+        );
+      if (method === 'POST') {
+        if (!scientific || !owner) return fail(request, 403, 'PERMISSION_DENIED');
+        if (
+          db.builds.some(
+            (item) => item.projectId === projectId && !['ACTIVE', 'FAILED'].includes(item.status),
+          )
+        )
+          return fail(request, 409, 'CONFLICTING_BUILD_RUNNING');
+        if (
+          !Array.isArray(body.paperIds) ||
+          !body.paperIds.length ||
+          !body.paperIds.every((id) =>
+            db.papers.some(
+              (item) =>
+                item.paper.projectId === projectId &&
+                item.paper.id === id &&
+                item.status === 'READY' &&
+                item.linked,
+            ),
+          )
+        )
+          return fail(request, 409, 'PAPER_NOT_READY');
+        const build = {
+          id: crypto.randomUUID(),
+          projectId,
+          paperIds: body.paperIds as string[],
+          jobId: crypto.randomUUID(),
+          buildNumber: db.builds.length + 1,
+          status: 'QUEUED' as const,
+          active: false,
+          createdAt: new Date().toISOString(),
+        };
+        db.builds.push(build);
+        return command(
+          {
+            graphBuild: build,
+            job: { ...jobFixture, id: build.jobId, status: 'QUEUED', targetId: build.id },
+          },
+          202,
+        );
+      }
+      const build = db.builds.find(
+        (item) =>
+          item.projectId === projectId &&
+          (suffix.endsWith('/active') ? item.active : item.id === suffix.split('/')[2]),
+      );
+      if (!build) return fail(request, 404, 'RESOURCE_NOT_FOUND');
+      if (['QUEUED', 'RUNNING', 'VALIDATING'].includes(build.status)) {
+        build.status =
+          build.status === 'QUEUED'
+            ? 'RUNNING'
+            : build.status === 'RUNNING'
+              ? 'VALIDATING'
+              : 'ACTIVE';
+        if (build.status === 'ACTIVE') {
+          db.builds
+            .filter((item) => item.projectId === projectId)
+            .forEach((item) => {
+              item.active = item.id === build.id;
+            });
+          db.graph = structuredClone(graphFixture);
+          db.assertions = structuredClone(assertionFixtures);
+          db.graph.buildId = build.id;
+          db.graph.nodes.forEach((node) => {
+            node.buildId = build.id;
+          });
+          db.graph.edges.forEach((edge) => {
+            edge.buildId = build.id;
+          });
+          db.assertions.forEach((assertion) => {
+            assertion.buildId = build.id;
+          });
+        }
+      }
+      return ok(build);
+    }
+    if (suffix.startsWith('/graph/')) {
+      if (!db.builds.some((item) => item.projectId === projectId && item.active))
+        return fail(request, 409, 'ACTIVE_BUILD_NOT_FOUND');
+      const required: PermissionCode =
+        suffix === '/graph/qa'
+          ? 'GRAPH_QA'
+          : suffix === '/graph/hidden-paths'
+            ? 'GRAPH_HIDDEN_PATH_DISCOVER'
+            : suffix === '/graph/assertions'
+              ? 'GRAPH_REVIEW'
+              : suffix === '/graph/curation-actions'
+                ? 'GRAPH_CURATE'
+                : suffix.endsWith('/evidence')
+                  ? 'GRAPH_EVIDENCE_VIEW'
+                  : 'GRAPH_VIEW';
+      if (!permitted(required)) return fail(request, 403, 'PERMISSION_DENIED');
+      if (method === 'POST' && suffix !== '/graph/query' && !scientific)
+        return fail(request, 403, 'PERMISSION_DENIED');
+      if (suffix === '/graph/query') {
+        const text = String(body.text ?? '').toLowerCase();
+        const selected = db.graph.nodes.filter(
+          (node) => !text || node.label.toLowerCase().includes(text),
+        );
+        return ok({
+          ...db.graph,
+          nodes: selected,
+          edges: db.graph.edges.filter(
+            (edge) =>
+              selected.some((node) => node.id === edge.sourceId) &&
+              selected.some((node) => node.id === edge.targetId),
+          ),
+        });
+      }
+      if (suffix.endsWith('/evidence')) {
+        const targetId = suffix.split('/')[3];
+        return ok({
+          buildId: db.graph.buildId,
+          targetType: suffix.includes('/entities/') ? 'ENTITY' : 'RELATION',
+          targetId,
+          evidence: [evidence],
+          assertions: db.assertions.filter(
+            (item) =>
+              item.subjectEntityId === targetId ||
+              item.objectEntityId === targetId ||
+              db.graph.edges.find((edge) => edge.id === targetId)?.sourceId ===
+                item.subjectEntityId,
+          ),
+        });
+      }
+      if (suffix === '/graph/qa') {
+        const supported = db.assertions.filter(
+          (item) => item.status === 'ACCEPTED' && item.active && item.valid,
+        );
+        const answered =
+          supported.length > 0 && !String(body.question).toLowerCase().includes('unknown');
+        return command({
+          buildId: db.graph.buildId,
+          outcome: answered ? 'ANSWERED' : 'INSUFFICIENT_EVIDENCE',
+          ...(answered
+            ? {
+                answer:
+                  'The fictional sources support a conditional connection between Method A and Observation B.',
+                qualifiers: ['Synthetic evaluation only'],
+                uncertainty:
+                  'This result is fictional and must not be used as scientific evidence.',
+              }
+            : {}),
+          citations: answered
+            ? [
+                {
+                  claimId: supported[0].id,
+                  evidenceUnitId: evidence.id,
+                  paperId: evidence.paperId,
+                  sourceLocation: evidence.sourceLocation,
+                },
+              ]
+            : [],
+        });
+      }
+      if (suffix === '/graph/hidden-paths') {
+        if (typeof body.maxHops !== 'number' || body.maxHops < 1)
+          return fail(request, 422, 'VALIDATION_ERROR');
+        const eligible = db.assertions.filter(
+          (item) => item.status === 'ACCEPTED' && item.active && item.valid,
+        );
+        const found =
+          eligible.length >= 2 &&
+          body.sourceEntityId === fixtureId(80) &&
+          body.targetEntityId === fixtureId(82) &&
+          body.maxHops >= 2;
+        return command({
+          buildId: db.graph.buildId,
+          outcome: found ? 'PATHS_FOUND' : 'NO_GROUNDED_PATH',
+          paths: found
+            ? [
+                {
+                  rank: body.cursor ? 2 : 1,
+                  score: body.cursor ? 0.61 : 0.74,
+                  explanation: 'A synthetic two-hop candidate with independent source evidence.',
+                  hops: eligible.slice(0, 2).map((item) => ({
+                    fromEntityId: item.subjectEntityId,
+                    toEntityId: item.objectEntityId,
+                    relationType: item.relationType,
+                    assertionId: item.id,
+                    evidence: item.evidence,
+                  })),
+                },
+              ]
+            : [],
+          hasMore: found && !body.cursor,
+          nextCursor: found && !body.cursor ? 'synthetic-next' : undefined,
+        });
+      }
+      if (suffix === '/graph/assertions') {
+        const status = url.searchParams.get('status');
+        const query = url.searchParams.get('query')?.toLowerCase();
+        return ok(
+          pageOf(
+            db.assertions
+              .filter(
+                (item) =>
+                  (!status || item.status === status) &&
+                  (!query || item.relationType.includes(query)),
+              )
+              .map((item) => ({
+                assertionId: item.id,
+                subjectEntityId: item.subjectEntityId,
+                predicate: item.relationType,
+                objectEntityId: item.objectEntityId,
+                status: item.status,
+                valid: item.valid,
+                active: item.active,
+                qualifiers: item.qualifiers,
+                evidence: item.evidence,
+              })),
+            page,
+            size,
+          ),
+        );
+      }
+      if (suffix === '/graph/curation-actions') {
+        const type = String(body.actionType);
+        const assertion = db.assertions.find((item) => item.id === body.targetId);
+        if (type === 'ACCEPT_EXISTING_ASSERTION' || type === 'WITHDRAW_ACCEPTED_ASSERTION') {
+          if (
+            !assertion ||
+            !assertion.active ||
+            !assertion.valid ||
+            (type === 'ACCEPT_EXISTING_ASSERTION' && assertion.status !== 'NEEDS_REVIEW') ||
+            (type === 'WITHDRAW_ACCEPTED_ASSERTION' && assertion.status !== 'ACCEPTED')
+          )
+            return fail(request, 409, 'INVALID_STATE_TRANSITION');
+          assertion.status = type === 'ACCEPT_EXISTING_ASSERTION' ? 'ACCEPTED' : 'NEEDS_REVIEW';
+          db.graph.edges
+            .filter(
+              (edge) =>
+                edge.sourceId === assertion.subjectEntityId &&
+                edge.targetId === assertion.objectEntityId &&
+                edge.relationType === assertion.relationType,
+            )
+            .forEach((edge) => {
+              edge.status = assertion.status;
+            });
+        } else if (type === 'DELETE_EXISTING_ENTITY') {
+          db.graph.nodes = db.graph.nodes.filter((item) => item.id !== body.targetId);
+          db.graph.edges = db.graph.edges.filter(
+            (item) => item.sourceId !== body.targetId && item.targetId !== body.targetId,
+          );
+          db.assertions
+            .filter(
+              (item) =>
+                item.subjectEntityId === body.targetId || item.objectEntityId === body.targetId,
+            )
+            .forEach((item) => {
+              item.active = false;
+            });
+        } else if (type === 'DELETE_EXISTING_RELATION') {
+          const edge = db.graph.edges.find((item) => item.id === body.targetId);
+          if (!edge) return fail(request, 404, 'RESOURCE_NOT_FOUND');
+          db.graph.edges = db.graph.edges.filter((item) => item.id !== edge.id);
+          db.assertions
+            .filter(
+              (item) =>
+                item.subjectEntityId === edge.sourceId && item.objectEntityId === edge.targetId,
+            )
+            .forEach((item) => {
+              item.active = false;
+            });
+        } else if (type === 'MERGE_EXISTING_ENTITIES') {
+          if (
+            body.targetId === body.mergeTargetEntityId ||
+            !db.graph.nodes.some((item) => item.id === body.targetId) ||
+            !db.graph.nodes.some((item) => item.id === body.mergeTargetEntityId)
+          )
+            return command({ actionId: crypto.randomUUID(), status: 'FAILED_VALIDATION' });
+          db.graph.nodes = db.graph.nodes.filter((item) => item.id !== body.targetId);
+          const targetId = String(body.mergeTargetEntityId);
+          db.graph.edges.forEach((edge) => {
+            if (edge.sourceId === body.targetId) edge.sourceId = targetId;
+            if (edge.targetId === body.targetId) edge.targetId = targetId;
+          });
+          db.assertions.forEach((item) => {
+            if (item.subjectEntityId === body.targetId) item.subjectEntityId = targetId;
+            if (item.objectEntityId === body.targetId) item.objectEntityId = targetId;
+          });
+        } else return fail(request, 422, 'VALIDATION_ERROR');
+        return command({ actionId: crypto.randomUUID(), status: 'APPLIED' });
+      }
+    }
+    if (suffix.startsWith('/findings')) {
+      if (!permitted('FINDING_VIEW')) return fail(request, 403, 'PERMISSION_DENIED');
+      const items = structuredClone(findingFixtures).filter((item) => item.projectId === projectId);
+      const support = db.assertions.find((item) => item.id === fixtureId(110));
+      if (items[0] && (!support?.active || !support.valid || support.status !== 'ACCEPTED'))
+        items[0].currentValidity = 'NO_LONGER_SUPPORTED';
+      if (suffix === '/findings') return ok(pageOf(items, page, size));
+      const finding = items.find((item) => item.findingId === suffix.split('/')[2]);
+      return finding ? ok(finding) : fail(request, 404, 'RESOURCE_NOT_FOUND');
+    }
+    return fail(request, 404, 'RESOURCE_NOT_FOUND');
+  }),
+];

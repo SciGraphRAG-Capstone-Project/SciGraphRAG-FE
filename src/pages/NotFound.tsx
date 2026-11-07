@@ -6,8 +6,8 @@ export default function NotFound() {
     <Result
       status="404"
       title="Page not found"
-      subTitle="Return to your workspace to continue your research."
-      extra={<Link to="/workspace">Back to workspace</Link>}
+      subTitle="Return to your Projects to continue your research."
+      extra={<Link to="/projects">Back to projects</Link>}
     />
   );
 }

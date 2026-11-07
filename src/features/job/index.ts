@@ -1,2 +1,2 @@
 export { GraphBuilds, BuildDetail } from './components/Builds';
-export { ProjectJobs } from './components/ProjectJobs';
+export { ProjectJobs, JobList } from './components/ProjectJobs';

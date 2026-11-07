@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom';
 import { Button, Tag } from 'antd';
+import { mocking } from '../config/runtime';
 import { MoonOutlined, SunOutlined } from '@ant-design/icons';
 import { useAppTheme } from '../providers/theme-context';
 import { RouteContent } from '../router/RouteContent';
@@ -12,7 +13,7 @@ export function AuthLayout() {
         Skip to content
       </a>
       <aside className="auth-story">
-        <Link to="/workspace" className="auth-brand">
+        <Link to="/projects" className="auth-brand">
           <img src="/favicon.svg" width="36" height="36" alt="" />
           SciGraph.
         </Link>
@@ -31,7 +32,7 @@ export function AuthLayout() {
       <main className="auth-main" id="main-content" tabIndex={-1}>
         <div className="auth-content">
           <div className="auth-utilities">
-            <Tag>Design preview</Tag>
+            {mocking && <Tag color="gold">Mock data</Tag>}
             <Button
               aria-label="Toggle theme"
               icon={dark ? <SunOutlined /> : <MoonOutlined />}

@@ -13,6 +13,8 @@ export default tseslint.config(
       'test-results',
       'playwright-report',
       'node_modules',
+      'artifacts',
+      'public/mockServiceWorker.js',
     ],
   },
   js.configs.recommended,

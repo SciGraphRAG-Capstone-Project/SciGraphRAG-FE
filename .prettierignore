@@ -4,5 +4,6 @@ coverage
 coverage-*
 playwright-report
 test-results
-artifacts/report-screenshots
+artifacts
+public/mockServiceWorker.js
 package-lock.json

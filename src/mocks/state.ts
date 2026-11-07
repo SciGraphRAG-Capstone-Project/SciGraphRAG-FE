@@ -1,0 +1,57 @@
+import type { Batch, ProjectPaper } from '@/entities/paper/types';
+import type { Invitation, Membership, Project } from '@/entities/project/types';
+import type { User } from '@/shared/api/types';
+import type { GraphBuild } from '@/features/job/types';
+import {
+  assertionFixtures,
+  buildFixture,
+  demoUsers,
+  fixtureId,
+  fixtureProject,
+  graphFixture,
+  member,
+  paperFixtures,
+} from './fixtures';
+export interface MockProject {
+  project: Project;
+  members: Membership[];
+}
+function initial() {
+  return {
+    user: undefined as User | undefined,
+    tokens: new Set<string>(),
+    users: structuredClone(demoUsers),
+    projects: [
+      {
+        project: fixtureProject(),
+        members: [
+          member(demoUsers[0], 'OWNER'),
+          member(demoUsers[1], 'RESEARCHER'),
+          member(demoUsers[2], 'CURATOR'),
+        ],
+      },
+      {
+        project: fixtureProject(demoUsers[0], 'OWNER', 'DRAFT', fixtureId(11)),
+        members: [member(demoUsers[0], 'OWNER', fixtureId(11))],
+      },
+      {
+        project: fixtureProject(demoUsers[0], 'OWNER', 'ARCHIVED', fixtureId(12)),
+        members: [member(demoUsers[0], 'OWNER', fixtureId(12))],
+      },
+    ] satisfies MockProject[],
+    papers: structuredClone(paperFixtures) as ProjectPaper[],
+    graph: structuredClone(graphFixture),
+    assertions: structuredClone(assertionFixtures),
+    builds: [structuredClone(buildFixture)] as GraphBuild[],
+    invitations: [] as (Invitation & { token: string })[],
+    batches: [] as Batch[],
+    idempotency: new Map<string, { fingerprint: string; body: unknown; status: number }>(),
+    verified: new Set(demoUsers.map((user) => user.email)),
+    passwords: new Map(demoUsers.map((user) => [user.email, 'Research123!'])),
+    otpExpires: new Map<string, number>(),
+  };
+}
+export let mockState = initial();
+export function resetMockState() {
+  mockState = initial();
+}

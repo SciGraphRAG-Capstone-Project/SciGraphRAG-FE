@@ -1,4 +1,10 @@
-import axios, { type AxiosInstance } from 'axios';
+import axios, { type AxiosInstance, type InternalAxiosRequestConfig } from 'axios';
+import { session } from './session';
+import type { Envelope, Session } from '../types';
+type SessionRequest = InternalAxiosRequestConfig & {
+  sessionRetried?: boolean;
+  sessionIdentityVersion?: number;
+};
 
 export interface ApiValidationDetail {
   readonly field: string;
@@ -42,7 +48,15 @@ export class ApiError extends Error {
     super(
       status === 401
         ? 'Please sign in to continue.'
-        : 'The request could not be completed. Please try again.',
+        : status === 403
+          ? 'You do not have access to this operation.'
+          : status === 409
+            ? 'This operation conflicts with the current state. Refresh and try again.'
+            : status === 422
+              ? 'Check the highlighted fields and try again.'
+              : status === 429
+                ? 'Too many requests. Please wait before trying again.'
+                : 'The request could not be completed. Please try again.',
     );
     this.name = 'ApiError';
   }
@@ -70,6 +84,7 @@ export function createApiClient(gatewayOrigin: string): AxiosInstance {
     timeout: 20_000,
     withCredentials: true,
   });
+  let refreshing: Promise<void> | null = null;
   client.interceptors.request.use((config) => {
     const path = config.url ?? '';
     const pathname = path.split('?')[0];
@@ -86,19 +101,67 @@ export function createApiClient(gatewayOrigin: string): AxiosInstance {
     config.timeout = 20_000;
     config.maxRedirects = 0;
     delete config.auth;
-    // Authentication is intentionally deferred; do not forward caller-supplied credentials.
+    // Strip caller credentials, then attach only the trusted in-memory access token.
     for (const header of Object.keys(config.headers)) {
       if (/^(authorization|cookie|x-internal.*|x-service.*)$/i.test(header))
         config.headers.delete(header);
+    }
+    if (
+      session.get() &&
+      !/^\/api\/v1\/auth\/(?:login|register|google|token\/refresh|email-verifications)(?:\/|$)/.test(
+        pathname,
+      )
+    ) {
+      config.headers.set('Authorization', `Bearer ${session.get()}`);
+      (config as SessionRequest).sessionIdentityVersion = session.identityVersion();
     }
     config.headers.set('X-Correlation-ID', crypto.randomUUID());
     return config;
   });
   client.interceptors.response.use(
-    (response) => response,
-    (error: unknown) => {
+    (response) => {
+      const version = (response.config as SessionRequest).sessionIdentityVersion;
+      if (version !== undefined && version !== session.identityVersion())
+        return Promise.reject(new ApiError('SESSION_CHANGED', 401));
+      return response;
+    },
+    async (error: unknown) => {
       if (error instanceof ApiError) return Promise.reject(error);
       const status = axios.isAxiosError(error) ? (error.response?.status ?? 0) : 0;
+      const config = (axios.isAxiosError(error) ? error.config : undefined) as
+        SessionRequest | undefined;
+      if (
+        status === 401 &&
+        config?.sessionIdentityVersion !== undefined &&
+        config.sessionIdentityVersion !== session.identityVersion()
+      )
+        return Promise.reject(new ApiError('SESSION_CHANGED', 401));
+      if (
+        status === 401 &&
+        config &&
+        session.get() &&
+        !config.url?.startsWith('/api/v1/auth/') &&
+        !config.sessionRetried
+      ) {
+        const revision = session.revision();
+        refreshing ??= client
+          .post<Envelope<Session>>('/api/v1/auth/token/refresh')
+          .then((response) => {
+            if (session.revision() !== revision) throw new ApiError('SESSION_CHANGED', 401);
+            session.rotate(response.data.data.accessToken);
+          })
+          .catch((failure: unknown) => {
+            if (session.revision() === revision) session.set(null);
+            throw failure;
+          })
+          .finally(() => {
+            refreshing = null;
+          });
+        await refreshing;
+        config.sessionRetried = true;
+        return client.request(config);
+      }
+      if (status === 401 && config?.sessionRetried) session.set(null);
       const data: unknown = axios.isAxiosError(error) ? error.response?.data : undefined;
       const body =
         typeof data === 'object' && data !== null ? (data as Record<string, unknown>) : {};
@@ -122,3 +185,5 @@ export function createApiClient(gatewayOrigin: string): AxiosInstance {
 }
 
 export const api = createApiClient(import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:8080');
+export { session } from './session';
+export const commandHeaders = (key: string) => ({ headers: { 'Idempotency-Key': key } });

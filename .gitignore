@@ -153,6 +153,6 @@ coverage-*/
 playwright-report/
 test-results/
 
-# Generated report screenshots and distribution archives
-/artifacts/report-screenshots/
+# Generated artifacts
+/artifacts/
 

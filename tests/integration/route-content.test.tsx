@@ -25,7 +25,7 @@ function QueryScreen() {
   const [params, setParams] = useSearchParams();
   return (
     <>
-      <h1>Saved research preview</h1>
+      <h1>Research findings preview</h1>
       <label>
         Search research
         <input />
@@ -36,22 +36,19 @@ function QueryScreen() {
   );
 }
 
-test('route titles describe all screens, nested reviews, and missing pages', () => {
+test('route titles match current Project routes and unavailable pages', () => {
   for (const [path, title] of Object.entries({
-    '/workspace': 'Research workspace',
-    '/papers': 'Paper library',
-    '/graph': 'Graph explorer',
-    '/saved': 'Saved research',
-    '/curation': 'Review queue',
-    '/curation/review/rag-alias': 'Review detail',
-    '/curation/review/rag-alias/': 'Review detail',
-    '/admin/users': 'User management',
-    '/admin/monitor': 'System monitor',
-    '/admin/settings/': 'Settings',
+    '/projects': 'Research projects',
+    '/projects/id': 'Project overview',
+    '/projects/id/papers/id': 'Paper details',
+    '/projects/id/builds/id': 'Build details',
+    '/projects/id/findings/id': 'Research finding',
+    '/projects/id/curation': 'Scientific review',
+    '/admin/users': 'Account administration',
+    '/admin/domains': 'Domain catalog',
     '/missing': 'Page not found',
-  })) {
+  }))
     expect(routeTitle(path)).toBe(title);
-  }
 });
 
 test('new routes focus content after lazy loading, while back navigation preserves scroll', async () => {
@@ -63,16 +60,16 @@ test('new routes focus content after lazy loading, while back navigation preserv
       }),
   );
   render(
-    <MemoryRouter initialEntries={['/saved']}>
+    <MemoryRouter initialEntries={['/findings']}>
       <Routes>
         <Route element={<Shell />}>
-          <Route path="saved" element={<QueryScreen />} />
+          <Route path="findings" element={<QueryScreen />} />
           <Route path="papers" element={<Library />} />
         </Route>
       </Routes>
     </MemoryRouter>,
   );
-  expect(document.title).toBe('SciGraph — Saved research');
+  expect(document.title).toBe('SciGraph — Research findings');
   vi.mocked(window.scrollTo).mockClear();
   const libraryLink = screen.getByRole('link', { name: 'Open library' });
   libraryLink.focus();
@@ -89,18 +86,18 @@ test('new routes focus content after lazy loading, while back navigation preserv
   expect(window.scrollTo).toHaveBeenCalledWith({ top: 0, left: 0, behavior: 'instant' });
   vi.mocked(window.scrollTo).mockClear();
   fireEvent.click(screen.getByRole('button', { name: 'Go back' }));
-  expect(await screen.findByRole('heading', { name: 'Saved research preview' })).toBeVisible();
-  expect(document.title).toBe('SciGraph — Saved research');
+  expect(await screen.findByRole('heading', { name: 'Research findings preview' })).toBeVisible();
+  expect(document.title).toBe('SciGraph — Research findings');
   expect(screen.getByRole('main')).toHaveFocus();
   expect(window.scrollTo).not.toHaveBeenCalled();
 });
 
 test('query changes and typing leave focus and scroll under the screen control', async () => {
   render(
-    <MemoryRouter initialEntries={['/saved']}>
+    <MemoryRouter initialEntries={['/findings']}>
       <Routes>
         <Route element={<Shell />}>
-          <Route path="saved" element={<QueryScreen />} />
+          <Route path="findings" element={<QueryScreen />} />
         </Route>
       </Routes>
     </MemoryRouter>,
@@ -153,10 +150,10 @@ test('a pushed lazy page preserves an expanded control opened while it was loadi
       }),
   );
   render(
-    <MemoryRouter initialEntries={['/saved']}>
+    <MemoryRouter initialEntries={['/findings']}>
       <Routes>
         <Route element={<Shell />}>
-          <Route path="saved" element={<QueryScreen />} />
+          <Route path="findings" element={<QueryScreen />} />
           <Route path="papers" element={<Library />} />
         </Route>
       </Routes>

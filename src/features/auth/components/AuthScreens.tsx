@@ -1,231 +1,223 @@
-import { useState } from 'react';
-import { Link } from 'react-router-dom';
-import { Alert, Button, Divider, Form, Input, Select, Space } from 'antd';
-import { GoogleOutlined, MailOutlined } from '@ant-design/icons';
-import { PreviewFeedback } from '@/shared/components/PreviewPage';
-
+import { useEffect, useState } from 'react';
+import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
+import { useMutation } from '@tanstack/react-query';
+import { Alert, Button, Form, Input, Space } from 'antd';
+import { ApiError } from '@/shared/api/client';
+import type { OtpChallenge } from '@/shared/api/types';
+import { MutationFeedback } from '@/shared/components/MutationFeedback';
+import { useServerValidation } from '@/shared/hooks/useServerValidation';
+import { GoogleSignIn } from './GoogleSignIn';
+import { authApi } from '../api';
+import { useAuth } from '../model/auth-context';
+function returnPath(state: unknown) {
+  if (typeof state !== 'object' || !state || !('returnTo' in state)) return '/projects';
+  const value = state.returnTo;
+  return typeof value === 'string' && /^\/(?!\/)[a-zA-Z0-9/_-]*$/.test(value) ? value : '/projects';
+}
 export function Login() {
-  const [feedback, setFeedback] = useState('');
+  const navigate = useNavigate();
+  const location = useLocation();
+  const auth = useAuth();
+  const [form] = Form.useForm<{ email: string; password: string }>();
+  const login = useMutation({
+    mutationFn: authApi.login,
+    onSuccess: (user) => {
+      form.resetFields();
+      auth.signedIn(user);
+    },
+  });
+  useServerValidation(form, login.error, ['email', 'password']);
+  if (auth.user && !auth.loading) return <Navigate to={returnPath(location.state)} replace />;
   return (
-    <div>
-      <div className="auth-heading">
-        <h1>Welcome back</h1>
-        <p>Continue exploring the connections in your research.</p>
+    <div className="page-stack">
+      <div>
+        <span className="eyebrow">WELCOME BACK</span>
+        <h1>Sign in to SciGraph</h1>
+        <p className="muted">Continue your research with your team.</p>
       </div>
-      <Button
-        block
-        icon={<GoogleOutlined />}
-        onClick={() =>
-          setFeedback(
-            'Google sign-in preview selected. No account was contacted or session created.',
-          )
-        }
-      >
-        Continue with Google
-      </Button>
-      <Divider>or use your email</Divider>
       <Form
+        form={form}
         layout="vertical"
-        onFinish={() =>
-          setFeedback(
-            'Sign-in form preview complete. Open the demo workspace to explore sample research.',
-          )
-        }
-        onValuesChange={() => setFeedback('')}
+        onFinish={(values) => login.mutate(values)}
+        onValuesChange={() => login.reset()}
       >
-        <Form.Item
-          name="email"
-          label="Email"
-          rules={[{ required: true, type: 'email', message: 'Enter a valid email address.' }]}
-        >
-          <Input autoComplete="email" prefix={<MailOutlined />} />
+        <Form.Item label="Email" name="email" rules={[{ required: true, type: 'email', max: 254 }]}>
+          <Input autoComplete="email" />
         </Form.Item>
-        <Form.Item
-          name="password"
-          label="Password"
-          rules={[{ required: true, message: 'Enter your password.' }]}
-        >
-          <Input.Password autoComplete="current-password" maxLength={128} />
+        <Form.Item label="Password" name="password" rules={[{ required: true, max: 128 }]}>
+          <Input.Password autoComplete="current-password" />
         </Form.Item>
-        <Button block type="primary" htmlType="submit">
-          Preview sign in
+        <Button
+          block
+          type="primary"
+          htmlType="submit"
+          loading={login.isPending}
+          disabled={auth.loading}
+        >
+          Sign in
         </Button>
       </Form>
-      {feedback && (
-        <div className="page-stack" style={{ marginTop: 20 }}>
-          <PreviewFeedback>{feedback}</PreviewFeedback>
-          <Link to="/projects">Explore the demo workspace →</Link>
-        </div>
+      <MutationFeedback error={login.error} />
+      {login.error instanceof ApiError && login.error.code === 'EMAIL_NOT_VERIFIED' && (
+        <Button
+          onClick={() => {
+            const email = form.getFieldValue('email');
+            form.resetFields(['password']);
+            navigate('/verify-email', { state: { email } });
+          }}
+        >
+          Verify your email
+        </Button>
       )}
-      <p className="muted small" style={{ marginTop: 24 }}>
-        New to SciGraph? <Link to="/register">Create an account</Link>
+      <GoogleSignIn />
+      <p>
+        New to SciGraph?{' '}
+        <Link to="/register" state={location.state}>
+          Create an account
+        </Link>
       </p>
-      <Link to="/workspace">Browse the design preview</Link>
     </div>
   );
 }
-
 export function Register() {
-  const [ready, setReady] = useState(false);
+  const navigate = useNavigate();
+  const location = useLocation();
+  const [form] = Form.useForm<{ email: string; password: string; displayName: string }>();
+  const register = useMutation({
+    mutationFn: authApi.register,
+    onSuccess: (challenge) => {
+      const email = form.getFieldValue('email');
+      form.resetFields();
+      navigate('/verify-email', {
+        state: { email, challenge, returnTo: returnPath(location.state) },
+      });
+    },
+  });
+  useServerValidation(form, register.error, ['email', 'password', 'displayName']);
   return (
-    <div>
-      <div className="auth-heading">
+    <div className="page-stack">
+      <div>
         <h1>Create your account</h1>
-        <p>A shared home for papers, evidence, and research questions.</p>
+        <p className="muted">
+          Your account starts as a Researcher. Project roles are assigned separately.
+        </p>
       </div>
-      <Form
-        layout="vertical"
-        onFinish={() => setReady(true)}
-        onValuesChange={() => setReady(false)}
-      >
+      <Form form={form} layout="vertical" onFinish={(values) => register.mutate(values)}>
         <Form.Item
-          name="displayName"
           label="Display name"
-          rules={[{ required: true, whitespace: true, message: 'Enter your display name.' }]}
+          name="displayName"
+          rules={[{ required: true, whitespace: true, max: 100 }]}
         >
-          <Input autoComplete="name" maxLength={100} />
+          <Input autoComplete="name" />
         </Form.Item>
-        <Form.Item
-          name="email"
-          label="Email"
-          rules={[{ required: true, type: 'email', message: 'Enter a valid email address.' }]}
-        >
+        <Form.Item label="Email" name="email" rules={[{ required: true, type: 'email', max: 254 }]}>
           <Input autoComplete="email" />
         </Form.Item>
         <Form.Item
-          name="password"
           label="Password"
-          extra="Use 8–128 characters for this form preview."
-          rules={[{ required: true, min: 8, max: 128, message: 'Use 8–128 characters.' }]}
+          name="password"
+          rules={[{ required: true, min: 8, max: 128 }]}
+          extra="Use 8–128 characters."
         >
-          <Input.Password autoComplete="new-password" maxLength={128} />
+          <Input.Password autoComplete="new-password" />
         </Form.Item>
-        <Form.Item
-          name="confirmation"
-          label="Confirm password"
-          dependencies={['password']}
-          rules={[
-            { required: true, message: 'Confirm your password.' },
-            ({ getFieldValue }) => ({
-              validator(_, value: string) {
-                return !value || value === getFieldValue('password')
-                  ? Promise.resolve()
-                  : Promise.reject(new Error('The passwords do not match.'));
-              },
-            }),
-          ]}
-        >
-          <Input.Password autoComplete="new-password" maxLength={128} />
-        </Form.Item>
-        <Button block type="primary" htmlType="submit">
-          Preview registration
+        <Button block type="primary" htmlType="submit" loading={register.isPending}>
+          Create account
         </Button>
       </Form>
-      {ready && (
-        <div className="page-stack" style={{ marginTop: 20 }}>
-          <PreviewFeedback>
-            No account was created or email sent. Continue to inspect email verification.
-          </PreviewFeedback>
-          <Link to="/verify-email">Preview email verification →</Link>
-        </div>
-      )}
-      <p className="muted small" style={{ marginTop: 24 }}>
-        Already have an account? <Link to="/login">Sign in</Link>
-      </p>
+      <MutationFeedback error={register.error} />
+      <GoogleSignIn />
+      <Link to="/login" state={location.state}>
+        Already have an account? Sign in
+      </Link>
     </div>
   );
 }
-
 export function VerifyEmail() {
-  const [scenario, setScenario] = useState('valid');
-  const [submitted, setSubmitted] = useState(false);
-  const [resent, setResent] = useState(false);
+  const location = useLocation();
+  const state = location.state as { email?: string; challenge?: OtpChallenge } | null;
+  const [challenge, setChallenge] = useState(state?.challenge);
+  const [now, setNow] = useState(Date.now());
+  const [form] = Form.useForm<{ email: string; otp: string }>();
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+  const verify = useMutation({
+    mutationFn: authApi.verify,
+    onSuccess: () => form.resetFields(['otp']),
+  });
+  const resend = useMutation({
+    mutationFn: authApi.resend,
+    onSuccess: (data) => {
+      setChallenge(data);
+      verify.reset();
+    },
+  });
+  useServerValidation(form, verify.error ?? resend.error, ['email', 'otp']);
+  const remaining = challenge
+    ? Math.max(0, Math.ceil((Date.parse(challenge.resendAvailableAt) - now) / 1000))
+    : 0;
+  const expired = Boolean(challenge && Date.parse(challenge.expiresAt) <= now);
   return (
-    <div>
-      <div className="auth-heading">
-        <h1>Check your email</h1>
-        <p>Enter the six-digit code from your verification email.</p>
-      </div>
-      <Alert
-        showIcon
-        type="info"
-        title="Email verification preview"
-        description="No code was sent. Use any six digits to inspect the selected example state."
-      />
+    <div className="page-stack">
+      <h1>Verify your email</h1>
+      <p className="muted">
+        Use the six-digit code from your email. Verification does not automatically join a Project.
+      </p>
       <Form
+        form={form}
         layout="vertical"
-        style={{ marginTop: 24 }}
-        onFinish={() => setSubmitted(true)}
-        onValuesChange={() => setSubmitted(false)}
+        initialValues={{ email: state?.email }}
+        onFinish={(values) => verify.mutate(values)}
       >
+        <Form.Item label="Email" name="email" rules={[{ required: true, type: 'email', max: 254 }]}>
+          <Input autoComplete="email" />
+        </Form.Item>
         <Form.Item
-          name="code"
           label="Verification code"
-          rules={[{ required: true, pattern: /^\d{6}$/, message: 'Enter all six digits.' }]}
+          name="otp"
+          rules={[
+            {
+              required: true,
+              pattern: /^\d{6}$/,
+              message: 'Enter the six-digit verification code.',
+            },
+          ]}
         >
-          <Input
-            inputMode="numeric"
-            autoComplete="one-time-code"
-            maxLength={6}
-            placeholder="000000"
-          />
+          <Input autoComplete="one-time-code" inputMode="numeric" maxLength={6} />
         </Form.Item>
-        <Form.Item label="Verification preview state">
-          <Select
-            aria-label="Verification preview state"
-            value={scenario}
-            onChange={(value) => {
-              setScenario(value);
-              setSubmitted(false);
+        <Space wrap>
+          <Button
+            type="primary"
+            htmlType="submit"
+            loading={verify.isPending}
+            disabled={expired || verify.isSuccess}
+          >
+            Verify email
+          </Button>
+          <Button
+            loading={resend.isPending}
+            disabled={remaining > 0 || verify.isSuccess}
+            onClick={() => {
+              void form
+                .validateFields(['email'])
+                .then(({ email }) => resend.mutate(email))
+                .catch(() => undefined);
             }}
-            options={[
-              { value: 'valid', label: 'Valid code' },
-              { value: 'invalid', label: 'Invalid code' },
-              { value: 'expired', label: 'Expired code' },
-              { value: 'limited', label: 'Too many attempts' },
-            ]}
-          />
-        </Form.Item>
-        <Button block type="primary" htmlType="submit">
-          Preview verification
-        </Button>
+          >
+            {remaining ? `Resend in ${remaining}s` : 'Resend code'}
+          </Button>
+        </Space>
       </Form>
-      {submitted && (
-        <Alert
-          style={{ marginTop: 20 }}
-          showIcon
-          type={scenario === 'valid' ? 'info' : 'warning'}
-          title={
-            scenario === 'valid'
-              ? 'Verified state preview'
-              : scenario === 'expired'
-                ? 'This code has expired'
-                : scenario === 'limited'
-                  ? 'Try again later'
-                  : 'The code could not be verified'
-          }
-          description={
-            scenario === 'valid'
-              ? 'No account was verified. A verified user would continue to sign in.'
-              : scenario === 'expired'
-                ? 'Request a new code before trying again.'
-                : scenario === 'limited'
-                  ? 'The attempt limit has been reached in this example.'
-                  : 'Check the six-digit code and try again.'
-          }
-        />
-      )}
-      <Space wrap style={{ marginTop: 24 }}>
-        <Button disabled={resent} onClick={() => setResent(true)}>
-          {resent ? 'Resend preview shown' : 'Preview resend code'}
-        </Button>
-        <Link to="/login">Back to sign in</Link>
-      </Space>
-      {resent && (
-        <p className="muted small" role="status" style={{ marginTop: 16 }}>
-          No email was sent. Resend cooldown is shown in this preview.
-        </p>
-      )}
+      {expired && <Alert type="warning" title="This code has expired. Request a new code." />}
+      <MutationFeedback
+        error={verify.error ?? resend.error}
+        success={verify.isSuccess && 'Email verified. You can now sign in.'}
+      />
+      <Link to="/login" state={{ returnTo: returnPath(location.state) }}>
+        Back to sign in
+      </Link>
     </div>
   );
 }

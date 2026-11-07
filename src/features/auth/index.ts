@@ -1,1 +1,4 @@
 export { Login, Register, VerifyEmail } from './components/AuthScreens';
+export { AuthProvider } from './components/AuthProvider';
+export { useAuth } from './model/auth-context';
+export { authApi } from './api';

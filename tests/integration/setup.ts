@@ -53,4 +53,11 @@ window.scrollTo = vi.fn();
 Element.prototype.scrollTo = vi.fn();
 const getStyle = window.getComputedStyle.bind(window);
 window.getComputedStyle = (element: Element) => getStyle(element);
-afterEach(() => cleanup());
+afterEach(() => {
+  cleanup();
+  // CSS-in-JS nodes outlive unmounted roots. Keep each DOM case isolated so
+  // old theme variables do not accumulate or slow JSDOM's style matching.
+  document.head
+    .querySelectorAll('style[data-css-hash], style[data-rc-order]')
+    .forEach((node) => node.remove());
+});

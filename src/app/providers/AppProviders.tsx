@@ -2,10 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { App, ConfigProvider, theme } from 'antd';
 import { ThemeContext } from './theme-context';
-import { PreviewProjectProvider } from '@/entities/project';
-import { PreviewCorpusProvider } from '@/entities/corpus';
-import { PreviewProfileProvider } from '@/entities/profile';
-import { PreviewBillingProvider } from '@/entities/billing';
+import { AuthProvider } from '@/features/auth';
 
 export function AppProviders({ children }: { children: ReactNode }) {
   const [dark, setDark] = useState(false);
@@ -32,7 +29,8 @@ export function AppProviders({ children }: { children: ReactNode }) {
           theme={{
             algorithm: dark ? theme.darkAlgorithm : theme.defaultAlgorithm,
             token: {
-              colorPrimary: '#27665a',
+              colorPrimary: dark ? '#91c7b0' : '#27665a',
+              colorLink: dark ? '#a3d1bf' : '#27665a',
               colorInfo: '#27665a',
               colorInfoBg: dark ? '#263f36' : '#edf5f1',
               colorInfoBorder: dark ? '#3e6354' : '#c9ddd2',
@@ -55,15 +53,9 @@ export function AppProviders({ children }: { children: ReactNode }) {
           }}
         >
           <App>
-            <PreviewProfileProvider>
-              <PreviewProjectProvider>
-                <PreviewCorpusProvider>
-                  <PreviewBillingProvider>
-                    <div className={`app-root ${dark ? 'theme-dark' : ''}`}>{children}</div>
-                  </PreviewBillingProvider>
-                </PreviewCorpusProvider>
-              </PreviewProjectProvider>
-            </PreviewProfileProvider>
+            <AuthProvider>
+              <div className={`app-root ${dark ? 'theme-dark' : ''}`}>{children}</div>
+            </AuthProvider>
           </App>
         </ConfigProvider>
       </ThemeContext.Provider>

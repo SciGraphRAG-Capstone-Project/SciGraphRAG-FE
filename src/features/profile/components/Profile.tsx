@@ -1,104 +1,80 @@
-import { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
-import { Avatar, Button, Descriptions, Form, Input, Modal, Space, Tag } from 'antd';
-import { UserOutlined } from '@ant-design/icons';
-import { PreviewFeedback, PreviewPage } from '@/shared/components/PreviewPage';
-import { usePreviewProfile } from '@/entities/profile';
-
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { Alert, App, Button, Descriptions, Form, Input, Space } from 'antd';
+import { authApi, useAuth } from '@/features/auth';
+import { PageHeading } from '@/shared/components/PageHeading';
+import { MutationFeedback } from '@/shared/components/MutationFeedback';
 export function Profile() {
-  const { profile, setProfile } = usePreviewProfile();
-  const navigate = useNavigate();
-  const [feedback, setFeedback] = useState('');
-  const [signOut, setSignOut] = useState(false);
+  const { user } = useAuth();
+  const client = useQueryClient();
+  const { modal } = App.useApp();
+  const update = useMutation({
+    mutationFn: (values: { displayName: string }) => authApi.profile(values.displayName),
+    onSuccess: (next) => client.setQueryData(['account'], next),
+  });
+  const logout = useMutation({ mutationFn: authApi.logout });
   return (
-    <PreviewPage
-      title="Your profile"
-      description="Your identity, account details, and research preferences."
-    >
-      <div className="split-grid">
-        <section className="surface panel">
-          <div className="panel-header">
-            <Space size={16}>
-              <Avatar size={56} icon={<UserOutlined />} />
-              <div>
-                <h2>{profile.name}</h2>
-                <Tag color="green">Active</Tag>
-                <Tag>Researcher</Tag>
-              </div>
-            </Space>
-          </div>
-          <Form
-            layout="vertical"
-            initialValues={profile}
-            onFinish={(values: { name: string; bio?: string }) => {
-              setProfile((current) => ({
-                ...current,
-                name: values.name.trim(),
-                bio: values.bio?.trim() ?? '',
-              }));
-              setFeedback('Profile updated in this preview. Your account has not changed.');
-            }}
-            onValuesChange={() => setFeedback('')}
+    <div className="page-stack">
+      <PageHeading title="Your profile" description="Manage your account and session access." />
+      <section className="surface panel">
+        <Form
+          key={user?.id}
+          initialValues={{ displayName: user?.displayName }}
+          layout="vertical"
+          onFinish={(values) => update.mutate(values as { displayName: string })}
+        >
+          <Form.Item
+            label="Display name"
+            name="displayName"
+            rules={[{ required: true, whitespace: true, max: 100 }]}
           >
-            <Form.Item
-              name="name"
-              label="Display name"
-              rules={[{ required: true, whitespace: true, message: 'Enter your display name.' }]}
-            >
-              <Input maxLength={100} />
-            </Form.Item>
-            <Form.Item label="Email">
-              <Input readOnly value={profile.email} />
-            </Form.Item>
-            <Form.Item name="bio" label="Research bio">
-              <Input.TextArea rows={3} maxLength={500} showCount />
-            </Form.Item>
-            <Button type="primary" htmlType="submit">
-              Preview profile changes
-            </Button>
-          </Form>
-        </section>
-        <aside className="page-stack">
-          <section className="surface panel">
-            <h2>Account overview</h2>
-            <Descriptions
-              column={1}
-              items={[
-                { key: 'email', label: 'Email verification', children: 'Verified sample account' },
-                { key: 'role', label: 'System role', children: 'Researcher' },
-                { key: 'joined', label: 'Joined', children: 'October 2026' },
-              ]}
-            />
-            <p className="muted small">
-              Project permissions depend on your membership in each project.
-            </p>
-            <Link to="/billing/subscription">Manage your subscription →</Link>
-          </section>
-          <section className="surface panel">
-            <h2>Session</h2>
-            <p className="muted">
-              Preview the sign-out confirmation and return to the sign-in screen.
-            </p>
-            <Button onClick={() => setSignOut(true)}>Sign out preview</Button>
-          </section>
-        </aside>
-      </div>
-      {feedback && <PreviewFeedback>{feedback}</PreviewFeedback>}
-      <Modal
-        title="Leave the demo workspace?"
-        open={signOut}
-        onCancel={() => setSignOut(false)}
-        footer={
-          <Space>
-            <Button onClick={() => setSignOut(false)}>Stay here</Button>
-            <Button type="primary" onClick={() => navigate('/login')}>
-              Go to sign in
-            </Button>
-          </Space>
-        }
-      >
-        <p>This opens the sign-in preview. No authenticated session exists in this demo.</p>
-      </Modal>
-    </PreviewPage>
+            <Input autoComplete="name" />
+          </Form.Item>
+          <Button type="primary" htmlType="submit" loading={update.isPending}>
+            Save profile
+          </Button>
+        </Form>
+        <MutationFeedback error={update.error} success={update.isSuccess && 'Profile updated.'} />
+        <Descriptions
+          column={1}
+          items={[
+            { key: 'email', label: 'Email', children: user?.email },
+            { key: 'systemRole', label: 'System role', children: user?.systemRole },
+            { key: 'status', label: 'Account status', children: user?.status },
+          ]}
+        />
+      </section>
+      <section className="surface panel">
+        <h2>Sessions</h2>
+        <p>
+          Sign out here to end the current session. Sign out everywhere revokes every session for
+          this account.
+        </p>
+        <Space wrap>
+          <Button loading={logout.isPending} onClick={() => logout.mutate(false)}>
+            Sign out here
+          </Button>
+          <Button
+            danger
+            loading={logout.isPending}
+            onClick={() => {
+              modal.confirm({
+                title: 'Sign out on every device?',
+                content:
+                  'All sessions and previous access tokens for this account will be revoked.',
+                onOk: () => logout.mutateAsync(true),
+              });
+            }}
+          >
+            Sign out everywhere
+          </Button>
+        </Space>
+        <MutationFeedback error={logout.error} />
+        <Alert
+          type="info"
+          title="Project access is separate"
+          description="Your Project roles and permissions can differ between Projects. System Admin does not automatically grant access to private research."
+        />
+      </section>
+    </div>
   );
 }

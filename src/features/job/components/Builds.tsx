@@ -1,373 +1,215 @@
 import { useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
-import {
-  Alert,
-  Button,
-  Descriptions,
-  Empty,
-  Form,
-  Input,
-  Modal,
-  Progress,
-  Select,
-  Space,
-  Table,
-  Tag,
-  Timeline,
-} from 'antd';
-import { usePreviewProjects } from '@/entities/project';
-import { usePreviewCorpora } from '@/entities/corpus';
-import { demoPapers } from '@/entities/paper/demo';
-import { PreviewFeedback, PreviewPage, StatGrid } from '@/shared/components/PreviewPage';
-import { sampleBuilds } from '../model/demo';
-
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Alert, Button, Descriptions, Space, Table, Tag } from 'antd';
+import { canResearch } from '@/entities/project/types';
+import type { ProjectPaper } from '@/entities/paper/types';
+import { useProject } from '@/entities/project';
+import { paperApi, paperKeys } from '@/features/paper';
+import { PageHeading } from '@/shared/components/PageHeading';
+import { RemoteState } from '@/shared/components/RemoteState';
+import { MutationFeedback } from '@/shared/components/MutationFeedback';
+import { useCommand } from '@/shared/hooks/useCommand';
+import { jobApi, jobKeys } from '../api';
+import { buildTerminal, type GraphBuild } from '../types';
 export function GraphBuilds() {
-  const { activeProject } = usePreviewProjects();
-  const { corpora } = usePreviewCorpora(activeProject.id);
-  const [open, setOpen] = useState(false);
-  const [feedback, setFeedback] = useState('');
-  const [form] = Form.useForm();
-  const available = activeProject.id === 'literature';
-  const conflictingBuild = available
-    ? sampleBuilds.find((build) =>
-        ['Queued', 'Running', 'Processing', 'Quality check'].includes(build.status),
-      )
-    : undefined;
-  const corpusId = Form.useWatch('corpus', form);
-  const selectedCorpus = corpora.find((corpus) => corpus.id === corpusId);
-  const scopeValidated = available && activeProject.profileVersion === 3;
-  const eligiblePapers = scopeValidated
-    ? demoPapers.filter(
-        (paper) => paper.status === 'Ready' && selectedCorpus?.paperIds.includes(paper.id),
-      )
-    : [];
-  const eligibleCount = scopeValidated
-    ? demoPapers.filter(
-        (paper) =>
-          paper.status === 'Ready' && corpora.some((corpus) => corpus.paperIds.includes(paper.id)),
-      ).length
-    : 0;
+  const project = useProject();
+  const navigate = useNavigate();
+  const client = useQueryClient();
+  const [page, setPage] = useState(0);
+  const [paperPage, setPaperPage] = useState(0);
+  const [selected, setSelected] = useState<string[]>([]);
+  const builds = useQuery({
+    queryKey: jobKeys.builds(project.id, page),
+    queryFn: () => jobApi.builds(project.id, page),
+    refetchInterval: (q) =>
+      q.state.dataUpdateCount < 150 &&
+      q.state.data?.items.some((build) => !buildTerminal(build.status))
+        ? 3000
+        : false,
+    refetchIntervalInBackground: false,
+  });
+  const papers = useQuery({
+    queryKey: paperKeys.list(project.id, paperPage),
+    queryFn: () => paperApi.list(project.id, paperPage),
+    enabled: project.currentMembership.role === 'OWNER',
+  });
+  const start = useCommand(
+    (paperIds: string[], key) =>
+      jobApi.start(
+        project.id,
+        {
+          paperIds,
+          buildMode: builds.data?.items.some((build) => build.active) ? 'REBUILD' : 'BUILD',
+        },
+        key,
+      ),
+    async (result) => {
+      await client.invalidateQueries({ queryKey: ['project', project.id, 'builds'] });
+      navigate(`/projects/${project.id}/builds/${result.graphBuild.id}`);
+    },
+  );
+  const allowed =
+    project.currentMembership.role === 'OWNER' && canResearch(project, 'GRAPH_BUILD_INITIATE');
   return (
-    <PreviewPage
-      title="Graph builds"
-      description={`${activeProject.name} · Keep each graph tied to a precise source snapshot.`}
-      actions={
-        <Button
-          type="primary"
-          disabled={!available || activeProject.status !== 'Active'}
-          onClick={() => {
-            form.resetFields();
-            form.setFieldsValue({ corpus: corpora[0]?.id });
-            setOpen(true);
-          }}
-        >
-          New build preview
-        </Button>
-      }
-    >
-      <StatGrid
-        items={[
-          {
-            label: 'Active graph',
-            value: available ? 'Build 03' : 'None',
-            note: available ? 'Ready · topic profile v3' : 'Prepare eligible papers first',
-          },
-          {
-            label: 'Eligible sources',
-            value: eligibleCount.toString(),
-            note: 'Validated and prepared papers',
-          },
-          { label: 'Candidate', value: available ? '46%' : '—', note: 'Static preview progress' },
-        ]}
+    <div className="page-stack">
+      <PageHeading
+        title="Graph builds"
+        description="Controlled Full Builds from exact selected Project Papers."
       />
       <Alert
-        showIcon
         type="info"
-        title="A candidate does not replace the active graph"
-        description="A new graph must complete preparation and pass readiness checks before activation. A failed build keeps the previous active graph available."
+        title="Automatic safe activation"
+        description="A candidate activates after all mandatory checks pass. Your previous active graph remains available during a rebuild or after failure. Fresh builds do not carry forward manual curation."
       />
-      <section className="surface preview-table">
-        <Table
+      <RemoteState
+        pending={builds.isPending}
+        error={builds.error}
+        retry={() => {
+          void builds.refetch();
+        }}
+      >
+        <Table<GraphBuild>
+          className="surface"
           rowKey="id"
-          pagination={false}
-          scroll={{ x: 750 }}
-          dataSource={available ? sampleBuilds : []}
+          dataSource={builds.data?.items ?? []}
+          pagination={{
+            current: page + 1,
+            total: builds.data?.page.totalElements ?? 0,
+            pageSize: 20,
+            showSizeChanger: false,
+            onChange: (value) => setPage(value - 1),
+          }}
           columns={[
             {
               title: 'Build',
-              dataIndex: 'name',
-              render: (value: string, build) => (
-                <Link to={`/builds/${build.id}`}>
-                  {value} {build.active && <Tag color="green">Active</Tag>}
+              render: (_, build) => (
+                <Link to={`/projects/${project.id}/builds/${build.id}`}>
+                  Build {build.buildNumber}
                 </Link>
               ),
             },
-            {
-              title: 'State',
-              dataIndex: 'status',
-              render: (value: string) => (
-                <Tag color={value === 'Ready' ? 'green' : value === 'Failed' ? 'red' : 'blue'}>
-                  {value}
-                </Tag>
-              ),
-            },
-            { title: 'Topic profile', dataIndex: 'profile' },
-            {
-              title: 'Snapshot',
-              dataIndex: 'papers',
-              render: (value: number) => `${value} papers`,
-            },
-            { title: 'Created', dataIndex: 'created' },
+            { title: 'Status', dataIndex: 'status', render: (value) => <Tag>{value}</Tag> },
+            { title: 'Selected papers', render: (_, build) => build.paperIds.length },
+            { title: 'Active graph', render: (_, build) => (build.active ? 'Yes' : 'No') },
           ]}
         />
-      </section>
-      <Space wrap>
-        <Link to="/corpora">Review paper collections →</Link>
-        <Link to="/jobs">Open project jobs →</Link>
-      </Space>
-      {feedback && <PreviewFeedback>{feedback}</PreviewFeedback>}
-      <Modal
-        title="Prepare a graph build"
-        open={open}
-        onCancel={() => setOpen(false)}
-        onOk={() => form.submit()}
-        okText="Preview build request"
-        okButtonProps={{
-          disabled:
-            eligiblePapers.length === 0 ||
-            Boolean(conflictingBuild) ||
-            activeProject.status !== 'Active',
-        }}
-        width={640}
-        destroyOnHidden
-      >
-        <Form
-          form={form}
-          layout="vertical"
-          onFinish={() => {
-            if (!eligiblePapers.length || conflictingBuild || activeProject.status !== 'Active')
-              return;
-            setFeedback(
-              `Build request previewed with ${eligiblePapers.length} eligible sample papers and topic profile v${activeProject.profileVersion}. No snapshot was created, credits reserved, or job started.`,
-            );
-            setOpen(false);
-          }}
-        >
-          {conflictingBuild && (
-            <Alert
-              showIcon
-              type="warning"
-              title="A build is already in progress"
-              description={
-                <>
-                  <Link to={`/builds/${conflictingBuild.id}`}>Inspect {conflictingBuild.name}</Link>
-                  . Only one build can run per project. Review the proposed snapshot below while
-                  waiting.
-                </>
-              }
+      </RemoteState>
+      {allowed && (
+        <section className="surface panel">
+          <h2>Select Papers for a Full Build</h2>
+          <RemoteState pending={papers.isPending} error={papers.error}>
+            <Table<ProjectPaper>
+              rowKey={(item) => item.paper.id}
+              dataSource={papers.data?.items ?? []}
+              rowSelection={{
+                preserveSelectedRowKeys: true,
+                selectedRowKeys: selected,
+                onChange: (keys) => setSelected(keys.map(String)),
+                getCheckboxProps: (item) => ({ disabled: item.status !== 'READY' || !item.linked }),
+              }}
+              pagination={{
+                current: paperPage + 1,
+                total: papers.data?.page.totalElements ?? 0,
+                pageSize: 20,
+                showSizeChanger: false,
+                onChange: (value) => setPaperPage(value - 1),
+              }}
+              columns={[
+                { title: 'Paper', render: (_, item) => item.paper.title },
+                { title: 'Readiness', dataIndex: 'status' },
+              ]}
             />
-          )}
-          <Form.Item name="corpus" label="Source corpus" rules={[{ required: true }]}>
-            <Select
-              options={corpora.map((corpus) => ({
-                value: corpus.id,
-                label: `${corpus.name} · ${scopeValidated ? demoPapers.filter((paper) => paper.status === 'Ready' && corpus.paperIds.includes(paper.id)).length : 0} eligible papers`,
-              }))}
-            />
-          </Form.Item>
-          <h3>Snapshot preview</h3>
-          {eligiblePapers.map((paper) => (
-            <p className="small" key={paper.id}>
-              ✓ {paper.title} · processing v1
-            </p>
-          ))}
-          {!eligiblePapers.length && (
-            <Alert
-              type="warning"
-              showIcon
-              title={
-                scopeValidated
-                  ? 'No eligible sources in this collection'
-                  : 'Current scope needs validation'
-              }
-              description={
-                scopeValidated
-                  ? 'Choose a collection containing prepared sources.'
-                  : 'The sample source validations belong to topic profile v3. Preview new validation before building against the changed scope.'
-              }
-            />
-          )}
-          <Alert
-            type="info"
-            showIcon
-            title="Captured research scope"
-            description={`${activeProject.name} · topic profile v${activeProject.profileVersion}. Papers with unresolved relevance or unreadable documents are excluded.`}
-          />
-          <Form.Item name="reason" label="Build note" style={{ marginTop: 20 }}>
-            <Input.TextArea rows={2} maxLength={500} />
-          </Form.Item>
-        </Form>
-      </Modal>
-    </PreviewPage>
+          </RemoteState>
+          <Button
+            type="primary"
+            loading={start.isPending}
+            disabled={
+              !selected.length ||
+              Boolean(builds.data?.items.some((build) => !buildTerminal(build.status)))
+            }
+            onClick={() => start.mutate(selected)}
+          >
+            Start Full Build ({selected.length} Papers)
+          </Button>
+          <MutationFeedback error={start.error} />
+        </section>
+      )}
+    </div>
   );
 }
-
 export function BuildDetail() {
-  const { buildId } = useParams();
-  const { activeProject } = usePreviewProjects();
-  const build =
-    activeProject.id === 'literature'
-      ? sampleBuilds.find((item) => item.id === buildId)
-      : undefined;
-  const [confirm, setConfirm] = useState(false);
-  const [feedback, setFeedback] = useState('');
-  if (!build)
-    return (
-      <PreviewPage
-        title="Build unavailable"
-        description="This sample graph build could not be found."
-      >
-        <Empty />
-        <Link to="/builds">Back to builds</Link>
-      </PreviewPage>
-    );
-  const stages = [
-    'Validate & prepare sources',
-    'Extract & resolve concepts',
-    'Construct versioned graph',
-    'Prepare graph artifacts',
-    'Create retrieval index',
-    'Ready for activation',
-  ];
+  const project = useProject();
+  const { buildId = '' } = useParams();
+  const build = useQuery({
+    queryKey: jobKeys.build(project.id, buildId),
+    queryFn: () => jobApi.build(project.id, buildId),
+    refetchInterval: (q) =>
+      q.state.data && !buildTerminal(q.state.data.status) && q.state.dataUpdateCount < 150
+        ? 2000
+        : false,
+    refetchIntervalInBackground: false,
+  });
   return (
-    <PreviewPage
-      title={build.name}
-      description={`${build.created} · Frozen sample snapshot · Topic profile ${build.profile}`}
-      actions={<Link to="/builds">Back to builds</Link>}
+    <RemoteState
+      pending={build.isPending}
+      error={build.error}
+      retry={() => {
+        void build.refetch();
+      }}
     >
-      <div className="split-grid">
-        <section className="surface panel">
-          <div className="panel-header">
-            <h2>Build status</h2>
-            <Space>
-              <Tag
-                color={
-                  build.status === 'Failed' ? 'red' : build.status === 'Ready' ? 'green' : 'blue'
-                }
-              >
-                {build.status}
-              </Tag>
-              {build.active && <Tag>Active graph</Tag>}
-            </Space>
-          </div>
-          <Progress
-            percent={build.progress}
-            status={
-              build.status === 'Failed'
-                ? 'exception'
-                : build.status === 'Ready'
-                  ? 'success'
-                  : 'normal'
-            }
+      {build.data && (
+        <div className="page-stack">
+          <PageHeading
+            title={`Graph build ${build.data.buildNumber}`}
+            description="Immutable input selection and candidate progress."
+            actions={<Link to={`/projects/${project.id}/builds`}>All builds</Link>}
           />
-          <p className="muted">{build.note}</p>
-          <Timeline
-            items={stages.map((stage, index) => ({
-              color:
-                build.status === 'Ready' || index === 0
-                  ? 'green'
-                  : build.status === 'Failed' && index === 1
-                    ? 'red'
-                    : 'gray',
-              content: (
-                <>
-                  <strong>{stage}</strong>
-                  <p className="muted small">
-                    {build.status === 'Ready'
-                      ? 'Completed sample stage'
-                      : index === 0
-                        ? 'Completed sample stage'
-                        : index === 1
-                          ? build.status === 'Failed'
-                            ? 'Stopped · source preparation needs review'
-                            : 'In progress · static example'
-                          : 'Waiting'}
-                  </p>
-                </>
-              ),
-            }))}
-          />
-        </section>
-        <aside className="page-stack">
           <section className="surface panel">
-            <h2>Snapshot identity</h2>
             <Descriptions
               column={1}
               items={[
-                { key: 'project', label: 'Project', children: 'Connected literature' },
-                { key: 'scope', label: 'Topic profile', children: build.profile },
-                { key: 'count', label: 'Source papers', children: build.papers },
-                { key: 'snapshot', label: 'Snapshot', children: `${build.id}-snapshot` },
+                { key: 'status', label: 'Status', children: <Tag>{build.data.status}</Tag> },
+                {
+                  key: 'active',
+                  label: 'Active graph',
+                  children: build.data.active ? 'Yes' : 'No',
+                },
+                { key: 'papers', label: 'Selected Papers', children: build.data.paperIds.length },
+                {
+                  key: 'config',
+                  label: 'Pipeline configuration',
+                  children: build.data.pipelineConfigId || 'Recorded by the server',
+                },
+                {
+                  key: 'date',
+                  label: 'Created',
+                  children: new Date(build.data.createdAt).toLocaleString(),
+                },
               ]}
             />
-            <p className="muted small">
-              Static example. Progress is not updated by a running process.
-            </p>
-          </section>
-          <section className="surface panel">
-            <h2>Next step</h2>
-            {build.active ? (
-              <Space orientation="vertical">
-                <Link to="/graph">Explore active graph →</Link>
-                <Link to="/workspace">Ask a question →</Link>
-              </Space>
-            ) : (
+            <Space>
               <Button
-                type="primary"
-                disabled={build.status !== 'Ready' || activeProject.status !== 'Active'}
-                onClick={() => setConfirm(true)}
+                onClick={() => {
+                  void build.refetch();
+                }}
               >
-                Preview activation
+                Refresh status
               </Button>
-            )}
-            <p className="muted small" style={{ marginTop: 16 }}>
-              Only a ready graph can be activated. Incomplete candidates remain unavailable for
-              research.
-            </p>
+              {build.data.active && (
+                <Link to={`/projects/${project.id}/graph`}>Explore active graph</Link>
+              )}
+            </Space>
           </section>
-        </aside>
-      </div>
-      <section className="surface panel">
-        <h2>Captured sources</h2>
-        {demoPapers
-          .filter((paper) => paper.status === 'Ready')
-          .slice(0, build.papers)
-          .map((paper) => (
-            <div className="summary-line" key={paper.id}>
-              <Link to={`/papers/${paper.id}`}>{paper.title}</Link>
-              <span className="muted small">Processing v1 · topic profile {build.profile}</span>
-            </div>
-          ))}
-      </section>
-      {feedback && <PreviewFeedback>{feedback}</PreviewFeedback>}
-      <Modal
-        title={`Activate ${build.name}?`}
-        open={confirm}
-        onCancel={() => setConfirm(false)}
-        okText="Preview activation"
-        onOk={() => {
-          if (activeProject.status !== 'Active') return;
-          setFeedback(
-            `${build.name} activation previewed. The active sample graph remains Build 03.`,
-          );
-          setConfirm(false);
-        }}
-      >
-        <p>
-          Future graph research would use this ready build. Existing research and previous builds
-          remain traceable.
-        </p>
-      </Modal>
-    </PreviewPage>
+          {build.data.status === 'FAILED' && (
+            <Alert
+              type="error"
+              title="Candidate build failed"
+              description="The previous active graph has not been replaced."
+            />
+          )}
+        </div>
+      )}
+    </RemoteState>
   );
 }

@@ -15,7 +15,8 @@ export default mergeConfig(
       coverage: {
         provider: 'v8',
         include: ['src/**/*.{ts,tsx}'],
-        exclude: ['src/**/*.test.*', 'src/**/*.d.ts', 'src/main.tsx'],
+        // MSW fixtures/adapters are test infrastructure, never production behavior.
+        exclude: ['src/**/*.test.*', 'src/**/*.d.ts', 'src/main.tsx', 'src/mocks/**'],
         reporter: ['text', 'lcovonly'],
         thresholds: { lines: 80, branches: 70, functions: 80, statements: 80 },
       },

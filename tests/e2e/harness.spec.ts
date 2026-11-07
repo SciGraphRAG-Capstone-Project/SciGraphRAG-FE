@@ -1,0 +1,164 @@
+import { test, expect, type Page } from '@playwright/test';
+const id = (value: number) => `00000000-0000-4000-8000-${String(value).padStart(12, '0')}`;
+const project = `/projects/${id(10)}`;
+async function login(page: Page, role = 'owner') {
+  await page.goto('/login');
+  await page.getByLabel('Email', { exact: true }).fill(`${role}@demo.scigraph.test`);
+  await page.getByLabel('Password', { exact: true }).fill('Research123!');
+  await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeEnabled();
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Research projects', exact: true })).toBeVisible();
+}
+async function route(page: Page, path: string) {
+  // Preserve the same in-memory mock session while exercising a deep route.
+  await page.evaluate((next) => {
+    history.pushState({}, '', next);
+    dispatchEvent(new PopStateEvent('popstate'));
+  }, path);
+}
+test('OWNER creates a private Draft and uses Project-scoped navigation', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  await login(page);
+  await page.getByRole('button', { name: 'New project' }).click();
+  await page.getByLabel('Project name', { exact: true }).fill('Browser research draft');
+  await page.getByRole('button', { name: 'Create draft' }).click();
+  await page.getByRole('link', { name: 'Browser research draft' }).click();
+  await expect(page.getByRole('button', { name: 'Activate project' })).toBeDisabled();
+  await expect(page.getByText('Visibility: Private')).toBeVisible();
+  await route(page, project);
+  await page.getByRole('button', { name: 'Edit project' }).click();
+  await expect(page.getByRole('dialog').getByText(/The research domain is locked/)).toBeVisible();
+  await expect(page.getByRole('dialog').getByLabel('Research domain', { exact: true })).toHaveCount(
+    0,
+  );
+  await page.getByRole('button', { name: 'Close', exact: true }).click();
+  await page.getByRole('link', { name: 'Graph builds', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Start Full Build (0 Papers)' })).toBeDisabled();
+  const selection = page.getByRole('table').last();
+  await selection.getByRole('checkbox').nth(1).check();
+  await page.getByRole('button', { name: 'Start Full Build (1 Papers)' }).click();
+  await expect(page.getByRole('heading', { name: 'Graph build 2' })).toBeVisible();
+  await expect(page.getByText('ACTIVE', { exact: true }).first()).toBeVisible({ timeout: 20000 });
+  await expect(page.getByRole('link', { name: 'Explore active graph' })).toBeVisible();
+  expect(errors).toEqual([]);
+});
+test('search is separate from ingestion and batch cancellation is explicit', async ({ page }) => {
+  await login(page);
+  await route(page, `${project}/papers`);
+  await page.getByRole('button', { name: 'Add papers' }).click();
+  await expect(page.getByText(/Demo only: I confirm/)).toBeVisible();
+  await page.getByRole('combobox', { name: 'Ingestion method' }).click();
+  await page.getByRole('option', { name: 'Search papers', exact: true }).click();
+  await page.getByLabel('Keywords').fill('graph methods');
+  await page.getByRole('button', { name: 'Search candidates' }).click();
+  await expect(page.getByText('Synthetic candidate paper', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Ingest selected candidates (0)' })).toBeDisabled();
+  await page.getByRole('dialog').getByRole('checkbox').last().check();
+  await page.getByRole('button', { name: 'Ingest selected candidates (1)' }).click();
+  await expect(
+    page.getByText('Batch accepted. Progress is available in the Library.'),
+  ).toBeVisible();
+  await page.getByRole('button', { name: 'Close', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Ingestion progress' })).toBeVisible();
+  await route(page, `${project}/papers/${id(32)}`);
+  await expect(page.getByRole('button', { name: 'Preview full text' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Download PDF' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Preview full text' }).click();
+  await expect(page.getByRole('dialog').locator('iframe')).toHaveAttribute('src', /^blob:/);
+});
+test('Q&A, discovery continuation and immutable Finding views', async ({ page }) => {
+  await login(page);
+  await route(page, `${project}/workspace`);
+  await page.getByLabel('Research question').fill('What supports observation B?');
+  await page.getByRole('button', { name: 'Ask the graph' }).click();
+  await expect(page.getByText(/The fictional sources support/)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Save research finding' })).toBeDisabled();
+  await page.getByRole('link', { name: 'Graph explorer', exact: true }).click();
+  await page.getByRole('button', { name: 'Method A', exact: true }).click();
+  await expect(
+    page.getByRole('heading', { name: 'Evidence and independent assertions' }),
+  ).toBeVisible();
+  await expect(page.locator('canvas').first()).toBeVisible();
+  await page.getByRole('link', { name: 'Hidden connections', exact: true }).click();
+  await page.getByRole('combobox', { name: 'Source entity' }).click();
+  await page.getByRole('option', { name: 'Method A', exact: true }).click();
+  await page.getByRole('combobox', { name: 'Target entity' }).click();
+  await page
+    .locator('#targetEntityId_list')
+    .getByRole('option', { name: 'Hypothesis C', exact: true })
+    .click();
+  await page.getByRole('button', { name: 'Discover paths' }).click();
+  await expect(page.getByRole('heading', { name: '2 evidence-backed hops' })).toHaveCount(1);
+  await page.getByRole('button', { name: 'Show more paths' }).click();
+  await expect(page.getByRole('heading', { name: '2 evidence-backed hops' })).toHaveCount(2);
+  await expect(page.getByRole('button', { name: 'Show more paths' })).toHaveCount(0);
+  await page.getByRole('link', { name: 'Research findings', exact: true }).click();
+  await page.getByRole('link', { name: 'Historical candidate path' }).click();
+  await expect(page.getByText('No longer supported by the current graph')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Original saved snapshot' })).toBeVisible();
+});
+test('uploads a PDF with explicit rights attestation', async ({ page }) => {
+  await login(page);
+  await route(page, `${project}/papers`);
+  await page.getByRole('button', { name: 'Add papers' }).click();
+  await page
+    .getByRole('dialog')
+    .locator('input[type=file]')
+    .setInputFiles({
+      name: 'synthetic.pdf',
+      mimeType: 'application/pdf',
+      buffer: Buffer.from('%PDF-1.4\nsynthetic frontend fixture'),
+    });
+  await page.getByRole('checkbox', { name: /Demo only: I confirm/ }).check();
+  await page.getByRole('button', { name: 'Ingest single paper' }).click();
+  await expect(page.getByText(/Ingestion accepted/)).toBeVisible();
+});
+test('Researcher and Curator get only their Project capabilities', async ({ page }) => {
+  await login(page, 'researcher');
+  await route(page, `${project}/builds`);
+  await expect(page.getByRole('link', { name: 'Build 1', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Start Full Build/ })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'Scientific review', exact: true })).toHaveCount(0);
+  await login(page, 'curator');
+  await route(page, `${project}/curation`);
+  await expect(page.getByRole('link', { name: 'Research workspace', exact: true })).toHaveCount(0);
+  await page.getByRole('button', { name: 'requires_review', exact: true }).click();
+  await page.getByRole('button', { name: 'Accept assertion', exact: true }).click();
+  await page.getByLabel('Reason', { exact: true }).fill('Evidence checked against the source');
+  await page.getByRole('button', { name: 'Apply action' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'requires_review', exact: true })).toHaveCount(0);
+});
+test('Admin stays outside private Projects and removed/blocked scopes stay closed', async ({
+  page,
+}) => {
+  await login(page, 'admin');
+  await expect(page.getByText('No accessible projects in this view')).toBeVisible();
+  await route(page, project);
+  await expect(page.getByRole('alert')).toContainText('RESOURCE_NOT_FOUND');
+  await expect(page.getByRole('button', { name: 'Edit project' })).toHaveCount(0);
+  await route(page, '/admin/users');
+  await expect(page.getByRole('button', { name: 'Change status' }).first()).toBeVisible();
+  await route(page, '/billing');
+  await expect(page.getByText('Page not found')).toBeVisible();
+  await route(page, '/communities');
+  await expect(page.getByText('This feature is not available yet')).toBeVisible();
+  await route(page, '/exports');
+  await expect(page.getByText('This feature is not available yet')).toBeVisible();
+});
+test('mobile navigation, theme and sign-out finish cleanly', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await login(page);
+  await route(page, project);
+  await page.getByRole('button', { name: 'Toggle theme' }).click();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  await page.getByRole('button', { name: 'Open navigation' }).click();
+  await page.getByRole('dialog').getByRole('link', { name: 'Paper library', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Project paper library' })).toBeVisible();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await route(page, '/profile');
+  await page.getByRole('button', { name: 'Sign out here', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Sign in to SciGraph' })).toBeVisible();
+});

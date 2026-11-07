@@ -12,14 +12,14 @@ afterAll(() => server.close());
 describe('Shared Gateway client', () => {
   it('uses the public Gateway, protected cookies, finite timeout, and correlation', async () => {
     server.use(
-      http.get(`${origin}/api/v1/plans`, ({ request }) => {
+      http.get(`${origin}/api/v1/research-domains`, ({ request }) => {
         expect(request.headers.get('x-correlation-id')).toMatch(/^[a-f0-9-]{36}$/i);
         expect(request.headers.get('authorization')).toBeNull();
         expect(request.headers.get('x-service-secret')).toBeNull();
         return HttpResponse.json({ code: 200, message: 'Success', data: [] });
       }),
     );
-    const response = await api.get('/api/v1/plans', {
+    const response = await api.get('/api/v1/research-domains', {
       withCredentials: false,
       timeout: 0,
       headers: {
@@ -35,13 +35,13 @@ describe('Shared Gateway client', () => {
   });
 
   it.each([
-    'https://other.example/api/v1/plans',
-    '//other.example/api/v1/plans',
+    'https://other.example/api/v1/research-domains',
+    '//other.example/api/v1/research-domains',
     '/internal/v1/graph/query',
     '/api/v1/../internal',
     '/api/v1/%2e%2e/internal',
     '/api/v1/projects\\private',
-    '/api/v1/plans#private',
+    '/api/v1/research-domains#private',
     '/api/v1/projects/%2fprivate',
     '/api/v1/projects/./private',
     '',
@@ -58,7 +58,7 @@ describe('Shared Gateway client', () => {
     const adapter = vi.fn();
     const client = createApiClient(origin);
     await expect(
-      client.get('/api/v1/plans', {
+      client.get('/api/v1/research-domains', {
         baseURL: 'https://other.example',
         adapter,
       }),
@@ -79,13 +79,13 @@ describe('Shared Gateway client', () => {
 
   it('returns a safe contract error without raw response, credentials, or transport internals', async () => {
     server.use(
-      http.get(`${origin}/api/v1/plans`, () =>
+      http.get(`${origin}/api/v1/research-domains`, () =>
         HttpResponse.json(
           {
             code: 403,
             errorCode: 'ACCESS_DENIED',
             message: 'SQL /internal/trace credential=secret',
-            path: '/api/v1/plans',
+            path: '/api/v1/research-domains',
             timestamp: '2026-10-20T18:00:00Z',
             correlationId: '11111111-1111-4111-8111-111111111111',
           },
@@ -94,7 +94,9 @@ describe('Shared Gateway client', () => {
       ),
     );
     const client = createApiClient(origin);
-    const error: unknown = await client.get('/api/v1/plans').catch((caught: unknown) => caught);
+    const error: unknown = await client
+      .get('/api/v1/research-domains')
+      .catch((caught: unknown) => caught);
     expect(error).toBeInstanceOf(ApiError);
     expect(error).toMatchObject({
       code: 'ACCESS_DENIED',
@@ -293,7 +295,7 @@ describe('Shared Gateway client', () => {
 
   it('sanitizes malformed server errors and correlation values', async () => {
     server.use(
-      http.get(`${origin}/api/v1/plans`, () =>
+      http.get(`${origin}/api/v1/research-domains`, () =>
         HttpResponse.json(
           {
             errorCode: 'raw stack trace',
@@ -303,31 +305,31 @@ describe('Shared Gateway client', () => {
         ),
       ),
     );
-    await expect(createApiClient(origin).get('/api/v1/plans')).rejects.toMatchObject({
+    await expect(createApiClient(origin).get('/api/v1/research-domains')).rejects.toMatchObject({
       code: 'REQUEST_FAILED',
       status: 500,
       correlationId: undefined,
     });
     server.use(
       http.get(
-        `${origin}/api/v1/plans`,
+        `${origin}/api/v1/research-domains`,
         () => new HttpResponse('provider stack trace', { status: 502 }),
       ),
     );
-    await expect(createApiClient(origin).get('/api/v1/plans')).rejects.toMatchObject({
+    await expect(createApiClient(origin).get('/api/v1/research-domains')).rejects.toMatchObject({
       code: 'REQUEST_FAILED',
       status: 502,
     });
   });
 
   it('normalizes network failures and unexpected adapter failures', async () => {
-    server.use(http.get(`${origin}/api/v1/plans`, () => HttpResponse.error()));
-    await expect(createApiClient(origin).get('/api/v1/plans')).rejects.toMatchObject({
+    server.use(http.get(`${origin}/api/v1/research-domains`, () => HttpResponse.error()));
+    await expect(createApiClient(origin).get('/api/v1/research-domains')).rejects.toMatchObject({
       code: 'NETWORK_ERROR',
       status: 0,
     });
     await expect(
-      createApiClient(origin).get('/api/v1/plans', {
+      createApiClient(origin).get('/api/v1/research-domains', {
         adapter: () => Promise.reject(new Error('provider detail secret')),
       }),
     ).rejects.toMatchObject({ code: 'NETWORK_ERROR', status: 0 });

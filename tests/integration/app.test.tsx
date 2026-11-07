@@ -1,152 +1,305 @@
-import {
-  act,
-  fireEvent,
-  render as renderView,
-  screen,
-  waitFor,
-  within,
-} from '@testing-library/react';
-import { StyleProvider } from '@ant-design/cssinjs';
-import type { ReactNode } from 'react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { beforeAll, beforeEach, afterEach, afterAll, describe, it, expect, vi } from 'vitest';
+import { MemoryRouter, useNavigate } from 'react-router-dom';
+import { http, HttpResponse } from 'msw';
 import { ConfigProvider } from 'antd';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { AppProviders } from '@/app/providers/AppProviders';
-import { AppLayout } from '@/app/layouts/AppLayout';
 import { AppRouter } from '@/app/router/AppRouter';
-
-function render(content: ReactNode) {
-  // Playwright covers actual styles. Skip JSDOM's costly Ant Design CSS parsing here.
-  return renderView(<StyleProvider mock="server">{content}</StyleProvider>);
+import { useQueryClient, type QueryClient } from '@tanstack/react-query';
+import { server } from '@/mocks/server';
+import { resetMockState, mockState } from '@/mocks/state';
+import { fixtureId, fixtureTime, demoUsers } from '@/mocks/fixtures';
+import { session } from '@/shared/api/client';
+import { paperApi } from '@/features/paper/api';
+vi.mock('@/shared/lib/client-config', () => ({
+  uploadStatement: 'Synthetic rights statement',
+  uploadStatementVersion: 'fixture-v1',
+  uploadLimitBytes: 1000,
+}));
+vi.mock('cytoscape', () => ({
+  default: () => ({
+    on: vi.fn(),
+    resize: vi.fn(),
+    fit: vi.fn(),
+    destroy: vi.fn(),
+    zoom: vi.fn(() => 1),
+  }),
+}));
+const project = `/projects/${fixtureId(10)}`;
+let go: ReturnType<typeof useNavigate>;
+let queryClient: QueryClient;
+function Navigation() {
+  go = useNavigate();
+  queryClient = useQueryClient();
+  return null;
 }
-
-// Router transitions and lazy route imports must finish inside the interaction.
-async function clickRoute(element: HTMLElement) {
-  await act(async () => {
-    fireEvent.click(element);
-  });
-  await act(async () => {
-    await vi.dynamicImportSettled();
-  });
-}
-
-test('shell navigation, sidebar controls, mobile drawer, and global theme work', async () => {
-  render(
-    <AppProviders>
-      <ConfigProvider theme={{ token: { motion: false } }}>
-        <MemoryRouter initialEntries={['/workspace']}>
-          <Routes>
-            <Route element={<AppLayout />}>
-              <Route path="workspace" element={<h1>Reading preview</h1>} />
-              <Route path="papers" element={<h1>Library preview</h1>} />
-            </Route>
-          </Routes>
-        </MemoryRouter>
-      </ConfigProvider>
-    </AppProviders>,
-  );
-  fireEvent.click(screen.getByRole('button', { name: 'Collapse sidebar' }));
-  expect(screen.getByRole('complementary', { name: 'Application sidebar' })).toHaveClass(
-    'is-collapsed',
-  );
-  expect(screen.getByRole('link', { name: 'SciGraph home' })).toBeInTheDocument();
-  fireEvent.click(screen.getByRole('button', { name: 'Expand sidebar' }));
-  fireEvent.click(screen.getByRole('button', { name: 'Toggle theme' }));
-  expect(document.documentElement).toHaveAttribute('data-theme', 'dark');
-  fireEvent.click(screen.getByRole('button', { name: 'Toggle theme' }));
-  expect(document.documentElement).toHaveAttribute('data-theme', 'light');
-  fireEvent.click(screen.getByRole('button', { name: 'Open navigation' }));
-  const drawer = screen.getByRole('dialog', { name: 'SciGraph' });
-  fireEvent.click(within(drawer).getByRole('link', { name: 'Paper library' }));
-  await waitFor(() =>
-    expect(screen.queryByRole('dialog', { name: 'SciGraph' })).not.toBeInTheDocument(),
-  );
-  expect(screen.getByRole('heading', { name: 'Library preview' })).toBeInTheDocument();
-  expect(screen.getByRole('main')).toHaveFocus();
-  expect(document.title).toBe('SciGraph — Paper library');
-  expect(screen.getByRole('link', { name: 'Skip to content' })).toHaveAttribute(
-    'href',
-    '#main-content',
-  );
+beforeAll(() => server.listen({ onUnhandledRequest: 'error' }));
+beforeEach(() => {
+  resetMockState();
+  session.set(null);
 });
-
-test('unknown routes provide a way back to the research workspace', async () => {
-  render(
-    <AppProviders>
-      <MemoryRouter initialEntries={['/not-a-page']}>
-        <AppRouter />
-      </MemoryRouter>
-    </AppProviders>,
-  );
-  fireEvent.click(await screen.findByRole('link', { name: 'Back to workspace' }));
-  expect(await screen.findByRole('heading', { name: 'Research workspace' })).toBeInTheDocument();
+afterEach(() => {
+  cleanup();
+  queryClient?.clear();
+  server.resetHandlers();
+  session.set(null);
+  vi.restoreAllMocks();
 });
-
-test('keyboard activation of the sidebar menu item navigates and focuses its content', async () => {
+afterAll(() => server.close());
+async function mount(role = 'owner') {
   render(
-    <AppProviders>
-      <MemoryRouter initialEntries={['/workspace']}>
-        <Routes>
-          <Route element={<AppLayout />}>
-            <Route path="workspace" element={<h1>Reading preview</h1>} />
-            <Route path="papers" element={<h1>Library keyboard preview</h1>} />
-          </Route>
-        </Routes>
-      </MemoryRouter>
-    </AppProviders>,
-  );
-  fireEvent.click(screen.getByRole('button', { name: 'Collapse sidebar' }));
-  const paperItem = await screen.findByRole('menuitem', { name: /Paper library/ });
-  act(() => paperItem.focus());
-  fireEvent.keyDown(paperItem, { key: 'Enter', code: 'Enter', keyCode: 13 });
-  expect(await screen.findByRole('heading', { name: 'Library keyboard preview' })).toBeVisible();
-  expect(screen.getByRole('main')).toHaveFocus();
-  expect(document.title).toBe('SciGraph — Paper library');
-});
-
-test('root route opens the workspace and the public saved screen composes correctly', async () => {
-  render(
-    <AppProviders>
-      <MemoryRouter initialEntries={['/']}>
-        <AppRouter />
-      </MemoryRouter>
-    </AppProviders>,
-  );
-  expect(await screen.findByRole('heading', { name: 'Research workspace' })).toBeInTheDocument();
-  fireEvent.click(screen.getByRole('link', { name: 'Saved research' }));
-  expect(await screen.findByRole('heading', { name: 'Saved research' })).toBeInTheDocument();
-  fireEvent.click(screen.getByRole('link', { name: 'Paper library' }));
-  expect(await screen.findByRole('heading', { name: 'Paper library' })).toBeInTheDocument();
-});
-
-test('demo role navigation opens the curator and admin screens', async () => {
-  render(
-    <AppProviders>
-      <ConfigProvider virtual={false} theme={{ token: { motion: false } }}>
-        <MemoryRouter initialEntries={['/workspace']}>
+    <ConfigProvider theme={{ token: { motion: false } }}>
+      <AppProviders>
+        <MemoryRouter initialEntries={['/login']}>
+          <Navigation />
           <AppRouter />
         </MemoryRouter>
-      </ConfigProvider>
-    </AppProviders>,
+      </AppProviders>
+    </ConfigProvider>,
   );
-  await screen.findByRole('heading', { name: 'Research workspace' });
-  fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Demo role' }));
-  await clickRoute(screen.getByRole('option', { name: 'Project curator' }));
-  expect(screen.getByRole('menu', { name: 'Curation navigation' })).toBeVisible();
-  expect(await screen.findByRole('heading', { name: 'Review queue' })).toBeVisible();
-  const reviewLink = screen
-    .getAllByRole('link')
-    .find((link) => link.getAttribute('href')?.startsWith('/curation/review/'));
-  expect(reviewLink).toBeDefined();
-  await clickRoute(reviewLink!);
-  expect(await screen.findByRole('heading', { name: 'Review detail' })).toBeVisible();
-  fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Demo role' }));
-  await clickRoute(screen.getByRole('option', { name: 'Admin' }));
-  expect(await screen.findByRole('heading', { name: 'User management' })).toBeVisible();
-  await clickRoute(screen.getByRole('link', { name: 'System monitor' }));
-  expect(await screen.findByRole('heading', { name: 'System monitor' })).toBeVisible();
-  await clickRoute(screen.getByRole('link', { name: 'Settings' }));
-  expect(await screen.findByRole('heading', { name: 'Settings' })).toBeVisible();
-  fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Demo role' }));
-  await clickRoute(screen.getByRole('option', { name: 'Researcher' }));
-  expect(await screen.findByRole('heading', { name: 'Research workspace' })).toBeVisible();
-}, 60000);
+  await login(role);
+}
+async function login(role: string, heading = 'Research projects') {
+  await screen.findByRole('heading', { name: 'Sign in to SciGraph' });
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Sign in' })).toBeEnabled());
+  fireEvent.change(screen.getByLabelText('Email', { exact: true }), {
+    target: { value: `${role}@demo.scigraph.test` },
+  });
+  fireEvent.change(screen.getByLabelText('Password', { exact: true }), {
+    target: { value: 'Research123!' },
+  });
+  fireEvent.submit(screen.getByRole('button', { name: 'Sign in' }).closest('form')!);
+  expect(await screen.findByRole('heading', { name: heading })).toBeVisible();
+}
+async function route(path: string, heading?: string) {
+  await act(async () => {
+    await go(path);
+  });
+  if (heading) expect(await screen.findByRole('heading', { name: heading })).toBeVisible();
+}
+async function choose(label: string, option: string) {
+  fireEvent.mouseDown(await screen.findByRole('combobox', { name: label }));
+  const options = await screen.findAllByRole('option', { name: option });
+  fireEvent.click(options[options.length - 1]);
+}
+async function fill(label: string, value: string) {
+  fireEvent.change(screen.getByLabelText(label, { exact: true }), { target: { value } });
+}
+async function submit(label: string) {
+  fireEvent.submit(screen.getByRole('button', { name: label }).closest('form')!);
+}
+describe('application wiring and session isolation', { timeout: 60000 }, () => {
+  it.each([0, 1, 2])(
+    'loads confirmed Project screen group %i through the real providers and router',
+    async (group) => {
+      await mount();
+      const screens = [
+        [project, 'Connected literature'],
+        [`${project}/members`, 'Members & permissions'],
+        [`${project}/papers`, 'Project paper library'],
+        [`${project}/papers/${fixtureId(31)}`, 'Synthetic scientific source 1'],
+        [`${project}/builds`, 'Graph builds'],
+        [`${project}/builds/${fixtureId(70)}`, 'Graph build 1'],
+        [`${project}/jobs`, 'Project jobs'],
+        [`${project}/graph`, 'Graph explorer'],
+        [`${project}/workspace`, 'Research workspace'],
+        [`${project}/discovery`, 'Hidden connections'],
+        [`${project}/curation`, 'Scientific review'],
+        [`${project}/findings`, 'Research findings'],
+        [`${project}/findings/${fixtureId(130)}`, 'Evidence-supported result'],
+        ['/profile', 'Your profile'],
+        ['/invitations', 'Project invitation'],
+      ];
+      for (const [path, heading] of screens.slice(group * 5, (group + 1) * 5))
+        await route(path, heading);
+      if (group !== 2) return;
+      await route(`${project}/communities`);
+      expect(await screen.findByText('This feature is not available yet')).toBeVisible();
+      await route(`${project}/exports`);
+      expect(await screen.findByText('This feature is not available yet')).toBeVisible();
+      await route('/billing');
+      expect(await within(screen.getByRole('main')).findByText('Page not found')).toBeVisible();
+      fireEvent.click(await screen.findByRole('link', { name: 'Back to projects' }));
+      expect(await screen.findByRole('heading', { name: 'Research projects' })).toBeVisible();
+      await route('/register', 'Create your account');
+      await route('/verify-email', 'Verify your email');
+    },
+  );
+  it('handles Project lifecycle confirmations and metadata changes without a manual activation path', async () => {
+    await mount();
+    await route(project, 'Connected literature');
+    fireEvent.click(screen.getByRole('button', { name: 'Edit project' }));
+    await fill('Project name', 'Renamed project');
+    await submit('Save changes');
+    expect(await screen.findByRole('heading', { name: 'Renamed project' })).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Archive project' }));
+    expect(await screen.findByRole('button', { name: 'Unarchive project' })).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Unarchive project' }));
+    expect(await screen.findByRole('button', { name: 'Archive project' })).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Move to Recycle Bin' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Confirm' }));
+    expect(await screen.findByRole('button', { name: 'Restore project' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Permanently delete' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Confirm' }));
+    await waitFor(() =>
+      expect(screen.queryByRole('heading', { name: 'Renamed project' })).not.toBeInTheDocument(),
+    );
+  });
+  it('updates a member role, overrides with reason, and removes access', async () => {
+    await mount();
+    await route(`${project}/members`, 'Members & permissions');
+    await choose('Role for Demo Researcher', 'CURATOR');
+    fireEvent.click(await screen.findByRole('button', { name: 'OK' }));
+    await waitFor(() => expect(mockState.projects[0].members[1].role).toBe('CURATOR'));
+    fireEvent.click((await screen.findAllByRole('button', { name: 'Permissions' }))[0]);
+    await waitFor(() => expect(screen.getByRole('dialog')).toBeVisible());
+    const select = await screen.findByLabelText(/graph qa \(default/i);
+    fireEvent.mouseDown(select);
+    fireEvent.click(await screen.findByRole('option', { name: 'ALLOW' }));
+    await fill('Reason for graph qa', 'Research collaboration approved');
+    await submit('Save permission overrides');
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(mockState.projects[0].members[1].effectivePermissions).toContain('GRAPH_QA');
+    fireEvent.click(screen.getAllByRole('button', { name: 'Remove' })[0]);
+    fireEvent.click(await screen.findByRole('button', { name: 'OK' }));
+    await waitFor(() => expect(mockState.projects[0].members[1].status).toBe('REMOVED'));
+  });
+  it('accepts a verified invitation and can then leave the Project', async () => {
+    mockState.invitations.push({
+      id: fixtureId(300),
+      token: 'synthetic-invitation',
+      projectId: fixtureId(11),
+      email: demoUsers[1].email,
+      role: 'RESEARCHER',
+      status: 'PENDING',
+      expiresAt: new Date(Date.now() + 60000).toISOString(),
+      createdAt: fixtureTime,
+    });
+    await mount('researcher');
+    await route('/project-invitations/synthetic-invitation', 'Project invitation');
+    fireEvent.click(screen.getByRole('button', { name: 'Accept invitation' }));
+    expect(await screen.findByText('Invitation response recorded.')).toBeVisible();
+    await route(`/projects/${fixtureId(11)}/members`, 'Members & permissions');
+    fireEvent.click(screen.getByRole('button', { name: 'Leave project' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'OK' }));
+    expect(await screen.findByRole('heading', { name: 'Research projects' })).toBeVisible();
+    expect(
+      mockState.projects[1].members.find((member) => member.userId === demoUsers[1].id)?.status,
+    ).toBe('LEFT');
+  });
+  it('uses configured rights for PDF upload, single/reference ingestion, preview and download', async () => {
+    // Chromium verifies real multipart serialization. This test verifies the form-to-client boundary.
+    const upload = vi.spyOn(paperApi, 'upload').mockResolvedValueOnce({
+      ingestionRunId: fixtureId(400),
+      method: 'UPLOAD_PDF',
+      status: 'STAGED',
+    });
+    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:synthetic');
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => undefined);
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
+    await mount();
+    await route(`${project}/papers`, 'Project paper library');
+    fireEvent.click(screen.getByRole('button', { name: 'Add papers' }));
+    await waitFor(() => expect(screen.getByRole('dialog')).toBeVisible());
+    const fileInput = screen.getByRole('dialog').querySelector('input[type=file]')!;
+    fireEvent.change(fileInput, {
+      target: { files: [new File(['%PDF fake'], 'sample.pdf', { type: 'application/pdf' })] },
+    });
+    await screen.findByText('sample.pdf');
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Synthetic rights statement' }));
+    await submit('Ingest single paper');
+    expect(await screen.findByText(/Ingestion accepted/)).toBeVisible();
+    expect(upload).toHaveBeenCalledWith(
+      fixtureId(10),
+      expect.objectContaining({ name: 'sample.pdf' }),
+      { statementVersion: 'fixture-v1', accepted: true, requestedAccessLevel: 'PREVIEW_ONLY' },
+      expect.any(String),
+    );
+    await choose('Ingestion method', 'DOI');
+    await fill('DOI references — one per line', '10.1234/single');
+    await submit('Ingest single paper');
+    expect(await screen.findByText(/Ingestion accepted/)).toBeVisible();
+    await fill(
+      'DOI references — one per line',
+      Array.from({ length: 6 }, (_, index) => `10.1234/${index}`).join('\n'),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Start reference batch' }));
+    expect(
+      await screen.findByText('Batch accepted. Progress is available in the Library.'),
+    ).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Request cancellation' }));
+    await waitFor(() => expect(mockState.batches[0].status).toBe('CANCEL_REQUESTED'));
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh progress' }));
+    expect(await screen.findByText('PARTIALLY_CANCELLED')).toBeVisible();
+    await route(`${project}/papers/${fixtureId(31)}`, 'Synthetic scientific source 1');
+    fireEvent.click(screen.getByRole('button', { name: 'Preview full text' }));
+    await waitFor(() =>
+      expect(screen.getByTitle('Paper PDF preview')).toHaveAttribute('src', 'blob:synthetic'),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Download PDF' }));
+    await waitFor(() => expect(HTMLAnchorElement.prototype.click).toHaveBeenCalled());
+    fireEvent.click(screen.getByRole('button', { name: 'Unlink paper' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'OK' }));
+    expect(await screen.findByRole('heading', { name: 'Project paper library' })).toBeVisible();
+  });
+  it('switches shell controls, themes, Project selection and signs out all sessions', async () => {
+    await mount();
+    await route(project, 'Connected literature');
+    fireEvent.click(screen.getByRole('button', { name: 'Collapse sidebar' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Expand sidebar' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Toggle theme' }));
+    expect(document.documentElement.dataset.theme).toBe('dark');
+    fireEvent.click(screen.getByRole('button', { name: 'Open navigation' }));
+    await waitFor(() => expect(screen.getByRole('dialog')).toBeVisible());
+    fireEvent.click(
+      within(screen.getByRole('dialog')).getByRole('link', { name: 'Paper library' }),
+    );
+    expect(await screen.findByRole('heading', { name: 'Project paper library' })).toBeVisible();
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    await choose('Selected project', 'DRAFT research');
+    expect(await screen.findByRole('heading', { name: 'DRAFT research' })).toBeVisible();
+    await route('/profile', 'Your profile');
+    fireEvent.click(screen.getByRole('button', { name: 'Sign out everywhere' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'OK' }));
+    expect(await screen.findByRole('heading', { name: 'Sign in to SciGraph' })).toBeVisible();
+    expect(session.get()).toBeNull();
+    await login('admin', 'Your profile');
+    await route(project);
+    expect(await screen.findByRole('alert')).toHaveTextContent('RESOURCE_NOT_FOUND');
+    expect(screen.queryByRole('button', { name: 'Edit project' })).not.toBeInTheDocument();
+  });
+  it('loads Admin routes, soft-deletes an account and renders read-only Domains', async () => {
+    await mount('admin');
+    await route('/admin/users', 'Account administration');
+    fireEvent.click((await screen.findAllByRole('button', { name: 'Soft delete' }))[2]);
+    fireEvent.click(await screen.findByRole('button', { name: 'OK' }));
+    await waitFor(() =>
+      expect(mockState.users.some((user) => user.id === demoUsers[2].id)).toBe(false),
+    );
+    await route('/admin/domains', 'Scientific domain catalog');
+    expect(await screen.findByText('Computer Science')).toBeVisible();
+    await route('/admin/monitor', 'Visible processing jobs');
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh jobs' }));
+  });
+  it('denies direct permission and session escalation when the server rejects access', async () => {
+    await mount('researcher');
+    await route('/admin/users');
+    expect(await screen.findByText('Administrator access required')).toBeVisible();
+    await route(`${project}/curation`);
+    expect(await screen.findByText('This research view is unavailable')).toBeVisible();
+    server.use(
+      http.get('http://localhost:8080/api/v1/projects/:id', () =>
+        HttpResponse.json({ errorCode: 'PERMISSION_DENIED' }, { status: 403 }),
+      ),
+    );
+    await route(`/projects/${fixtureId(99)}`);
+    expect(await screen.findByText('You do not have access to this operation.')).toBeVisible();
+    await route('/profile', 'Your profile');
+    fireEvent.click(screen.getByRole('button', { name: 'Sign out here' }));
+    expect(await screen.findByRole('heading', { name: 'Sign in to SciGraph' })).toBeVisible();
+    await route(project);
+    expect(await screen.findByRole('heading', { name: 'Sign in to SciGraph' })).toBeVisible();
+  });
+});
