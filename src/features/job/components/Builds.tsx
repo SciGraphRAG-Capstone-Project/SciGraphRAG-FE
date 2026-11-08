@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, Button, Descriptions, Space, Table, Tag } from 'antd';
+import { Alert, Button, Descriptions, Space, Steps, Table } from 'antd';
 import { canResearch } from '@/entities/project/types';
 import type { ProjectPaper } from '@/entities/paper/types';
 import { useProject } from '@/entities/project';
@@ -12,6 +12,8 @@ import { MutationFeedback } from '@/shared/components/MutationFeedback';
 import { useCommand } from '@/shared/hooks/useCommand';
 import { jobApi, jobKeys } from '../api';
 import { buildTerminal, type GraphBuild } from '../types';
+import { StatusTag } from '@/shared/components/StatusTag';
+import { displayDate } from '@/shared/lib/presentation';
 export function GraphBuilds() {
   const project = useProject();
   const navigate = useNavigate();
@@ -55,13 +57,12 @@ export function GraphBuilds() {
     <div className="page-stack">
       <PageHeading
         title="Graph builds"
-        description="Controlled Full Builds from exact selected Project Papers."
+        description="Turn selected, processed papers into a connected research graph."
       />
-      <Alert
-        type="info"
-        title="Automatic safe activation"
-        description="A candidate activates after all mandatory checks pass. Your previous active graph remains available during a rebuild or after failure. Fresh builds do not carry forward manual curation."
-      />
+      <p className="inline-note">
+        A new graph becomes active after all mandatory checks pass. Your previous active graph
+        remains available during a rebuild or after failure.
+      </p>
       <RemoteState
         pending={builds.isPending}
         error={builds.error}
@@ -89,7 +90,11 @@ export function GraphBuilds() {
                 </Link>
               ),
             },
-            { title: 'Status', dataIndex: 'status', render: (value) => <Tag>{value}</Tag> },
+            {
+              title: 'Status',
+              dataIndex: 'status',
+              render: (value) => <StatusTag value={value} />,
+            },
             { title: 'Selected papers', render: (_, build) => build.paperIds.length },
             { title: 'Active graph', render: (_, build) => (build.active ? 'Yes' : 'No') },
           ]}
@@ -121,17 +126,23 @@ export function GraphBuilds() {
               ]}
             />
           </RemoteState>
-          <Button
-            type="primary"
-            loading={start.isPending}
-            disabled={
-              !selected.length ||
-              Boolean(builds.data?.items.some((build) => !buildTerminal(build.status)))
-            }
-            onClick={() => start.mutate(selected)}
-          >
-            Start Full Build ({selected.length} Papers)
-          </Button>
+          <div className="build-startbar">
+            <div>
+              <strong>{selected.length} papers selected</strong>
+              <p className="muted small">Fresh builds do not carry forward manual curation.</p>
+            </div>
+            <Button
+              type="primary"
+              loading={start.isPending}
+              disabled={
+                !selected.length ||
+                Boolean(builds.data?.items.some((build) => !buildTerminal(build.status)))
+              }
+              onClick={() => start.mutate(selected)}
+            >
+              Start Full Build ({selected.length} Papers)
+            </Button>
+          </div>
           <MutationFeedback error={start.error} />
         </section>
       )}
@@ -165,11 +176,32 @@ export function BuildDetail() {
             description="Immutable input selection and candidate progress."
             actions={<Link to={`/projects/${project.id}/builds`}>All builds</Link>}
           />
+          {build.data.status !== 'FAILED' && (
+            <section className="surface panel">
+              <Steps
+                size="small"
+                current={Math.max(
+                  0,
+                  ['QUEUED', 'RUNNING', 'VALIDATING', 'ACTIVE'].indexOf(build.data.status),
+                )}
+                items={[
+                  { title: 'Queued' },
+                  { title: 'Processing' },
+                  { title: 'Validating' },
+                  { title: 'Active' },
+                ]}
+              />
+            </section>
+          )}
           <section className="surface panel">
             <Descriptions
               column={1}
               items={[
-                { key: 'status', label: 'Status', children: <Tag>{build.data.status}</Tag> },
+                {
+                  key: 'status',
+                  label: 'Status',
+                  children: <StatusTag value={build.data.status} />,
+                },
                 {
                   key: 'active',
                   label: 'Active graph',
@@ -184,7 +216,7 @@ export function BuildDetail() {
                 {
                   key: 'date',
                   label: 'Created',
-                  children: new Date(build.data.createdAt).toLocaleString(),
+                  children: displayDate(build.data.createdAt),
                 },
               ]}
             />

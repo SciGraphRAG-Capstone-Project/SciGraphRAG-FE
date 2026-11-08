@@ -1,12 +1,14 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, App, Button, Form, Input, Modal, Select, Space, Table, Tag } from 'antd';
+import { App, Button, Form, Input, Modal, Select, Space, Table } from 'antd';
 import type { User } from '@/shared/api/types';
 import { projectApi } from '@/features/project';
 import { PageHeading } from '@/shared/components/PageHeading';
 import { RemoteState } from '@/shared/components/RemoteState';
 import { MutationFeedback } from '@/shared/components/MutationFeedback';
 import { adminApi } from '../api';
+import { StatusTag } from '@/shared/components/StatusTag';
+import { displayLabel } from '@/shared/lib/presentation';
 export function UserManagement() {
   const client = useQueryClient();
   const { modal } = App.useApp();
@@ -51,7 +53,7 @@ export function UserManagement() {
         style={{ width: 260 }}
         options={['PENDING_VERIFICATION', 'ACTIVE', 'SUSPENDED'].map((value) => ({
           value,
-          label: value,
+          label: displayLabel(value),
         }))}
       />
       <MutationFeedback error={remove.error} />
@@ -63,6 +65,7 @@ export function UserManagement() {
         }}
       >
         <Table<User>
+          className="surface"
           rowKey="id"
           dataSource={users.data?.items ?? []}
           scroll={{ x: 750 }}
@@ -76,8 +79,12 @@ export function UserManagement() {
           columns={[
             { title: 'Account', dataIndex: 'displayName' },
             { title: 'Email', dataIndex: 'email' },
-            { title: 'System role', dataIndex: 'systemRole' },
-            { title: 'Status', dataIndex: 'status', render: (value) => <Tag>{value}</Tag> },
+            { title: 'System role', dataIndex: 'systemRole', render: displayLabel },
+            {
+              title: 'Status',
+              dataIndex: 'status',
+              render: (value) => <StatusTag value={value} />,
+            },
             {
               title: 'Actions',
               render: (_, user) => (
@@ -124,7 +131,12 @@ export function UserManagement() {
       >
         <Form form={form} layout="vertical" onFinish={(values) => change.mutate(values)}>
           <Form.Item label="Status" name="status" rules={[{ required: true }]}>
-            <Select options={['ACTIVE', 'SUSPENDED'].map((value) => ({ value, label: value }))} />
+            <Select
+              options={['ACTIVE', 'SUSPENDED'].map((value) => ({
+                value,
+                label: displayLabel(value),
+              }))}
+            />
           </Form.Item>
           <Form.Item
             label="Reason"
@@ -150,11 +162,10 @@ export function DomainCatalog() {
         title="Scientific domain catalog"
         description="Approved research domains guide Project selection and scientific extraction."
       />
-      <Alert
-        type="info"
-        title="Catalog and ontology administration"
-        description="Browse scientific domains. Domain editing, ontology publication and recovery actions are not available yet."
-      />
+      <p className="inline-note">
+        Browse scientific domains. Domain editing, ontology publication and recovery actions are not
+        available yet.
+      </p>
       <RemoteState
         pending={query.isPending}
         error={query.error}
@@ -163,6 +174,7 @@ export function DomainCatalog() {
         }}
       >
         <Table
+          className="surface"
           rowKey="id"
           dataSource={query.data ?? []}
           pagination={false}
@@ -170,7 +182,11 @@ export function DomainCatalog() {
           columns={[
             { title: 'Domain', dataIndex: 'name' },
             { title: 'Code', dataIndex: 'code' },
-            { title: 'Status', dataIndex: 'status' },
+            {
+              title: 'Status',
+              dataIndex: 'status',
+              render: (value) => <StatusTag value={value} />,
+            },
             { title: 'Description', dataIndex: 'description' },
           ]}
         />

@@ -7,6 +7,7 @@ import { RemoteState, Unavailable } from '@/shared/components/RemoteState';
 import { can } from '@/entities/project/types';
 import { projectApi, projectKeys } from '../api';
 import { ProjectContext } from '@/entities/project';
+import { displayLabel } from '@/shared/lib/presentation';
 export function ProjectBoundary() {
   const { projectId = '' } = useParams();
   const client = useQueryClient();
@@ -40,10 +41,10 @@ export function ProjectBoundary() {
                 <Alert
                   showIcon
                   type="info"
-                  title={`${query.data.status.replaceAll('_', ' ')} project`}
+                  title={`${displayLabel(query.data.status)} project`}
                   description={
                     query.data.status === 'DRAFT'
-                      ? 'Choose a research domain and complete activation readiness before starting research.'
+                      ? 'Choose a research domain and prepare your project. Activation is not available yet.'
                       : 'Research changes are unavailable in this lifecycle state.'
                   }
                 />

@@ -1,10 +1,12 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Button, Table, Tag } from 'antd';
+import { Button, Table } from 'antd';
 import { useProject } from '@/entities/project';
 import { PageHeading } from '@/shared/components/PageHeading';
 import { RemoteState } from '@/shared/components/RemoteState';
 import { jobApi, jobKeys } from '../api';
+import { StatusTag } from '@/shared/components/StatusTag';
+import { displayDate, displayLabel } from '@/shared/lib/presentation';
 export function JobList({ projectId }: { projectId?: string }) {
   const [page, setPage] = useState(0);
   const query = useQuery({
@@ -40,6 +42,7 @@ export function JobList({ projectId }: { projectId?: string }) {
         }}
       >
         <Table
+          className="surface"
           rowKey="id"
           dataSource={query.data?.items ?? []}
           scroll={{ x: 650 }}
@@ -51,9 +54,13 @@ export function JobList({ projectId }: { projectId?: string }) {
             onChange: (value) => setPage(value - 1),
           }}
           columns={[
-            { title: 'Job type', dataIndex: 'jobType' },
-            { title: 'Status', dataIndex: 'status', render: (value) => <Tag>{value}</Tag> },
-            { title: 'Requested', dataIndex: 'requestedAt' },
+            { title: 'Job type', dataIndex: 'jobType', render: displayLabel },
+            {
+              title: 'Status',
+              dataIndex: 'status',
+              render: (value) => <StatusTag value={value} />,
+            },
+            { title: 'Requested', dataIndex: 'requestedAt', render: displayDate },
             { title: 'Failure code', dataIndex: 'failureCode' },
           ]}
         />

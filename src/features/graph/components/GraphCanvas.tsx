@@ -1,7 +1,8 @@
 import { useEffect, useRef } from 'react';
 import cytoscape, { type Core } from 'cytoscape';
-import { Button, Space, theme } from 'antd';
+import { Button, Empty, Space, theme } from 'antd';
 import type { GraphResult } from '../types';
+import { displayLabel } from '@/shared/lib/presentation';
 export function GraphCanvas({
   data,
   onSelect,
@@ -26,7 +27,7 @@ export function GraphCanvas({
             id: edge.id,
             source: edge.sourceId,
             target: edge.targetId,
-            label: edge.relationType,
+            label: displayLabel(edge.relationType),
             status: edge.status,
           },
         })),
@@ -41,7 +42,7 @@ export function GraphCanvas({
             color: colorTextSecondary,
             'text-valign': 'bottom',
             'text-margin-y': 10,
-            'font-size': 14,
+            'font-size': 15,
             'text-wrap': 'wrap',
             'text-max-width': '120px',
           },
@@ -91,32 +92,52 @@ export function GraphCanvas({
     };
   }, [data, onSelect, colorTextSecondary, colorPrimary, colorBgContainer, colorWarning]);
   return (
-    <section className="surface panel">
-      <Space wrap>
-        <Button
-          aria-label="Zoom in"
-          onClick={() => graph.current?.zoom((graph.current?.zoom() ?? 1) * 1.2)}
-        >
-          +
-        </Button>
-        <Button
-          aria-label="Zoom out"
-          onClick={() => graph.current?.zoom((graph.current?.zoom() ?? 1) / 1.2)}
-        >
-          −
-        </Button>
-        <Button onClick={() => graph.current?.fit(undefined, 50)}>Fit graph</Button>
-      </Space>
+    <section className="surface graph-stage">
+      <div className="graph-stage-toolbar">
+        <span className="small muted">
+          {data.nodes.length} entities · {data.edges.length} relations
+        </span>
+        <Space size={6} wrap>
+          <Button
+            aria-label="Zoom in"
+            onClick={() => graph.current?.zoom((graph.current?.zoom() ?? 1) * 1.2)}
+          >
+            +
+          </Button>
+          <Button
+            aria-label="Zoom out"
+            onClick={() => graph.current?.zoom((graph.current?.zoom() ?? 1) / 1.2)}
+          >
+            −
+          </Button>
+          <Button onClick={() => graph.current?.fit(undefined, 50)}>Fit graph</Button>
+        </Space>
+      </div>
+      {!data.nodes.length && (
+        <Empty
+          className="graph-empty"
+          description="No entities in this view. Try another search."
+        />
+      )}
       <div
         ref={canvas}
         className="live-graph-canvas"
         role="img"
         aria-label="Project graph; use the entity and relation lists to inspect sources with a keyboard"
       />
-      <p className="muted small">
-        Solid: accepted · Dashed amber: needs review. Visible content is not automatically eligible
-        for trusted retrieval.
-      </p>
+      <div className="graph-key">
+        <span>
+          <i className="graph-line" />
+          Accepted
+        </span>
+        <span>
+          <i className="graph-line needs-review" />
+          Needs review
+        </span>
+        <span className="muted">
+          Visible connections are not automatically eligible for trusted answers.
+        </span>
+      </div>
     </section>
   );
 }

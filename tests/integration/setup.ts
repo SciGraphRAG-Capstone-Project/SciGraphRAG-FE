@@ -55,6 +55,7 @@ const getStyle = window.getComputedStyle.bind(window);
 window.getComputedStyle = (element: Element) => getStyle(element);
 afterEach(() => {
   cleanup();
+  localStorage.removeItem('scigraph-theme');
   // CSS-in-JS nodes outlive unmounted roots. Keep each DOM case isolated so
   // old theme variables do not accumulate or slow JSDOM's style matching.
   document.head

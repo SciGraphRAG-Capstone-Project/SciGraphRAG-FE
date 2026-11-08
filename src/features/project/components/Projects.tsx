@@ -1,7 +1,20 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { App, Button, Empty, Form, Input, Modal, Select, Space, Table, Tag, Tooltip } from 'antd';
+import {
+  App,
+  Button,
+  Empty,
+  Form,
+  Grid,
+  Input,
+  Modal,
+  Select,
+  Space,
+  Table,
+  Tag,
+  Tooltip,
+} from 'antd';
 import type { Project, ProjectStatus } from '@/entities/project/types';
 import { can, writable } from '@/entities/project/types';
 import { flattenDomains } from '@/shared/api/types';
@@ -12,6 +25,19 @@ import { useCommand } from '@/shared/hooks/useCommand';
 import { useServerValidation } from '@/shared/hooks/useServerValidation';
 import { projectApi, projectKeys } from '../api';
 import { useProject } from '@/entities/project';
+import {
+  ArrowRightOutlined,
+  BookOutlined,
+  BuildOutlined,
+  CheckSquareOutlined,
+  CompassOutlined,
+  ExperimentOutlined,
+  LockOutlined,
+  NodeIndexOutlined,
+  SettingOutlined,
+} from '@ant-design/icons';
+import { StatusTag } from '@/shared/components/StatusTag';
+import { displayLabel } from '@/shared/lib/presentation';
 type ProjectInput = { name: string; description?: string; researchDomainId?: string };
 function ProjectFields({ draft = true }: { draft?: boolean }) {
   const domains = useQuery({ queryKey: ['domains'], queryFn: projectApi.domains });
@@ -58,6 +84,7 @@ function ProjectFields({ draft = true }: { draft?: boolean }) {
   );
 }
 export function ProjectList() {
+  const screens = Grid.useBreakpoint();
   const [status, setStatus] = useState<ProjectStatus>();
   const [page, setPage] = useState(0);
   const [open, setOpen] = useState(false);
@@ -96,7 +123,7 @@ export function ProjectList() {
         }}
         options={['DRAFT', 'ACTIVE', 'ARCHIVED', 'RECYCLE_BIN'].map((value) => ({
           value,
-          label: value.replaceAll('_', ' '),
+          label: displayLabel(value),
         }))}
       />
       <RemoteState
@@ -107,10 +134,10 @@ export function ProjectList() {
         }}
       >
         <Table<Project>
-          className="surface"
+          className="surface mobile-friendly-table"
           rowKey="id"
           dataSource={query.data?.items ?? []}
-          scroll={{ x: 600 }}
+          scroll={screens.md ? { x: 600 } : undefined}
           locale={{ emptyText: <Empty description="No accessible projects in this view" /> }}
           pagination={{
             current: page + 1,
@@ -122,11 +149,41 @@ export function ProjectList() {
           columns={[
             {
               title: 'Project',
-              render: (_, project) => <Link to={`/projects/${project.id}`}>{project.name}</Link>,
+              render: (_, project) => (
+                <>
+                  <Link className="record-title" to={`/projects/${project.id}`}>
+                    {project.name}
+                  </Link>
+                  <span className="record-subtitle">
+                    {project.description || 'Private research project'}
+                  </span>
+                  <div className="mobile-row-meta">
+                    <StatusTag value={project.status} />
+                    <span>{displayLabel(project.currentMembership.role)} · Private</span>
+                  </div>
+                </>
+              ),
             },
-            { title: 'Status', dataIndex: 'status', render: (value) => <Tag>{value}</Tag> },
-            { title: 'Your role', render: (_, project) => project.currentMembership.role },
-            { title: 'Visibility', render: () => 'Private' },
+            {
+              title: 'Status',
+              responsive: ['md'],
+              dataIndex: 'status',
+              render: (value) => <StatusTag value={value} />,
+            },
+            {
+              title: 'Your role',
+              responsive: ['md'],
+              render: (_, project) => displayLabel(project.currentMembership.role),
+            },
+            {
+              title: 'Visibility',
+              responsive: ['md'],
+              render: () => (
+                <span>
+                  <LockOutlined /> Private
+                </span>
+              ),
+            },
           ]}
         />
       </RemoteState>
@@ -198,8 +255,134 @@ export function ProjectDetail() {
       <PageHeading
         title={project.name}
         description={project.description || 'A private research Project.'}
-        actions={<Tag>{project.currentMembership.role}</Tag>}
+        actions={
+          <Space wrap>
+            <StatusTag value={project.status} />
+            <Tag>{displayLabel(project.currentMembership.role)}</Tag>
+            {can(project, 'PROJECT_METADATA_EDIT') && writable(project) && (
+              <Button
+                onClick={() => {
+                  form.setFieldsValue(project);
+                  setEditing(true);
+                }}
+              >
+                Edit project
+              </Button>
+            )}
+          </Space>
+        }
       />
+      <section className="research-intro surface">
+        <div>
+          <span className="eyebrow">YOUR RESEARCH WORKSPACE</span>
+          <h2>
+            {project.status === 'DRAFT'
+              ? 'Set the foundation for your research.'
+              : 'Follow the evidence. Find the connection.'}
+          </h2>
+          <p>
+            {project.status === 'DRAFT'
+              ? 'Set a research domain and invite your collaborators. Research actions become available after activation; activation is not available yet.'
+              : project.status !== 'ACTIVE'
+                ? 'Explore the retained project information. Research changes are unavailable in this lifecycle state.'
+                : 'Bring scientific papers together, explore their connections, and trace every answer back to its sources.'}
+          </p>
+          <span className="muted small">
+            <LockOutlined /> Private to your project members
+          </span>
+        </div>
+        <div className="research-intro-flow" aria-hidden="true">
+          <BookOutlined />
+          <span className="flow-line" />
+          <NodeIndexOutlined />
+          <span className="flow-line" />
+          <ExperimentOutlined />
+          <span>Papers</span>
+          <span />
+          <span>Graph</span>
+          <span />
+          <span>Insights</span>
+        </div>
+      </section>
+      <div className="section-heading">
+        <div>
+          <h2>Continue your research</h2>
+          <p className="muted">Start with sources. Explore only what the evidence supports.</p>
+        </div>
+      </div>
+      <div className="research-step-grid">
+        {[
+          {
+            route: 'papers',
+            title: 'Paper library',
+            description:
+              'Add scientific sources and inspect their provenance and processing status.',
+            icon: <BookOutlined />,
+            permission: 'PROJECT_VIEW' as const,
+            step: '01',
+          },
+          {
+            route: 'builds',
+            title: 'Graph builds',
+            description:
+              'Follow graph construction from selected papers to a validated active graph.',
+            icon: <BuildOutlined />,
+            permission: 'PROJECT_VIEW' as const,
+            step: '02',
+          },
+          {
+            route: 'graph',
+            title: 'Graph explorer',
+            description:
+              'Explore entities and relations, then inspect the evidence behind a connection.',
+            icon: <NodeIndexOutlined />,
+            permission: 'GRAPH_VIEW' as const,
+            step: '03',
+          },
+          {
+            route: 'workspace',
+            title: 'Research workspace',
+            description:
+              'Ask a scientific question and read the source citations behind the answer.',
+            icon: <ExperimentOutlined />,
+            permission: 'GRAPH_QA' as const,
+            step: '04',
+          },
+          {
+            route: 'discovery',
+            title: 'Hidden connections',
+            description: 'Discover candidate paths with independent evidence for each hop.',
+            icon: <CompassOutlined />,
+            permission: 'GRAPH_HIDDEN_PATH_DISCOVER' as const,
+            step: '05',
+          },
+          {
+            route: 'curation',
+            title: 'Scientific review',
+            description:
+              'Inspect assertions, qualifiers, and source evidence before making a decision.',
+            icon: <CheckSquareOutlined />,
+            permission: 'GRAPH_REVIEW' as const,
+            step: '06',
+          },
+        ]
+          .filter((item) => can(project, item.permission))
+          .map((item) => (
+            <Link
+              className="research-step surface"
+              to={`/projects/${project.id}/${item.route}`}
+              key={item.route}
+            >
+              <div className="research-step-top">
+                <span className="step-icon">{item.icon}</span>
+                <span className="step-number">{item.step}</span>
+              </div>
+              <h3>{item.title}</h3>
+              <p>{item.description}</p>
+              <ArrowRightOutlined className="step-arrow" />
+            </Link>
+          ))}
+      </div>
       <section className="surface panel">
         <h2>Project overview</h2>
         <p>Visibility: Private</p>
@@ -211,80 +394,63 @@ export function ProjectDetail() {
               )?.name ?? 'Selected from the approved catalog')
             : 'Not selected'}
         </p>
-        <p>Status: {project.status}</p>
+        <p>Status: {displayLabel(project.status)}</p>
         {project.purgeAfter && (
           <p>Permanent cleanup starts after {new Date(project.purgeAfter).toLocaleString()}.</p>
         )}
-        <Space wrap>
-          {can(project, 'PROJECT_METADATA_EDIT') && writable(project) && (
-            <Button
-              onClick={() => {
-                form.setFieldsValue(project);
-                setEditing(true);
-              }}
-            >
-              Edit project
-            </Button>
-          )}
-          {owner && project.status === 'DRAFT' && (
-            <Tooltip title="Activation remains unavailable until the readiness criteria are approved.">
-              <span>
-                <Button disabled>Activate project</Button>
-              </span>
-            </Tooltip>
-          )}
-          {owner && project.status === 'ACTIVE' && (
-            <Button loading={lifecycle.isPending} onClick={() => lifecycle.mutate('archive')}>
-              Archive project
-            </Button>
-          )}
-          {owner && project.status === 'ARCHIVED' && (
-            <Button loading={lifecycle.isPending} onClick={() => lifecycle.mutate('unarchive')}>
-              Unarchive project
-            </Button>
-          )}
-          {owner && writable(project) && (
-            <Button danger onClick={() => confirm('recycle')}>
-              Move to Recycle Bin
-            </Button>
-          )}
-          {owner && project.status === 'ARCHIVED' && (
-            <Button danger onClick={() => confirm('recycle')}>
-              Move to Recycle Bin
-            </Button>
-          )}
-          {owner && project.status === 'RECYCLE_BIN' && (
-            <>
-              <Tooltip title="Restore will be available when its lifecycle rules are approved.">
-                <span>
-                  <Button disabled>Restore project</Button>
-                </span>
-              </Tooltip>
-              <Button danger onClick={() => confirm('permanent-delete')}>
-                Permanently delete
-              </Button>
-            </>
-          )}
-        </Space>
+        {owner && (
+          <details className="project-settings">
+            <summary>
+              <SettingOutlined /> Project settings
+            </summary>
+            <Space wrap>
+              {owner && project.status === 'DRAFT' && (
+                <Tooltip title="Activation remains unavailable until the readiness criteria are approved.">
+                  <span tabIndex={0}>
+                    <Button disabled>Activate project</Button>
+                  </span>
+                </Tooltip>
+              )}
+              {owner && project.status === 'ACTIVE' && (
+                <Button loading={lifecycle.isPending} onClick={() => lifecycle.mutate('archive')}>
+                  Archive project
+                </Button>
+              )}
+              {owner && project.status === 'ARCHIVED' && (
+                <Button loading={lifecycle.isPending} onClick={() => lifecycle.mutate('unarchive')}>
+                  Unarchive project
+                </Button>
+              )}
+              {owner && writable(project) && (
+                <Button danger onClick={() => confirm('recycle')}>
+                  Move to Recycle Bin
+                </Button>
+              )}
+              {owner && project.status === 'ARCHIVED' && (
+                <Button danger onClick={() => confirm('recycle')}>
+                  Move to Recycle Bin
+                </Button>
+              )}
+              {owner && project.status === 'RECYCLE_BIN' && (
+                <>
+                  <Tooltip title="Restore will be available when its lifecycle rules are approved.">
+                    <span tabIndex={0}>
+                      <Button disabled>Restore project</Button>
+                    </span>
+                  </Tooltip>
+                  <Button danger onClick={() => confirm('permanent-delete')}>
+                    Permanently delete
+                  </Button>
+                </>
+              )}
+            </Space>
+          </details>
+        )}
       </section>
       <MutationFeedback
         error={lifecycle.error}
         success={lifecycle.isSuccess && 'Project lifecycle updated.'}
       />
-      <div className="card-grid">
-        {[
-          ['papers', 'Paper library', 'Bring scientific sources into this Project.'],
-          ['workspace', 'Research workspace', 'Ask questions grounded in your active graph.'],
-          ['members', 'Members & permissions', 'Manage collaboration and Project access.'],
-        ].map(([route, title, description]) => (
-          <section className="surface panel" key={route}>
-            <h2>
-              <Link to={`/projects/${project.id}/${route}`}>{title}</Link>
-            </h2>
-            <p className="muted">{description}</p>
-          </section>
-        ))}
-      </div>
       <Modal
         title="Edit Project"
         open={editing}

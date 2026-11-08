@@ -9,19 +9,28 @@ import { Unavailable } from '@/shared/components/RemoteState';
 import { MutationFeedback } from '@/shared/components/MutationFeedback';
 import { useCommand } from '@/shared/hooks/useCommand';
 import { graphApi } from '../api';
+import { ExperimentOutlined, FileTextOutlined } from '@ant-design/icons';
 export function ResearchWorkspace() {
   const project = useProject();
   const [submitted, setSubmitted] = useState('');
   const qa = useCommand((question: string, key) => graphApi.qa(project.id, question, key));
   return (
-    <div className="page-stack">
+    <div className="page-stack research-reading-page">
       <PageHeading
         title="Research workspace"
         description="Ask scientific questions grounded in the active Project graph and its source evidence."
       />
       {canResearch(project, 'GRAPH_QA') ? (
         <>
-          <section className="surface panel">
+          <section className="surface panel question-panel">
+            <div className="panel-header">
+              <div>
+                <span className="eyebrow">EVIDENCE-GROUNDED Q&A</span>
+                <h2>What would you like to understand?</h2>
+                <p>Ask about a method, a result, or a connection in your active graph.</p>
+              </div>
+              <ExperimentOutlined className="section-icon" />
+            </div>
             <Form
               layout="vertical"
               onFinish={(values: { question: string }) => {
@@ -35,7 +44,7 @@ export function ResearchWorkspace() {
                 rules={[{ required: true, whitespace: true, min: 3, max: 5000 }]}
               >
                 <Input.TextArea
-                  rows={4}
+                  rows={3}
                   placeholder="What connections does the evidence support?"
                   maxLength={5000}
                 />
@@ -47,7 +56,8 @@ export function ResearchWorkspace() {
           </section>
           <MutationFeedback error={qa.error} />
           {qa.isSuccess && (
-            <section className="surface panel">
+            <section className="surface panel answer-panel" aria-label="Research answer">
+              <span className="eyebrow">RESEARCH ANSWER</span>
               <h2>{submitted}</h2>
               {qa.data.outcome === 'INSUFFICIENT_EVIDENCE' ? (
                 <Alert
@@ -76,11 +86,14 @@ export function ResearchWorkspace() {
                     <p>Qualifiers: {qa.data.qualifiers.join('; ')}</p>
                   ) : null}
                   <h3>Source citations</h3>
-                  <ul>
-                    {qa.data.citations.map((citation) => (
+                  <ol className="citation-list">
+                    {qa.data.citations.map((citation, index) => (
                       <li key={`${citation.claimId}-${citation.evidenceUnitId}`}>
-                        <Link to={`/projects/${project.id}/papers/${citation.paperId}`}>
-                          Open source paper
+                        <Link
+                          className="citation-link"
+                          to={`/projects/${project.id}/papers/${citation.paperId}`}
+                        >
+                          <FileTextOutlined /> Source {index + 1} · Open source paper
                           {citation.sourceLocation.page
                             ? ` · Page ${citation.sourceLocation.page}`
                             : ''}
@@ -90,7 +103,7 @@ export function ResearchWorkspace() {
                           : ''}
                       </li>
                     ))}
-                  </ul>
+                  </ol>
                   {can(project, 'FINDING_MANAGE') && <SaveFindingButton />}
                 </>
               )}

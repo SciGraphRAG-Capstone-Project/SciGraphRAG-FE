@@ -24,7 +24,7 @@ Configure the approved upload statement/version before PDF upload. Configure a G
 - OWNER-only selected-paper Full Builds, automatic activation status and bounded job polling.
 - Graph/evidence exploration, grounded Q&A, server-ranked hidden connections, five restricted curation actions and immutable historical Finding views.
 - Account/profile/session controls, Admin account management, read-only Domain catalog and visible jobs. System Admin does not inherit access to private Projects.
-- Responsive navigation, loading/error/denied/empty states, keyboard alternatives to graph interaction, and light/dark themes.
+- Research-focused navigation, responsive paper lists, a graph source inspector, readable scientific statuses, loading/error/denied/empty states, keyboard alternatives to graph interaction, and persistent light/dark themes.
 
 Plans, payments, subscriptions, AI Credits, quotas, Topic Profiles and Corpus screens have been removed. Community analysis and graph exports stay closed pending their Harness decisions. Remaining contract gaps and verification limits are recorded in [implementation status](docs/frontend-harness-status.md).
 
@@ -41,4 +41,4 @@ npm.cmd run build
 
 Browser tests start the mock development server. They verify FE behavior with contract fixtures, not a deployed backend. Keep `artifacts/`, `coverage/`, `dist/` and Playwright output out of commits.
 
-See [screen coverage](docs/ui-coverage.md), [backend alignment](docs/backend-alignment.md), [screenshot instructions](docs/report-screenshots.md), and the original [alignment plan](docs/frontend-harness-alignment-plan.md).
+See [UI design](docs/ui-design.md), [screen coverage](docs/ui-coverage.md), [backend alignment](docs/backend-alignment.md), [screenshot instructions](docs/report-screenshots.md), and the original [alignment plan](docs/frontend-harness-alignment-plan.md).

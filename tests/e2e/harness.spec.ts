@@ -1,6 +1,24 @@
 import { test, expect, type Page } from '@playwright/test';
 const id = (value: number) => `00000000-0000-4000-8000-${String(value).padStart(12, '0')}`;
 const project = `/projects/${id(10)}`;
+function contrast(foreground: string, background: string) {
+  const luminance = (color: string) =>
+    color
+      .match(/[\d.]+/g)!
+      .slice(0, 3)
+      .map(Number)
+      .reduce((sum, value, index) => {
+        const channel = value / 255;
+        return (
+          sum +
+          [0.2126, 0.7152, 0.0722][index] *
+            (channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4)
+        );
+      }, 0);
+  const a = luminance(foreground),
+    b = luminance(background);
+  return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+}
 async function login(page: Page, role = 'owner') {
   await page.goto('/login');
   await page.getByLabel('Email', { exact: true }).fill(`${role}@demo.scigraph.test`);
@@ -16,6 +34,54 @@ async function route(page: Page, path: string) {
     dispatchEvent(new PopStateEvent('popstate'));
   }, path);
 }
+
+test('collapsed navigation remains named, visible, and usable', async ({ page }) => {
+  await login(page);
+  await route(page, project);
+  await expect(page.getByRole('heading', { name: 'Connected literature' })).toBeVisible();
+  await page.getByRole('button', { name: 'Collapse sidebar' }).click();
+  const library = page.getByRole('menuitem', { name: 'Paper library', exact: true });
+  await expect(library.locator('.anticon').first()).toBeVisible();
+  await library.click();
+  await expect(page.getByRole('heading', { name: 'Project paper library' })).toBeVisible();
+  await page.getByRole('button', { name: 'Expand sidebar' }).click();
+  await expect(page.getByRole('link', { name: 'Members & permissions' })).toBeVisible();
+});
+
+test('theme preference persists and rendered buttons and metadata remain readable', async ({
+  page,
+}) => {
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await login(page);
+  await route(page, `${project}/papers`);
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  const primary = page.getByRole('button', { name: 'Add papers', exact: true });
+  await expect(primary).toBeVisible();
+  await expect
+    .poll(async () =>
+      primary
+        .evaluate((element) => {
+          const style = getComputedStyle(element);
+          return [style.color, style.backgroundColor];
+        })
+        .then(([fg, bg]) => contrast(fg, bg)),
+    )
+    .toBeGreaterThanOrEqual(4.5);
+  await page.getByRole('button', { name: 'Toggle theme' }).click();
+  await route(page, `${project}/papers/${id(31)}`);
+  const label = page.locator('.ant-descriptions-item-label').first();
+  await expect(label).toBeVisible();
+  const color = await label.evaluate((element) => getComputedStyle(element).color);
+  expect(contrast(color, 'rgb(255, 255, 255)')).toBeGreaterThanOrEqual(4.5);
+  const status = page.locator('[data-status="READY"]').first();
+  const statusColors = await status.evaluate((element) => {
+    const style = getComputedStyle(element);
+    return [style.color, style.backgroundColor];
+  });
+  expect(contrast(statusColors[0], statusColors[1])).toBeGreaterThanOrEqual(4.5);
+  await page.reload();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+});
 test('OWNER creates a private Draft and uses Project-scoped navigation', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
@@ -24,9 +90,12 @@ test('OWNER creates a private Draft and uses Project-scoped navigation', async (
   await page.getByLabel('Project name', { exact: true }).fill('Browser research draft');
   await page.getByRole('button', { name: 'Create draft' }).click();
   await page.getByRole('link', { name: 'Browser research draft' }).click();
+  await page.getByText('Project settings', { exact: true }).click();
   await expect(page.getByRole('button', { name: 'Activate project' })).toBeDisabled();
   await expect(page.getByText('Visibility: Private')).toBeVisible();
   await route(page, project);
+  await expect(page.getByRole('heading', { name: 'Connected literature' })).toBeVisible();
+  await page.getByText('Project settings', { exact: true }).click();
   await page.getByRole('button', { name: 'Edit project' }).click();
   await expect(page.getByRole('dialog').getByText(/The research domain is locked/)).toBeVisible();
   await expect(page.getByRole('dialog').getByLabel('Research domain', { exact: true })).toHaveCount(
@@ -39,7 +108,7 @@ test('OWNER creates a private Draft and uses Project-scoped navigation', async (
   await selection.getByRole('checkbox').nth(1).check();
   await page.getByRole('button', { name: 'Start Full Build (1 Papers)' }).click();
   await expect(page.getByRole('heading', { name: 'Graph build 2' })).toBeVisible();
-  await expect(page.getByText('ACTIVE', { exact: true }).first()).toBeVisible({ timeout: 20000 });
+  await expect(page.locator('[data-status="ACTIVE"]').first()).toBeVisible({ timeout: 20000 });
   await expect(page.getByRole('link', { name: 'Explore active graph' })).toBeVisible();
   expect(errors).toEqual([]);
 });
@@ -123,12 +192,12 @@ test('Researcher and Curator get only their Project capabilities', async ({ page
   await login(page, 'curator');
   await route(page, `${project}/curation`);
   await expect(page.getByRole('link', { name: 'Research workspace', exact: true })).toHaveCount(0);
-  await page.getByRole('button', { name: 'requires_review', exact: true }).click();
+  await page.getByRole('button', { name: 'Requires review', exact: true }).click();
   await page.getByRole('button', { name: 'Accept assertion', exact: true }).click();
   await page.getByLabel('Reason', { exact: true }).fill('Evidence checked against the source');
   await page.getByRole('button', { name: 'Apply action' }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'requires_review', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Requires review', exact: true })).toHaveCount(0);
 });
 test('Admin stays outside private Projects and removed/blocked scopes stay closed', async ({
   page,
@@ -141,7 +210,7 @@ test('Admin stays outside private Projects and removed/blocked scopes stay close
   await route(page, '/admin/users');
   await expect(page.getByRole('button', { name: 'Change status' }).first()).toBeVisible();
   await route(page, '/billing');
-  await expect(page.getByText('Page not found')).toBeVisible();
+  await expect(page.getByRole('main').getByText('Page not found')).toBeVisible();
   await route(page, '/communities');
   await expect(page.getByText('This feature is not available yet')).toBeVisible();
   await route(page, '/exports');
@@ -156,6 +225,14 @@ test('mobile navigation, theme and sign-out finish cleanly', async ({ page }) =>
   await page.getByRole('button', { name: 'Open navigation' }).click();
   await page.getByRole('dialog').getByRole('link', { name: 'Paper library', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Project paper library' })).toBeVisible();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.locator('.mobile-project-context strong')).toHaveText('Connected literature');
+  await expect(page.getByText('Download allowed · Uploaded PDF')).toBeVisible();
+  await page.getByRole('button', { name: 'Open navigation' }).click();
+  await page.getByRole('combobox', { name: 'Switch project' }).click();
+  await page.getByRole('option', { name: 'DRAFT research', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'DRAFT research' })).toBeVisible();
+  await expect(page.locator('.mobile-project-context strong')).toHaveText('DRAFT research');
   await expect(page.getByRole('dialog')).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await route(page, '/profile');

@@ -87,11 +87,11 @@ export function GoogleSignIn() {
     return (
       <Alert
         type="info"
-        title="Google account access"
-        description={
+        showIcon
+        title={
           failed
             ? 'Google could not be reached. Try email sign-in.'
-            : 'Google sign-in requires the approved identity-provider configuration. Email sign-in is available.'
+            : 'Google sign-in is unavailable. Use your email and password.'
         }
       />
     );

@@ -114,6 +114,7 @@ describe('Project and membership UI', () => {
     mount(<ProjectDetail />, {
       project: fixtureProject(demoUsers[0], 'OWNER', 'DRAFT', fixtureId(11)),
     });
+    fireEvent.click(screen.getByText('Project settings'));
     expect(screen.getByRole('button', { name: 'Activate project' })).toBeDisabled();
     fireEvent.click(screen.getByRole('button', { name: 'Edit project' }));
     await fill('Project name', 'Edited draft');
@@ -125,11 +126,13 @@ describe('Project and membership UI', () => {
     project.status = 'ARCHIVED';
     mount(<ProjectDetail />, { project });
     expect(screen.queryByRole('button', { name: 'Edit project' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByText('Project settings'));
     expect(screen.getByRole('button', { name: 'Unarchive project' })).toBeVisible();
     cleanup();
     project.status = 'RECYCLE_BIN';
     project.purgeAfter = '2026-12-07T08:00:00Z';
     mount(<ProjectDetail />, { project });
+    fireEvent.click(screen.getByText('Project settings'));
     expect(screen.getByRole('button', { name: 'Restore project' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Permanently delete' })).toBeVisible();
   });
@@ -238,7 +241,7 @@ describe('Paper, job and graph UI', () => {
     expect(screen.getByRole('link', { name: 'Explore active graph' })).toBeVisible();
     cleanup();
     mount(<ProjectJobs />);
-    expect(await screen.findByText('FULL_GRAPH_BUILD')).toBeVisible();
+    expect(await screen.findByText('Full graph build')).toBeVisible();
   });
   it('renders answer citations, qualifiers and insufficient-evidence outcomes', async () => {
     mount(<ResearchWorkspace />);
@@ -264,7 +267,7 @@ describe('Paper, job and graph UI', () => {
     expect(await screen.findByRole('heading', { name: 'Entities' })).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: 'Reset view' }));
     expect(screen.getByLabelText('Find entity')).toHaveValue('');
-    fireEvent.click(await screen.findByRole('button', { name: 'requires_review' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Requires review' }));
     expect(
       await screen.findByRole('heading', { name: 'Evidence and independent assertions' }),
     ).toBeVisible();
@@ -287,7 +290,7 @@ describe('Paper, job and graph UI', () => {
   });
   it('curates an existing assertion without Reject, Split or content editing', async () => {
     mount(<CurationWorkspace />);
-    fireEvent.click(await screen.findByRole('button', { name: 'requires_review' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Requires review' }));
     expect(await screen.findByText('Assertion evidence')).toBeVisible();
     expect(screen.queryByRole('button', { name: 'Reject' })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Accept assertion' }));
@@ -295,19 +298,19 @@ describe('Paper, job and graph UI', () => {
     await submit('Apply action');
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     await waitFor(() =>
-      expect(screen.queryByRole('button', { name: 'requires_review' })).not.toBeInTheDocument(),
+      expect(screen.queryByRole('button', { name: 'Requires review' })).not.toBeInTheDocument(),
     );
   });
   it('selects an accepted withdrawal target independently of the Needs Review queue', async () => {
     mount(<CurationWorkspace />);
-    await screen.findByRole('button', { name: 'requires_review' });
+    await screen.findByRole('button', { name: 'Requires review' });
     fireEvent.click(screen.getByRole('button', { name: 'Apply curation action' }));
     await choose('Action', 'Withdraw accepted assertion');
     await choose('Existing target', new RegExp(fixtureId(110)));
     await fill('Reason', 'Current evidence requires further review');
     await submit('Apply action');
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    expect(await screen.findByRole('button', { name: 'supports' })).toBeVisible();
+    expect(await screen.findByRole('button', { name: 'Supports' })).toBeVisible();
     expect(screen.getByRole('combobox', { name: 'Assertion status' })).toHaveAttribute(
       'aria-expanded',
       'false',
@@ -341,8 +344,8 @@ describe('Paper, job and graph UI', () => {
     await fill('Reason', 'Correct a source-supported graph inconsistency');
     await submit('Apply action');
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    expect(await screen.findByText('No')).toBeVisible();
-    fireEvent.click(screen.getByRole('button', { name: 'requires_review' }));
+    expect(await screen.findByText('Inactive')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Requires review' }));
     expect(await screen.findByRole('heading', { name: 'Assertion evidence' })).toBeVisible();
     expect(screen.queryByRole('button', { name: 'Accept assertion' })).not.toBeInTheDocument();
   });

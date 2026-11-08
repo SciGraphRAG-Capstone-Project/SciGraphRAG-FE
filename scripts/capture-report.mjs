@@ -1,4 +1,4 @@
-/* global process, console, history, dispatchEvent, PopStateEvent, document, innerWidth */
+/* global process, console, history, dispatchEvent, PopStateEvent, document, innerWidth, localStorage, requestAnimationFrame */
 import { chromium, expect } from '@playwright/test';
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -35,6 +35,10 @@ try {
       locale: 'en-US',
       timezoneId: 'Asia/Bangkok',
     });
+    await context.addInitScript(
+      (mode) => localStorage.setItem('scigraph-theme', mode),
+      variant === 'dark' ? 'dark' : 'light',
+    );
     for (const item of screens.filter(
       (item) =>
         (!only || only.includes(item.id)) &&
@@ -60,7 +64,10 @@ try {
           }, item.route);
         }
         await expect(page.getByRole('heading', { name: item.heading, exact: true })).toBeVisible();
-        if (variant === 'dark') await page.getByRole('button', { name: 'Toggle theme' }).click();
+        await expect(page.locator('html')).toHaveAttribute(
+          'data-theme',
+          variant === 'dark' ? 'dark' : 'light',
+        );
         if (item.action === 'qa') {
           await page.getByLabel('Research question').fill('What supports observation B?');
           await page.getByRole('button', { name: 'Ask the graph' }).click();
@@ -74,22 +81,40 @@ try {
           await page.getByRole('button', { name: 'Discover paths' }).click();
           await expect(page.getByRole('heading', { name: '2 evidence-backed hops' })).toBeVisible();
         } else if (item.action) {
+          if (item.action === 'Edit project')
+            await page.getByText('Project settings', { exact: true }).click();
           await page.getByRole('button', { name: item.action, exact: true }).first().click();
           await expect(page.getByRole('dialog')).toBeVisible();
+          await expect(page.getByRole('dialog')).toBeInViewport();
         }
         await expect(page.getByRole('status', { name: 'Loading data' })).toHaveCount(0);
+        await expect(page.locator('.ant-btn-loading')).toHaveCount(0);
+        await expect(page.locator('.ant-select-dropdown:visible')).toHaveCount(0);
         await page.evaluate(() => document.fonts.ready);
+        await page.evaluate(
+          () =>
+            new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+        );
         const filename = `${item.id}-${item.slug}-${variant}.png`;
         const png = await page.screenshot({
           path: path.join(output, filename),
-          fullPage: true,
+          fullPage: !(await page
+            .getByRole('dialog')
+            .isVisible()
+            .catch(() => false)),
           animations: 'disabled',
         });
+        if (png.readUInt32BE(16) !== viewport.width)
+          throw new Error(
+            `Unexpected screenshot width ${png.readUInt32BE(16)} (expected ${viewport.width})`,
+          );
         images.push({
           ...item,
           variant,
           filename,
           sha256: createHash('sha256').update(png).digest('hex'),
+          width: png.readUInt32BE(16),
+          height: png.readUInt32BE(20),
           horizontalOverflow: await page.evaluate(
             () => document.documentElement.scrollWidth > innerWidth,
           ),

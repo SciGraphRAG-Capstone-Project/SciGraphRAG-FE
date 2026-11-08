@@ -28,6 +28,8 @@ import { useCommand } from '@/shared/hooks/useCommand';
 import { useServerValidation } from '@/shared/hooks/useServerValidation';
 import { projectApi, projectKeys } from '../api';
 import { useProject } from '@/entities/project';
+import { StatusTag } from '@/shared/components/StatusTag';
+import { displayLabel } from '@/shared/lib/presentation';
 export function ProjectMembers() {
   const project = useProject();
   const client = useQueryClient();
@@ -147,7 +149,10 @@ export function ProjectMembers() {
                     aria-label={`Role for ${member.userDisplayName || member.userId}`}
                     value={member.role}
                     disabled={action.isPending}
-                    options={['RESEARCHER', 'CURATOR'].map((value) => ({ value, label: value }))}
+                    options={['RESEARCHER', 'CURATOR'].map((value) => ({
+                      value,
+                      label: displayLabel(value),
+                    }))}
                     onChange={(role) => {
                       modal.confirm({
                         title: 'Change this member’s role?',
@@ -156,10 +161,14 @@ export function ProjectMembers() {
                     }}
                   />
                 ) : (
-                  <Tag>{member.role}</Tag>
+                  <Tag>{displayLabel(member.role)}</Tag>
                 ),
             },
-            { title: 'Status', dataIndex: 'status' },
+            {
+              title: 'Status',
+              dataIndex: 'status',
+              render: (value) => <StatusTag value={value} />,
+            },
             {
               title: 'Actions',
               render: (_, member) =>
@@ -289,11 +298,10 @@ export function ProjectMembers() {
               />
             </RemoteState>
           </section>
-          <Alert
-            type="info"
-            title="Ownership transfer"
-            description="Recipient acceptance is required. Transfer completion and administrative recovery remain unavailable until their remaining rules are approved."
-          />
+          <p className="inline-note">
+            Ownership transfer requires recipient acceptance. Transfer completion and administrative
+            recovery are not available yet.
+          </p>
         </>
       )}
       <Modal

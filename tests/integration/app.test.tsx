@@ -128,6 +128,7 @@ describe('application wiring and session isolation', { timeout: 60000 }, () => {
   it('handles Project lifecycle confirmations and metadata changes without a manual activation path', async () => {
     await mount();
     await route(project, 'Connected literature');
+    fireEvent.click(screen.getByText('Project settings'));
     fireEvent.click(screen.getByRole('button', { name: 'Edit project' }));
     await fill('Project name', 'Renamed project');
     await submit('Save changes');
@@ -148,7 +149,7 @@ describe('application wiring and session isolation', { timeout: 60000 }, () => {
   it('updates a member role, overrides with reason, and removes access', async () => {
     await mount();
     await route(`${project}/members`, 'Members & permissions');
-    await choose('Role for Demo Researcher', 'CURATOR');
+    await choose('Role for Demo Researcher', 'Curator');
     fireEvent.click(await screen.findByRole('button', { name: 'OK' }));
     await waitFor(() => expect(mockState.projects[0].members[1].role).toBe('CURATOR'));
     fireEvent.click((await screen.findAllByRole('button', { name: 'Permissions' }))[0]);
@@ -231,7 +232,7 @@ describe('application wiring and session isolation', { timeout: 60000 }, () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Request cancellation' }));
     await waitFor(() => expect(mockState.batches[0].status).toBe('CANCEL_REQUESTED'));
     fireEvent.click(screen.getByRole('button', { name: 'Refresh progress' }));
-    expect(await screen.findByText('PARTIALLY_CANCELLED')).toBeVisible();
+    expect(await screen.findByText('Partially cancelled')).toBeVisible();
     await route(`${project}/papers/${fixtureId(31)}`, 'Synthetic scientific source 1');
     fireEvent.click(screen.getByRole('button', { name: 'Preview full text' }));
     await waitFor(() =>

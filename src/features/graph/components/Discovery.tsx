@@ -11,6 +11,8 @@ import { useCommand } from '@/shared/hooks/useCommand';
 import { graphApi, graphKeys } from '../api';
 import type { HiddenPath } from '../types';
 import { SourceEvidence } from './SourceEvidence';
+import { ArrowRightOutlined, CompassOutlined } from '@ant-design/icons';
+import { displayLabel } from '@/shared/lib/presentation';
 type PathInput = { sourceEntityId: string; targetEntityId: string; maxHops: number };
 export function Discovery() {
   const project = useProject();
@@ -53,11 +55,10 @@ export function Discovery() {
         title="Hidden connections"
         description="Ranked candidate paths with source evidence for every hop."
       />
-      <Alert
-        type="info"
-        title="A candidate connection is a hypothesis"
-        description="Ranking scores are not probabilities or scientific proof. No path means none was found within this search scope."
-      />
+      <p className="inline-note">
+        <CompassOutlined /> A candidate connection is a hypothesis. Ranking scores are not
+        probabilities or scientific proof. No path means none was found within this search scope.
+      </p>
       <RemoteState
         pending={nodes.isPending}
         error={nodes.error}
@@ -67,6 +68,7 @@ export function Discovery() {
       >
         <section className="surface panel">
           <Form
+            className="discovery-form"
             disabled={find.isPending}
             layout="vertical"
             initialValues={{ maxHops: 3 }}
@@ -97,7 +99,7 @@ export function Discovery() {
               label="Maximum hops"
               name="maxHops"
               rules={[{ required: true, type: 'integer', min: 1 }]}
-              extra="The server enforces the supported technical limit."
+              extra="Number of steps between the two concepts."
             >
               <InputNumber min={1} precision={0} />
             </Form.Item>
@@ -112,15 +114,24 @@ export function Discovery() {
         <Alert type="info" title="No grounded path found in this scope" />
       )}
       {paths.map((path, index) => (
-        <section className="surface panel" key={`${path.rank}-${index}`}>
+        <section className="surface panel path-result" key={`${path.rank}-${index}`}>
           <Tag>Rank {path.rank}</Tag>
           <Tag>Score {path.score.toFixed(3)}</Tag>
           <h2>{path.hops.length} evidence-backed hops</h2>
+          <div className="path-chain" aria-label="Candidate path">
+            {path.hops.map((hop, i) => (
+              <span className="path-chain-segment" key={`${hop.assertionId}-${i}`}>
+                {i === 0 && <span className="path-node">{label(hop.fromEntityId)}</span>}
+                <ArrowRightOutlined />
+                <span className="path-node">{label(hop.toEntityId)}</span>
+              </span>
+            ))}
+          </div>
           {path.explanation && <p>{path.explanation}</p>}
           {path.hops.map((hop, number) => (
             <article key={`${hop.assertionId}-${number}`}>
               <h3>
-                Hop {number + 1}: {label(hop.fromEntityId)} → {hop.relationType} →{' '}
+                Hop {number + 1}: {label(hop.fromEntityId)} → {displayLabel(hop.relationType)} →{' '}
                 {label(hop.toEntityId)}
               </h3>
               <SourceEvidence items={hop.evidence} />

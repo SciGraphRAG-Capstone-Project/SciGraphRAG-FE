@@ -9,6 +9,8 @@ import { MutationFeedback } from '@/shared/components/MutationFeedback';
 import { useCommand } from '@/shared/hooks/useCommand';
 import { paperApi, paperKeys } from '../api';
 import { PaperContent } from './PaperContent';
+import { StatusTag } from '@/shared/components/StatusTag';
+import { displayDate, displayLabel } from '@/shared/lib/presentation';
 export function PaperDetail() {
   const project = useProject();
   const { paperId = '' } = useParams();
@@ -54,7 +56,7 @@ export function PaperDetail() {
             description={`${item.paper.authors?.join(', ') || 'Authors not provided'} · ${item.paper.publicationYear ?? 'Year not provided'}`}
             actions={<Link to={`/projects/${project.id}/papers`}>Back to Library</Link>}
           />
-          <Tag>{item.status}</Tag>
+          <StatusTag value={item.status} />
           {item.domainSoftWarning && (
             <Alert
               type="warning"
@@ -65,12 +67,12 @@ export function PaperDetail() {
           <section className="surface panel">
             <h2>Source and provenance</h2>
             <Descriptions
-              column={1}
+              column={{ xs: 1, md: 2 }}
               items={[
                 {
                   key: 'method',
                   label: 'Ingestion method',
-                  children: item.provenance.ingestionMethod,
+                  children: displayLabel(item.provenance.ingestionMethod),
                 },
                 {
                   key: 'source',
@@ -85,23 +87,33 @@ export function PaperDetail() {
                 {
                   key: 'retrieved',
                   label: 'Retrieved',
-                  children: new Date(item.provenance.retrievedAt).toLocaleString(),
+                  children: displayDate(item.provenance.retrievedAt),
                 },
                 {
                   key: 'sha',
                   label: 'SHA-256',
-                  children: <code className="break-text">{item.provenance.sha256}</code>,
+                  children: (
+                    <details>
+                      <summary>View checksum</summary>
+                      <code className="break-text">{item.provenance.sha256}</code>
+                    </details>
+                  ),
                 },
-                { key: 'rights', label: 'Access level', children: item.provenance.accessLevel },
+                {
+                  key: 'rights',
+                  label: 'Access level',
+                  children: <Tag>{displayLabel(item.provenance.accessLevel ?? 'UNKNOWN')}</Tag>,
+                },
                 { key: 'basis', label: 'Rights basis', children: item.provenance.rightsBasis },
                 {
                   key: 'terms',
                   label: 'Policy checked',
-                  children: new Date(item.provenance.termsCheckedAt).toLocaleString(),
+                  children: displayDate(item.provenance.termsCheckedAt),
                 },
                 {
                   key: 'abstract',
                   label: 'Abstract',
+                  span: 'filled',
                   children: item.paper.abstract || 'Not provided',
                 },
               ]}
@@ -117,8 +129,12 @@ export function PaperDetail() {
                 pagination={false}
                 columns={[
                   { title: 'Version', dataIndex: 'versionNumber' },
-                  { title: 'Status', dataIndex: 'status' },
-                  { title: 'Started', dataIndex: 'createdAt' },
+                  {
+                    title: 'Status',
+                    dataIndex: 'status',
+                    render: (value) => <StatusTag value={value} />,
+                  },
+                  { title: 'Started', dataIndex: 'createdAt', render: displayDate },
                 ]}
               />
             </RemoteState>

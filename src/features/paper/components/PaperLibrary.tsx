@@ -6,6 +6,7 @@ import {
   Button,
   Checkbox,
   Form,
+  Grid,
   Input,
   InputNumber,
   Modal,
@@ -36,6 +37,8 @@ import {
 } from '@/shared/lib/client-config';
 import { paperApi, paperKeys } from '../api';
 import { PaperContent } from './PaperContent';
+import { StatusTag } from '@/shared/components/StatusTag';
+import { displayLabel } from '@/shared/lib/presentation';
 type InputMethod = 'UPLOAD_PDF' | ImportMethod | 'SEARCH';
 type ImportValues = {
   reference?: string;
@@ -47,6 +50,7 @@ type ImportValues = {
   requestedAccessLevel?: 'PREVIEW_ONLY' | 'DOWNLOAD_ALLOWED';
 };
 export function PaperLibrary() {
+  const screens = Grid.useBreakpoint();
   const project = useProject();
   const client = useQueryClient();
   const [page, setPage] = useState(0);
@@ -164,11 +168,14 @@ export function PaperLibrary() {
           )
         }
       />
-      <Alert
-        type="info"
-        title="Library search and sorting"
-        description="Browse your sources by page. Advanced Library filters and sorting are not available yet."
-      />
+      <div className="collection-summary">
+        <span>
+          <strong>{query.data?.page.totalElements ?? '—'}</strong> source papers
+        </span>
+        <p className="muted small">
+          Browse your sources by page. Advanced Library filters and sorting are not available yet.
+        </p>
+      </div>
       <RemoteState
         pending={query.isPending}
         error={query.error}
@@ -177,10 +184,10 @@ export function PaperLibrary() {
         }}
       >
         <Table<ProjectPaper>
-          className="surface"
+          className="surface mobile-friendly-table"
           rowKey={(item) => item.paper.id}
           dataSource={query.data?.items ?? []}
-          scroll={{ x: 650 }}
+          scroll={screens.md ? { x: 650 } : undefined}
           pagination={{
             current: page + 1,
             pageSize: 20,
@@ -193,24 +200,44 @@ export function PaperLibrary() {
               title: 'Paper',
               render: (_, item) => (
                 <>
-                  <Link to={`/projects/${project.id}/papers/${item.paper.id}`}>
+                  <Link
+                    className="record-title"
+                    to={`/projects/${project.id}/papers/${item.paper.id}`}
+                  >
                     {item.paper.title}
                   </Link>
                   <p className="muted small">
                     {item.paper.authors?.join(', ') || 'Authors not provided'} ·{' '}
                     {item.paper.publicationYear ?? 'Year not provided'}
                   </p>
+                  <div className="mobile-row-meta">
+                    <StatusTag value={item.status} />
+                    <span>
+                      {displayLabel(item.provenance.accessLevel ?? 'UNKNOWN')} ·{' '}
+                      {displayLabel(item.provenance.ingestionMethod)}
+                    </span>
+                  </div>
                 </>
               ),
             },
-            { title: 'Status', dataIndex: 'status', render: (status) => <Tag>{status}</Tag> },
+            {
+              title: 'Status',
+              responsive: ['md'],
+              dataIndex: 'status',
+              render: (status) => <StatusTag value={status} />,
+            },
             {
               title: 'Content access',
+              responsive: ['md'],
               render: (_, item) => (
-                <Tag>{(item.provenance.accessLevel ?? 'UNKNOWN').replaceAll('_', ' ')}</Tag>
+                <Tag>{displayLabel(item.provenance.accessLevel ?? 'UNKNOWN')}</Tag>
               ),
             },
-            { title: 'Source', render: (_, item) => item.provenance.ingestionMethod },
+            {
+              title: 'Source',
+              responsive: ['md'],
+              render: (_, item) => displayLabel(item.provenance.ingestionMethod),
+            },
           ]}
         />
       </RemoteState>
@@ -548,7 +575,7 @@ function BatchProgress({ batch }: { batch: Batch }) {
   return (
     <>
       <p>
-        <Tag>{batch.status}</Tag> {batch.completedItems} of {batch.totalItems} complete
+        <StatusTag value={batch.status} /> {batch.completedItems} of {batch.totalItems} complete
       </p>
       {batch.status === 'CANCEL_REQUESTED' && (
         <p>Cancellation is pending. Items already finalizing may complete safely.</p>

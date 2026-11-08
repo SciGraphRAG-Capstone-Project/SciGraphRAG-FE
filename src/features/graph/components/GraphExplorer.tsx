@@ -1,6 +1,7 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Alert, Button, Descriptions, Form, Input, Space, Table, Tag } from 'antd';
+import { Alert, Button, Drawer, Empty, Form, Grid, Input, Space, Table } from 'antd';
+import { CloseOutlined, NodeIndexOutlined } from '@ant-design/icons';
 import { can } from '@/entities/project/types';
 import { useProject } from '@/entities/project';
 import { PageHeading } from '@/shared/components/PageHeading';
@@ -9,8 +10,14 @@ import { graphApi, graphKeys } from '../api';
 import type { GraphQuery } from '../types';
 import { GraphCanvas } from './GraphCanvas';
 import { SourceEvidence } from './SourceEvidence';
+import { StatusTag } from '@/shared/components/StatusTag';
+import { RecordedValue } from '@/shared/components/RecordedValue';
+import { displayLabel } from '@/shared/lib/presentation';
 export function GraphExplorer() {
   const project = useProject();
+  const screens = Grid.useBreakpoint();
+  const compact = screens.lg === false;
+  const workbench = useRef<HTMLDivElement>(null);
   const [form] = Form.useForm<{ text?: string }>();
   const [input, setInput] = useState<GraphQuery>({
     queryType: 'SEARCH',
@@ -46,11 +53,143 @@ export function GraphExplorer() {
       />
     );
   const node = query.data?.nodes.find((item) => item.id === selection?.id);
+  function selectFromList(kind: 'entities' | 'relations', id: string) {
+    setSelection({ kind, id });
+    if (!compact)
+      workbench.current?.scrollIntoView?.({
+        block: 'start',
+        behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
+      });
+  }
+  const edge = query.data?.edges.find((item) => item.id === selection?.id);
+  const inspector = (
+    <>
+      <div className="inspector-heading">
+        <span className="eyebrow">SOURCE INSPECTOR</span>
+        {!compact && selection && (
+          <Button
+            type="text"
+            aria-label="Close inspector"
+            icon={<CloseOutlined />}
+            onClick={() => setSelection(undefined)}
+          />
+        )}
+      </div>
+      {!selection ? (
+        <div className="inspector-empty">
+          <NodeIndexOutlined />
+          <h2>Follow a connection</h2>
+          <p>
+            Select an entity or relation to inspect its sources, qualifiers, and independent
+            assertions.
+          </p>
+          <p className="small muted">
+            You can also select an item from the accessible lists below the graph.
+          </p>
+        </div>
+      ) : (
+        <>
+          <h2 aria-live="polite">
+            {node?.label || displayLabel(edge?.relationType || 'Selected relation')}
+          </h2>
+          {edge && (
+            <p className="connection-title">
+              {query.data?.nodes.find((item) => item.id === edge.sourceId)?.label ||
+                'Source entity'}{' '}
+              →{' '}
+              {query.data?.nodes.find((item) => item.id === edge.targetId)?.label ||
+                'Target entity'}
+            </p>
+          )}
+          {node && (
+            <>
+              <p className="muted small">
+                {displayLabel(node.nodeType)} · Aliases:{' '}
+                {node.aliases?.join(', ') || 'None recorded'}
+              </p>
+              <Button
+                block
+                onClick={() => {
+                  setSelection(undefined);
+                  setInput({
+                    queryType: 'NEIGHBORHOOD',
+                    entityIds: [node.id],
+                    maxDepth: 1,
+                    maxNodes: 100,
+                  });
+                }}
+              >
+                Explore one-hop neighbors
+              </Button>
+            </>
+          )}
+          {can(project, 'GRAPH_EVIDENCE_VIEW') ? (
+            <section className="inspector-evidence">
+              <h3>Evidence and independent assertions</h3>
+              <RemoteState
+                pending={evidence.isPending}
+                error={evidence.error}
+                retry={() => {
+                  void evidence.refetch();
+                }}
+              >
+                {evidence.data && evidence.data.buildId !== query.data?.buildId ? (
+                  <Alert
+                    type="warning"
+                    title="The active graph has changed"
+                    description="Reset the graph view before inspecting this evidence."
+                  />
+                ) : (
+                  <>
+                    {evidence.data?.assertions.map((assertion) => (
+                      <article className="assertion-card" key={assertion.id}>
+                        <StatusTag value={assertion.status} />
+                        <h3>{displayLabel(assertion.relationType)}</h3>
+                        <p className="small muted">
+                          {assertion.active ? 'Active' : 'Inactive'} ·{' '}
+                          {assertion.valid ? 'Valid' : 'Invalid'}
+                        </p>
+                        <details className="qualifier-details">
+                          <summary>Experimental qualifiers</summary>
+                          <RecordedValue value={assertion.qualifiers ?? {}} />
+                        </details>
+                        <SourceEvidence items={assertion.evidence} />
+                      </article>
+                    ))}
+                    {evidence.data && (
+                      <SourceEvidence
+                        items={evidence.data.evidence.filter(
+                          (item) =>
+                            !evidence.data.assertions.some((assertion) =>
+                              assertion.evidence.some((unit) => unit.id === item.id),
+                            ),
+                        )}
+                      />
+                    )}
+                    {evidence.data &&
+                      !evidence.data.assertions.length &&
+                      !evidence.data.evidence.length && (
+                        <Empty description="No source evidence recorded for this selection" />
+                      )}
+                  </>
+                )}
+              </RemoteState>
+            </section>
+          ) : (
+            <p className="inline-note">
+              Source inspection requires evidence-viewing permission. Ask your Project Owner for
+              access.
+            </p>
+          )}
+        </>
+      )}
+    </>
+  );
   return (
     <div className="page-stack">
       <PageHeading
         title="Graph explorer"
-        description="Explore canonical entities and source-specific scientific assertions."
+        description="Explore the connections between concepts. Select a connection to trace its source evidence."
       />
       <Form
         form={form}
@@ -90,12 +229,33 @@ export function GraphExplorer() {
                 description="Search a specific entity or explore its one-hop neighborhood to inspect more."
               />
             )}
-            <GraphCanvas data={query.data} onSelect={choose} />
-            <section className="surface panel">
+            <div className="graph-workbench" ref={workbench}>
+              <GraphCanvas data={query.data} onSelect={choose} />
+              {!compact && (
+                <aside className="surface graph-inspector" aria-label="Source inspector">
+                  {inspector}
+                </aside>
+              )}
+            </div>
+            <Drawer
+              title="Source inspector"
+              open={compact && Boolean(selection)}
+              placement="right"
+              size="large"
+              onClose={() => setSelection(undefined)}
+              destroyOnHidden
+            >
+              {compact && inspector}
+            </Drawer>
+            <section className="surface panel graph-accessible-lists">
               <h2>Entities</h2>
               <Space wrap>
                 {query.data.nodes.map((item) => (
-                  <Button key={item.id} onClick={() => choose('entities', item.id)}>
+                  <Button
+                    key={item.id}
+                    aria-pressed={selection?.id === item.id}
+                    onClick={() => selectFromList('entities', item.id)}
+                  >
                     {item.label}
                   </Button>
                 ))}
@@ -110,82 +270,24 @@ export function GraphExplorer() {
                   {
                     title: 'Relation',
                     render: (_, item) => (
-                      <Button type="link" onClick={() => choose('relations', item.id)}>
-                        {item.relationType}
+                      <Button
+                        type="link"
+                        aria-pressed={selection?.id === item.id}
+                        onClick={() => selectFromList('relations', item.id)}
+                      >
+                        {displayLabel(item.relationType)}
                       </Button>
                     ),
                   },
-                  { title: 'Status', dataIndex: 'status', render: (value) => <Tag>{value}</Tag> },
+                  {
+                    title: 'Status',
+                    dataIndex: 'status',
+                    render: (value) => <StatusTag value={value} />,
+                  },
                   { title: 'Evidence', dataIndex: 'evidenceCount' },
                 ]}
               />
             </section>
-            {node && (
-              <section className="surface panel">
-                <h2>{node.label}</h2>
-                <p>Type: {node.nodeType}</p>
-                <p>Aliases: {node.aliases?.join(', ') || 'None recorded'}</p>
-                <Button
-                  onClick={() => {
-                    setSelection(undefined);
-                    setInput({
-                      queryType: 'NEIGHBORHOOD',
-                      entityIds: [node.id],
-                      maxDepth: 1,
-                      maxNodes: 100,
-                    });
-                  }}
-                >
-                  Explore one-hop neighbors
-                </Button>
-              </section>
-            )}
-            {selection && can(project, 'GRAPH_EVIDENCE_VIEW') && (
-              <section className="surface panel">
-                <h2>Evidence and independent assertions</h2>
-                <RemoteState
-                  pending={evidence.isPending}
-                  error={evidence.error}
-                  retry={() => {
-                    void evidence.refetch();
-                  }}
-                >
-                  {evidence.data && evidence.data.buildId !== query.data.buildId ? (
-                    <Alert
-                      type="warning"
-                      title="The active graph has changed"
-                      description="Reset the graph view before inspecting this evidence."
-                    />
-                  ) : (
-                    <>
-                      {evidence.data?.assertions.map((assertion) => (
-                        <article key={assertion.id}>
-                          <Tag>{assertion.status}</Tag>
-                          <p>{assertion.relationType}</p>
-                          <Descriptions
-                            column={1}
-                            items={[
-                              {
-                                key: 'eligibility',
-                                label: 'Current flags',
-                                children: `${assertion.active ? 'Active' : 'Inactive'} · ${assertion.valid ? 'Valid' : 'Invalid'}`,
-                              },
-                              {
-                                key: 'qualifiers',
-                                label: 'Qualifiers',
-                                children: JSON.stringify(assertion.qualifiers ?? {}),
-                              },
-                            ]}
-                          />
-                          <SourceEvidence items={assertion.evidence} />
-                        </article>
-                      ))}
-                      {evidence.data && <SourceEvidence items={evidence.data.evidence} />}
-                    </>
-                  )}
-                </RemoteState>
-              </section>
-            )}
           </>
         )}
       </RemoteState>

@@ -1,18 +1,19 @@
 import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { Alert, Button, Descriptions, Table, Tooltip } from 'antd';
+import { Alert, Button, Table } from 'antd';
 import { useProject } from '@/entities/project';
 import { PageHeading } from '@/shared/components/PageHeading';
 import { RemoteState } from '@/shared/components/RemoteState';
 import { findingApi, findingKeys } from '../api';
+import { RecordedValue } from '@/shared/components/RecordedValue';
+import { displayDate, displayLabel } from '@/shared/lib/presentation';
 export function SaveFindingButton() {
   return (
-    <Tooltip title="Saving this result is not available yet.">
-      <span>
-        <Button disabled>Save research finding</Button>
-      </span>
-    </Tooltip>
+    <div className="save-finding-state">
+      <Button disabled>Save research finding</Button>
+      <span className="muted small">Saving new findings is not available yet.</span>
+    </div>
   );
 }
 export function FindingList() {
@@ -36,6 +37,8 @@ export function FindingList() {
         }}
       >
         <Table
+          className="surface"
+          scroll={{ x: 480 }}
           rowKey="findingId"
           dataSource={query.data?.items ?? []}
           pagination={{
@@ -54,37 +57,12 @@ export function FindingList() {
                 </Link>
               ),
             },
-            { title: 'Result type', dataIndex: 'resultType' },
-            { title: 'Saved', dataIndex: 'createdAt' },
+            { title: 'Result type', dataIndex: 'resultType', render: displayLabel },
+            { title: 'Saved', dataIndex: 'createdAt', render: displayDate },
           ]}
         />
       </RemoteState>
     </div>
-  );
-}
-function SnapshotValue({ value, depth = 0 }: { value: unknown; depth?: number }) {
-  if (value === null || value === undefined) return <span>Not recorded</span>;
-  if (typeof value !== 'object') return <span className="break-text">{String(value)}</span>;
-  if (depth >= 4) return <pre className="snapshot-text">{JSON.stringify(value, null, 2)}</pre>;
-  if (Array.isArray(value))
-    return (
-      <ol>
-        {value.map((item, index) => (
-          <li key={index}>
-            <SnapshotValue value={item} depth={depth + 1} />
-          </li>
-        ))}
-      </ol>
-    );
-  return (
-    <Descriptions
-      column={1}
-      items={Object.entries(value).map(([key, item]) => ({
-        key,
-        label: key.replace(/([a-z])([A-Z])/g, '$1 $2').replaceAll('_', ' '),
-        children: <SnapshotValue value={item} depth={depth + 1} />,
-      }))}
-    />
   );
 }
 export function FindingDetail() {
@@ -105,13 +83,14 @@ export function FindingDetail() {
       }}
     >
       {item && (
-        <div className="page-stack">
+        <div className="page-stack research-reading-page">
           <PageHeading
             title={item.title || 'Research finding'}
-            description={`Saved ${new Date(item.createdAt).toLocaleString()} · Shared within this Project`}
+            description={`Saved ${displayDate(item.createdAt)} · Shared within this Project`}
             actions={<Link to={`/projects/${project.id}/findings`}>All Findings</Link>}
           />
           <Alert
+            showIcon
             type={
               item.currentValidity === 'STILL_SUPPORTED'
                 ? 'success'
@@ -130,7 +109,7 @@ export function FindingDetail() {
           />
           <section className="surface panel">
             <h2>Original saved snapshot</h2>
-            <SnapshotValue value={item.snapshot} />
+            <RecordedValue value={item.snapshot} />
           </section>
         </div>
       )}

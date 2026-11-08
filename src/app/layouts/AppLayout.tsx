@@ -1,4 +1,4 @@
-import { useRef, useState, type MouseEvent } from 'react';
+import { useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { Link, NavLink, useLocation, useMatch, useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { Button, Drawer, Menu, Select, Tag } from 'antd';
@@ -8,6 +8,20 @@ import {
   MenuUnfoldOutlined,
   MoonOutlined,
   SunOutlined,
+  AppstoreOutlined,
+  BookOutlined,
+  BuildOutlined,
+  CheckSquareOutlined,
+  CompassOutlined,
+  ExperimentOutlined,
+  FolderOpenOutlined,
+  NodeIndexOutlined,
+  TeamOutlined,
+  DashboardOutlined,
+  UserOutlined,
+  ApartmentOutlined,
+  ArrowLeftOutlined,
+  LockOutlined,
 } from '@ant-design/icons';
 import { useAuth } from '@/features/auth';
 import { projectApi, projectKeys } from '@/features/project';
@@ -17,6 +31,8 @@ import { useAppTheme } from '../providers/theme-context';
 import { RouteContent } from '../router/RouteContent';
 import { focusMainContent } from '../router/route-focus';
 import { routeTitle } from '../router/route-metadata';
+import { displayLabel } from '@/shared/lib/presentation';
+type NavigationItem = { key: string; label: string; icon: ReactNode; group: string };
 export function AppLayout() {
   const [collapsed, setCollapsed] = useState(false);
   const [mobile, setMobile] = useState(false);
@@ -38,31 +54,69 @@ export function AppLayout() {
     enabled: Boolean(id),
     retry: false,
   });
-  const navigation = [{ key: '/projects', label: 'Research projects' }];
+  const navigation: NavigationItem[] = [
+    {
+      key: '/projects',
+      label: 'Research projects',
+      icon: <AppstoreOutlined />,
+      group: 'Workspace',
+    },
+  ];
   if (id && project.data && can(project.data, 'PROJECT_VIEW')) {
     const base = `/projects/${id}`;
     navigation.push(
-      { key: base, label: 'Project overview' },
-      { key: `${base}/papers`, label: 'Paper library' },
-      { key: `${base}/builds`, label: 'Graph builds' },
-      { key: `${base}/jobs`, label: 'Project jobs' },
+      { key: base, label: 'Project overview', icon: <FolderOpenOutlined />, group: 'Workspace' },
+      {
+        key: `${base}/papers`,
+        label: 'Paper library',
+        icon: <BookOutlined />,
+        group: 'Sources & processing',
+      },
+      {
+        key: `${base}/builds`,
+        label: 'Graph builds',
+        icon: <BuildOutlined />,
+        group: 'Sources & processing',
+      },
+      {
+        key: `${base}/jobs`,
+        label: 'Project jobs',
+        icon: <DashboardOutlined />,
+        group: 'Sources & processing',
+      },
     );
-    for (const [route, label, permission] of [
-      ['workspace', 'Research workspace', 'GRAPH_QA'],
-      ['graph', 'Graph explorer', 'GRAPH_VIEW'],
-      ['discovery', 'Hidden connections', 'GRAPH_HIDDEN_PATH_DISCOVER'],
-      ['curation', 'Scientific review', 'GRAPH_REVIEW'],
-      ['findings', 'Research findings', 'FINDING_VIEW'],
+    for (const [route, label, permission, icon] of [
+      ['workspace', 'Research workspace', 'GRAPH_QA', <ExperimentOutlined />],
+      ['graph', 'Graph explorer', 'GRAPH_VIEW', <NodeIndexOutlined />],
+      ['discovery', 'Hidden connections', 'GRAPH_HIDDEN_PATH_DISCOVER', <CompassOutlined />],
+      ['curation', 'Scientific review', 'GRAPH_REVIEW', <CheckSquareOutlined />],
+      ['findings', 'Research findings', 'FINDING_VIEW', <FolderOpenOutlined />],
     ] as const) {
-      if (can(project.data, permission)) navigation.push({ key: `${base}/${route}`, label });
+      if (can(project.data, permission))
+        navigation.push({ key: `${base}/${route}`, label, icon, group: 'Research' });
     }
-    navigation.push({ key: `${base}/members`, label: 'Members & permissions' });
+    navigation.push({
+      key: `${base}/members`,
+      label: 'Members & permissions',
+      icon: <TeamOutlined />,
+      group: 'Collaboration',
+    });
   }
   if (user?.systemRole === 'ADMIN')
     navigation.push(
-      { key: '/admin/users', label: 'Accounts' },
-      { key: '/admin/domains', label: 'Domain catalog' },
-      { key: '/admin/monitor', label: 'Processing jobs' },
+      { key: '/admin/users', label: 'Accounts', icon: <UserOutlined />, group: 'Administration' },
+      {
+        key: '/admin/domains',
+        label: 'Domain catalog',
+        icon: <ApartmentOutlined />,
+        group: 'Administration',
+      },
+      {
+        key: '/admin/monitor',
+        label: 'Processing jobs',
+        icon: <DashboardOutlined />,
+        group: 'Administration',
+      },
     );
   const active = [...navigation]
     .sort((a, b) => b.key.length - a.key.length)
@@ -72,20 +126,42 @@ export function AppLayout() {
     moved.current = true;
     setMobile(false);
   }
+  const menuItems = navigation.map((item) => ({
+    key: item.key,
+    icon: item.icon,
+    title: item.label,
+    'aria-label': item.label,
+    label: (
+      <NavLink to={item.key} onClick={closeAfterNavigation}>
+        {item.label}
+      </NavLink>
+    ),
+  }));
   const menu = (
     <Menu
       mode="inline"
+      inlineIndent={14}
       aria-label="Application navigation"
       selectedKeys={active ? [active] : []}
+      onClick={({ key, domEvent }) => {
+        if (domEvent.target instanceof Element && domEvent.target.closest('a')) return;
+        if (mobile) {
+          moved.current = true;
+          setMobile(false);
+        }
+        navigate(key);
+      }}
       inlineCollapsed={collapsed && !mobile}
-      items={navigation.map((item) => ({
-        key: item.key,
-        label: (
-          <NavLink to={item.key} onClick={closeAfterNavigation}>
-            {item.label}
-          </NavLink>
-        ),
-      }))}
+      items={
+        collapsed && !mobile
+          ? menuItems
+          : [...new Set(navigation.map((item) => item.group))].map((group) => ({
+              type: 'group' as const,
+              key: group,
+              label: group,
+              children: menuItems.filter((_, index) => navigation[index].group === group),
+            }))
+      }
     />
   );
   const shortcuts = (
@@ -120,9 +196,17 @@ export function AppLayout() {
         </NavLink>
         {!collapsed && (
           <div className="project-label">
+            <span className="project-symbol">
+              <LockOutlined />
+            </span>
             <div>
               <strong>{project.data?.name || 'Your research'}</strong>
-              <span>{project.data?.currentMembership.role || user?.systemRole}</span>
+              <span>
+                {displayLabel(
+                  project.data?.currentMembership.role || user?.systemRole || 'RESEARCHER',
+                )}{' '}
+                · Private workspace
+              </span>
             </div>
           </div>
         )}
@@ -156,6 +240,25 @@ export function AppLayout() {
           }
         }}
       >
+        <div className="drawer-project">
+          <span className="eyebrow">CURRENT WORKSPACE</span>
+          <strong>{project.data?.name || 'Your research projects'}</strong>
+          <p className="muted small">
+            {displayLabel(project.data?.currentMembership.role || user?.systemRole || 'RESEARCHER')}
+          </p>
+          <Select
+            aria-label="Switch project"
+            placeholder="Choose a project"
+            value={id}
+            options={options}
+            style={{ width: '100%' }}
+            onChange={(next) => {
+              moved.current = true;
+              setMobile(false);
+              navigate(`/projects/${next}`);
+            }}
+          />
+        </div>
         {menu}
         {shortcuts}
       </Drawer>
@@ -178,8 +281,17 @@ export function AppLayout() {
               onClick={() => setMobile(true)}
             />
             <span className="breadcrumbs">
+              {id && (
+                <Link to="/projects">
+                  <ArrowLeftOutlined /> Projects
+                </Link>
+              )}
               <strong>{routeTitle(pathname)}</strong>
             </span>
+            <div className="mobile-project-context">
+              <strong>{project.data?.name || 'SciGraph'}</strong>
+              <span>{routeTitle(pathname)}</span>
+            </div>
           </div>
           <div className="topbar-actions">
             <Select
@@ -191,8 +303,11 @@ export function AppLayout() {
               onChange={(next) => navigate(`/projects/${next}`)}
             />
             {mocking && <Tag color="gold">Mock data</Tag>}
-            <Link to="/profile" aria-label="Your profile">
-              {user?.displayName}
+            <Link to="/profile" aria-label="Your profile" className="profile-link">
+              <span className="account-avatar" aria-hidden="true">
+                {user?.displayName?.charAt(0).toUpperCase() || <UserOutlined />}
+              </span>
+              <span>{user?.displayName}</span>
             </Link>
             <Button
               type="text"

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, Button, Form, Input, Modal, Select, Space, Table, Tag } from 'antd';
+import { Alert, Button, Form, Grid, Input, Modal, Select, Space, Table } from 'antd';
 import { can, canResearch } from '@/entities/project/types';
 import { useProject } from '@/entities/project';
 import { graphApi, graphKeys, SourceEvidence } from '@/features/graph';
@@ -8,6 +8,9 @@ import { PageHeading } from '@/shared/components/PageHeading';
 import { RemoteState, Unavailable } from '@/shared/components/RemoteState';
 import { MutationFeedback } from '@/shared/components/MutationFeedback';
 import { useCommand } from '@/shared/hooks/useCommand';
+import { StatusTag } from '@/shared/components/StatusTag';
+import { RecordedValue } from '@/shared/components/RecordedValue';
+import { displayLabel } from '@/shared/lib/presentation';
 import {
   curationActions,
   curationApi,
@@ -24,6 +27,7 @@ const actionLabels: Record<CurationAction, string> = {
   WITHDRAW_ACCEPTED_ASSERTION: 'Withdraw accepted assertion',
 };
 export function CurationWorkspace() {
+  const screens = Grid.useBreakpoint();
   const project = useProject();
   const client = useQueryClient();
   const [status, setStatus] = useState('NEEDS_REVIEW');
@@ -115,11 +119,10 @@ export function CurationWorkspace() {
           )
         }
       />
-      <Alert
-        type="info"
-        title="Evidence remains unchanged"
-        description="Curation preserves source provenance. It does not edit assertion content, evidence or qualifiers. Fresh Full Builds do not carry these actions forward."
-      />
+      <p className="inline-note">
+        Curation preserves source provenance, evidence, and qualifiers. Fresh Full Builds do not
+        carry these actions forward.
+      </p>
       <Space wrap>
         <Select
           aria-label="Assertion status"
@@ -129,7 +132,10 @@ export function CurationWorkspace() {
             setPage(0);
             setSelected(undefined);
           }}
-          options={['NEEDS_REVIEW', 'ACCEPTED'].map((value) => ({ value, label: value }))}
+          options={['NEEDS_REVIEW', 'ACCEPTED'].map((value) => ({
+            value,
+            label: displayLabel(value),
+          }))}
         />
         <Input.Search
           aria-label="Search assertions"
@@ -142,71 +148,98 @@ export function CurationWorkspace() {
           }}
         />
       </Space>
-      <RemoteState
-        pending={assertions.isPending}
-        error={assertions.error}
-        retry={() => {
-          void assertions.refetch();
-        }}
-      >
-        <Table
-          rowKey="assertionId"
-          dataSource={assertions.data?.items ?? []}
-          scroll={{ x: 600 }}
-          pagination={{
-            current: page + 1,
-            pageSize: 20,
-            total: assertions.data?.page.totalElements ?? 0,
-            showSizeChanger: false,
-            onChange: (value) => {
-              setPage(value - 1);
-              setSelected(undefined);
-            },
+      <div className={`review-workbench ${selected ? 'has-selection' : ''}`}>
+        <RemoteState
+          pending={assertions.isPending}
+          error={assertions.error}
+          retry={() => {
+            void assertions.refetch();
           }}
-          columns={[
-            {
-              title: 'Assertion',
-              render: (_, item) => (
-                <Button type="link" onClick={() => setSelected(item)}>
-                  {item.predicate}
-                </Button>
-              ),
-            },
-            { title: 'Status', dataIndex: 'status', render: (value) => <Tag>{value}</Tag> },
-            { title: 'Evidence', render: (_, item) => item.evidence.length },
-            { title: 'Active', render: (_, item) => (item.active ? 'Yes' : 'No') },
-          ]}
-        />
-      </RemoteState>
-      {selected && (
-        <section className="surface panel">
-          <h2>Assertion evidence</h2>
-          <Tag>{selected.status}</Tag>
-          <p>
-            {selected.subjectEntityId} → {selected.predicate} → {selected.objectEntityId}
-          </p>
-          <p>Qualifiers: {JSON.stringify(selected.qualifiers ?? {})}</p>
-          <SourceEvidence items={selected.evidence} />
-          {canResearch(project, 'GRAPH_CURATE') && selected.active && selected.valid && (
-            <Button
-              onClick={() => {
-                action.reset();
-                form.setFieldsValue({
-                  actionType:
-                    selected.status === 'NEEDS_REVIEW'
-                      ? 'ACCEPT_EXISTING_ASSERTION'
-                      : 'WITHDRAW_ACCEPTED_ASSERTION',
-                  targetId: selected.assertionId,
-                  reason: '',
-                });
-                setOpen(true);
-              }}
-            >
-              {selected.status === 'NEEDS_REVIEW' ? 'Accept assertion' : 'Withdraw assertion'}
-            </Button>
-          )}
-        </section>
-      )}
+        >
+          <Table
+            className="surface mobile-friendly-table"
+            rowKey="assertionId"
+            dataSource={assertions.data?.items ?? []}
+            scroll={screens.md ? { x: 600 } : undefined}
+            pagination={{
+              current: page + 1,
+              pageSize: 20,
+              total: assertions.data?.page.totalElements ?? 0,
+              showSizeChanger: false,
+              onChange: (value) => {
+                setPage(value - 1);
+                setSelected(undefined);
+              },
+            }}
+            columns={[
+              {
+                title: 'Assertion',
+                render: (_, item) => (
+                  <>
+                    <Button type="link" onClick={() => setSelected(item)}>
+                      {displayLabel(item.predicate)}
+                    </Button>
+                    <div className="mobile-row-meta">
+                      <StatusTag value={item.status} />
+                      <span>
+                        {item.evidence.length} source{' '}
+                        {item.evidence.length === 1 ? 'excerpt' : 'excerpts'} ·{' '}
+                        <span>{item.active ? 'Active' : 'Inactive'}</span>
+                      </span>
+                    </div>
+                  </>
+                ),
+              },
+              {
+                title: 'Status',
+                responsive: ['md'],
+                dataIndex: 'status',
+                render: (value) => <StatusTag value={value} />,
+              },
+              { title: 'Evidence', responsive: ['md'], render: (_, item) => item.evidence.length },
+              {
+                title: 'Active',
+                responsive: ['md'],
+                render: (_, item) => (item.active ? 'Yes' : 'No'),
+              },
+            ]}
+          />
+        </RemoteState>
+        {selected && (
+          <section className="surface panel review-inspector" aria-label="Assertion evidence">
+            <h2>Assertion evidence</h2>
+            <StatusTag value={selected.status} />
+            <h3>{displayLabel(selected.predicate)}</h3>
+            <details className="qualifier-details">
+              <summary>Entity references</summary>
+              <p className="break-text">
+                {selected.subjectEntityId} → {selected.objectEntityId}
+              </p>
+            </details>
+            <h3>Experimental qualifiers</h3>
+            <RecordedValue value={selected.qualifiers ?? {}} />
+            <SourceEvidence items={selected.evidence} />
+            {canResearch(project, 'GRAPH_CURATE') && selected.active && selected.valid && (
+              <Button
+                onClick={() => {
+                  action.reset();
+                  form.setFieldsValue({
+                    actionType:
+                      selected.status === 'NEEDS_REVIEW'
+                        ? 'ACCEPT_EXISTING_ASSERTION'
+                        : 'WITHDRAW_ACCEPTED_ASSERTION',
+                    targetId: selected.assertionId,
+                    reason: '',
+                  });
+                  setOpen(true);
+                }}
+              >
+                {selected.status === 'NEEDS_REVIEW' ? 'Accept assertion' : 'Withdraw assertion'}
+              </Button>
+            )}
+          </section>
+        )}
+      </div>
       <Modal
         title="Apply restricted curation"
         open={open}
