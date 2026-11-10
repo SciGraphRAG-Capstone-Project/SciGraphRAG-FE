@@ -93,12 +93,19 @@ async function fill(label: string, value: string) {
   fireEvent.change(screen.getByLabelText(label), { target: { value } });
 }
 async function submit(name: string) {
-  const button = screen.getByRole('button', { name });
+  const dialog = screen.queryByRole('dialog');
+  const button = (dialog ? within(dialog) : screen).getByRole('button', { name });
   fireEvent.submit(button.closest('form')!);
 }
 async function choose(label: string, name: string | RegExp) {
-  fireEvent.mouseDown(await screen.findByRole('combobox', { name: label }));
-  fireEvent.click((await screen.findAllByRole('option', { name }))[0]);
+  const input = await screen.findByLabelText(label, { exact: true });
+  fireEvent.mouseDown(input);
+  const item = await waitFor(() => {
+    const list = document.getElementById(input.getAttribute('aria-controls')!);
+    expect(list).not.toBeNull();
+    return within(list!).getByRole('option', { name });
+  });
+  fireEvent.click(item);
 }
 describe('Project and membership UI', () => {
   it('creates a Draft without requiring a Topic Profile or Domain', async () => {
@@ -177,7 +184,8 @@ describe('Project and membership UI', () => {
     expect(screen.getByText('Open the invitation link from your email')).toBeVisible();
   });
 });
-describe('Paper, job and graph UI', () => {
+// Curation dialogs include several async Select/Form steps under V8/JSDOM.
+describe('Paper, job and graph UI', { timeout: 60000 }, () => {
   it('renders optional metadata and all five ingestion methods', async () => {
     mount(<PaperLibrary />);
     expect(

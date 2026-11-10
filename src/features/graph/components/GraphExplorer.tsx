@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Alert, Button, Drawer, Empty, Form, Grid, Input, Space, Table } from 'antd';
 import { CloseOutlined, NodeIndexOutlined } from '@ant-design/icons';
@@ -8,16 +8,17 @@ import { PageHeading } from '@/shared/components/PageHeading';
 import { RemoteState, Unavailable } from '@/shared/components/RemoteState';
 import { graphApi, graphKeys } from '../api';
 import type { GraphQuery } from '../types';
-import { GraphCanvas } from './GraphCanvas';
 import { SourceEvidence } from './SourceEvidence';
 import { StatusTag } from '@/shared/components/StatusTag';
 import { RecordedValue } from '@/shared/components/RecordedValue';
 import { displayLabel } from '@/shared/lib/presentation';
+const GraphCanvas = lazy(() => import('./GraphCanvas').then((m) => ({ default: m.GraphCanvas })));
 export function GraphExplorer() {
   const project = useProject();
   const screens = Grid.useBreakpoint();
   const compact = screens.lg === false;
   const workbench = useRef<HTMLDivElement>(null);
+  const inspectorTrigger = useRef<HTMLElement | null>(null);
   const [form] = Form.useForm<{ text?: string }>();
   const [input, setInput] = useState<GraphQuery>({
     queryType: 'SEARCH',
@@ -31,10 +32,10 @@ export function GraphExplorer() {
     queryFn: () => graphApi.query(project.id, input),
     enabled: can(project, 'GRAPH_VIEW'),
   });
-  const choose = useCallback(
-    (kind: 'entities' | 'relations', id: string) => setSelection({ kind, id }),
-    [],
-  );
+  const choose = useCallback((kind: 'entities' | 'relations', id: string) => {
+    inspectorTrigger.current = null;
+    setSelection({ kind, id });
+  }, []);
   const evidence = useQuery({
     queryKey: graphKeys.evidence(
       project.id,
@@ -53,13 +54,22 @@ export function GraphExplorer() {
       />
     );
   const node = query.data?.nodes.find((item) => item.id === selection?.id);
-  function selectFromList(kind: 'entities' | 'relations', id: string) {
+  function selectFromList(kind: 'entities' | 'relations', id: string, trigger: HTMLElement) {
+    inspectorTrigger.current = trigger;
     setSelection({ kind, id });
     if (!compact)
       workbench.current?.scrollIntoView?.({
         block: 'start',
         behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
       });
+  }
+  function closeInspector() {
+    setSelection(undefined);
+    // Wait for the closing render to release its focus trap, including interrupted opening.
+    const trigger = inspectorTrigger.current;
+    requestAnimationFrame(() => {
+      if (trigger?.isConnected) trigger.focus({ preventScroll: true });
+    });
   }
   const edge = query.data?.edges.find((item) => item.id === selection?.id);
   const inspector = (
@@ -71,7 +81,7 @@ export function GraphExplorer() {
             type="text"
             aria-label="Close inspector"
             icon={<CloseOutlined />}
-            onClick={() => setSelection(undefined)}
+            onClick={closeInspector}
           />
         )}
       </div>
@@ -230,7 +240,9 @@ export function GraphExplorer() {
               />
             )}
             <div className="graph-workbench" ref={workbench}>
-              <GraphCanvas data={query.data} onSelect={choose} />
+              <Suspense fallback={<RemoteState pending />}>
+                <GraphCanvas data={query.data} onSelect={choose} />
+              </Suspense>
               {!compact && (
                 <aside className="surface graph-inspector" aria-label="Source inspector">
                   {inspector}
@@ -242,8 +254,13 @@ export function GraphExplorer() {
               open={compact && Boolean(selection)}
               placement="right"
               size="large"
-              onClose={() => setSelection(undefined)}
+              onClose={closeInspector}
               destroyOnHidden
+              focusable={{ focusTriggerAfterClose: false }}
+              afterOpenChange={(open) => {
+                if (!open && inspectorTrigger.current?.isConnected)
+                  inspectorTrigger.current.focus();
+              }}
             >
               {compact && inspector}
             </Drawer>
@@ -254,7 +271,7 @@ export function GraphExplorer() {
                   <Button
                     key={item.id}
                     aria-pressed={selection?.id === item.id}
-                    onClick={() => selectFromList('entities', item.id)}
+                    onClick={(event) => selectFromList('entities', item.id, event.currentTarget)}
                   >
                     {item.label}
                   </Button>
@@ -273,7 +290,9 @@ export function GraphExplorer() {
                       <Button
                         type="link"
                         aria-pressed={selection?.id === item.id}
-                        onClick={() => selectFromList('relations', item.id)}
+                        onClick={(event) =>
+                          selectFromList('relations', item.id, event.currentTarget)
+                        }
                       >
                         {displayLabel(item.relationType)}
                       </Button>

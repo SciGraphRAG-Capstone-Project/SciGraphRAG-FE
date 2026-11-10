@@ -1,0 +1,120 @@
+Bạn đang làm việc trong workspace `D:\Capstone-Project\Root`, gồm ba repository độc lập:
+
+- `Harness`
+- `SciGraphRAG-BE`
+- `SciGraphRAG-FE`
+
+Hãy triển khai task `<TASK_ID>` trong `Harness/TODO.md`.
+
+Yêu cầu bắt buộc:
+
+1. Trước khi sửa code:
+   - Đọc đầy đủ `Harness/AGENTS.md`.
+   - Đọc `Harness/TODO.md`.
+   - Đọc:
+     - `Harness/docs/07-codebase-structure.md`
+     - `Harness/docs/08-engineering-rules.md`
+     - `Harness/docs/09-testing.md`
+   - Đọc đầy đủ các tài liệu owner liên quan trong `Harness/docs/01..06`.
+   - Kiểm tra Git status, branch hiện tại và remote của từng repository có liên quan.
+   - Giữ nguyên mọi thay đổi không liên quan của người dùng.
+   - Không tự động stash, reset, checkout, restore hoặc xoá thay đổi hiện có.
+
+2. Xác minh task:
+   - Kiểm tra dependency của `<TASK_ID>` đã hoàn thành chưa.
+   - Đối chiếu task với code hiện tại và phân loại:
+     - Đã có đầy đủ.
+     - Có một phần.
+     - Còn thiếu.
+     - Xung đột với contract hiện tại.
+   - Trace thay đổi tới Feature/Workflow/Decision/API/Test ID tương ứng.
+   - Nếu gặp:
+     - `NEED_DECISION`
+     - `MISSING_SOURCE_REPORT`
+     - `DEFERRED`
+     - `SPEC_CONFLICT`
+     
+     thì không tự suy luận business behavior, public contract, architecture hoặc dữ liệu.
+   - Vẫn tiếp tục triển khai các phần có đủ căn cứ và báo rõ phần bị BLOCKED.
+
+3. Phạm vi:
+   - Chỉ triển khai `<TASK_ID>` và phần tối thiểu cần thiết để task hoạt động.
+   - Không code trước task ở wave sau.
+   - Không thêm tính năng ngoài Harness.
+   - Không phục hồi commercial feature, Topic Profile hoặc legacy workflow.
+   - Không thay đổi public API, database ownership, service boundary hoặc business policy ngoài contract đã duyệt.
+   - Không sửa nội dung đặc tả Harness nếu chưa có phê duyệt riêng.
+   - Ngoại lệ được phê duyệt trước: được phép cập nhật trạng thái của chính `<TASK_ID>` trong `Harness/TODO.md` sau khi đã hoàn tất xác minh.
+   - Không sửa migration Flyway đã được áp dụng.
+   - Nếu cần thay đổi schema, phải tạo forward migration mới.
+   - Không commit, push, merge hoặc tạo Pull Request trừ khi tôi yêu cầu rõ ràng.
+
+4. Cách thực hiện:
+   - Ưu tiên sửa nguyên nhân gốc thay vì workaround.
+   - Giữ controller mỏng.
+   - Đặt business rule trong service.
+   - Repository chỉ chịu trách nhiệm persistence.
+   - Authorization phải deny-by-default và kiểm tra phía server:
+     - Account status.
+     - Membership.
+     - Permission.
+     - Project state.
+     - Resource ownership và Project scope.
+   - Thêm migration, constraint, audit, idempotency và concurrency protection nếu Harness yêu cầu.
+   - Viết hoặc cập nhật unit/integration/contract/security test tương ứng.
+   - Không hạ coverage threshold hoặc quality gate.
+   - Không đưa secret, credential, token hoặc dữ liệu nhạy cảm vào source, test fixture, log hay báo cáo.
+
+5. Xác minh:
+   - Chạy formatter và static check.
+   - Chạy test tập trung trong lúc phát triển.
+   - Cuối cùng chạy full quality command của mỗi repository bị thay đổi.
+   - Với Core migration:
+     - Kiểm tra clean migration.
+     - Kiểm tra upgrade từ schema/version trước đó.
+   - Review:
+     - `git diff --check`.
+     - Contract drift.
+     - Secret exposure.
+     - Legacy/commercial/Topic Profile reference.
+     - Thay đổi ngoài scope.
+     - Git status cuối cùng.
+   - Không đánh dấu task hoàn thành nếu quality gate bắt buộc chưa pass.
+
+6. Cập nhật trạng thái trong `Harness/TODO.md`:
+   - Đây là bước bắt buộc cuối cùng sau khi triển khai và xác minh.
+   - Chỉ cập nhật dòng của `<TASK_ID>`.
+   - Không thay đổi dependency, owner, nội dung task hoặc business requirement.
+   - Áp dụng quy tắc:
+     - `DONE`: đổi trạng thái task thành `[x]`.
+     - `PARTIAL`: đổi trạng thái task thành `[!]` và ghi ngắn gọn phần còn thiếu/blocker theo convention hiện có của TODO.
+     - `BLOCKED`: đổi trạng thái task thành `[!]` và ghi rõ blocker ID.
+   - Không dùng `[x]` nếu:
+     - Còn acceptance criterion chưa đạt.
+     - Còn test bắt buộc chưa pass.
+     - Còn contract/migration incompatibility.
+     - Còn `NEED_DECISION`, `MISSING_SOURCE_REPORT`, `DEFERRED` hoặc `SPEC_CONFLICT` ảnh hưởng trực tiếp đến task.
+   - Nếu task đã được đánh dấu `[x]` từ trước:
+     - Vẫn phải xác minh code và evidence.
+     - Nếu evidence không còn đúng, hạ trạng thái về `[!]` và báo rõ lý do.
+   - Việc cập nhật trạng thái TODO không đồng nghĩa với quyền sửa các tài liệu Harness khác.
+   - Sau khi cập nhật TODO, chạy lại `git diff --check` cho repository Harness.
+
+7. Báo cáo kết quả theo đúng mẫu:
+
+Task: `<TASK_ID>` — Owner: `<OWNER>`
+Status: DONE | PARTIAL | BLOCKED
+Trace: <Decision/F/WF/API/Test IDs>
+Implemented: <các thay đổi chính>
+Files: <các file chính>
+Tests: <command và kết quả chính xác>
+Coverage: <kết quả hoặc N/A>
+Contract/migration compatibility: <bằng chứng>
+TODO status update: <trạng thái cũ → trạng thái mới>
+Remaining blocker: <ID hoặc none>
+Uncommitted changes: <có/không và repository liên quan>
+Recommended next task: <task có dependency đã thỏa mãn>
+
+Hãy chủ động triển khai toàn bộ phần có đủ căn cứ.
+
+Chỉ dừng hỏi tôi khi thiếu quyết định có thể làm thay đổi business behavior, public contract, architecture hoặc dữ liệu. Không dừng chỉ để hỏi lại những chi tiết có thể xác minh an toàn từ Harness, code, test hoặc Git history.

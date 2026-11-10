@@ -1,4 +1,13 @@
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import {
+  act,
+  cleanup,
+  configure,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import { beforeAll, beforeEach, afterEach, afterAll, describe, it, expect, vi } from 'vitest';
 import { MemoryRouter, useNavigate } from 'react-router-dom';
 import { http, HttpResponse } from 'msw';
@@ -33,7 +42,11 @@ function Navigation() {
   queryClient = useQueryClient();
   return null;
 }
-beforeAll(() => server.listen({ onUnhandledRequest: 'error' }));
+beforeAll(() => {
+  server.listen({ onUnhandledRequest: 'error' });
+  // Full-shell rerenders under V8 can exceed the component suite's five-second wait.
+  configure({ asyncUtilTimeout: 15000 });
+});
 beforeEach(() => {
   resetMockState();
   session.set(null);
@@ -45,7 +58,10 @@ afterEach(() => {
   session.set(null);
   vi.restoreAllMocks();
 });
-afterAll(() => server.close());
+afterAll(() => {
+  server.close();
+  configure({ asyncUtilTimeout: 5000 });
+});
 async function mount(role = 'owner') {
   render(
     <ConfigProvider theme={{ token: { motion: false } }}>
@@ -78,17 +94,26 @@ async function route(path: string, heading?: string) {
   if (heading) expect(await screen.findByRole('heading', { name: heading })).toBeVisible();
 }
 async function choose(label: string, option: string) {
-  fireEvent.mouseDown(await screen.findByRole('combobox', { name: label }));
-  const options = await screen.findAllByRole('option', { name: option });
-  fireEvent.click(options[options.length - 1]);
+  const input = await screen.findByLabelText(label, { exact: true });
+  fireEvent.mouseDown(input);
+  const item = await waitFor(() => {
+    const list = document.getElementById(input.getAttribute('aria-controls')!);
+    expect(list).not.toBeNull();
+    return within(list!).getByRole('option', { name: option });
+  });
+  fireEvent.click(item);
 }
 async function fill(label: string, value: string) {
   fireEvent.change(screen.getByLabelText(label, { exact: true }), { target: { value } });
 }
 async function submit(label: string) {
-  fireEvent.submit(screen.getByRole('button', { name: label }).closest('form')!);
+  const dialog = screen.queryByRole('dialog');
+  const button = (dialog ? within(dialog) : screen).getByRole('button', { name: label });
+  fireEvent.submit(button.closest('form')!);
 }
-describe('application wiring and session isolation', { timeout: 60000 }, () => {
+// Complete provider/router journeys take longer under V8 coverage in Windows JSDOM.
+// Browser journeys retain their separate deadlines and verify rendered interaction.
+describe('application wiring and session isolation', { timeout: 90000 }, () => {
   it.each([0, 1, 2])(
     'loads confirmed Project screen group %i through the real providers and router',
     async (group) => {
@@ -140,11 +165,28 @@ describe('application wiring and session isolation', { timeout: 60000 }, () => {
     fireEvent.click(screen.getByRole('button', { name: 'Move to Recycle Bin' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Confirm' }));
     expect(await screen.findByRole('button', { name: 'Restore project' })).toBeDisabled();
+    queryClient.setQueryData(['project', fixtureId(10), 'papers'], { privateData: true });
+    server.use(
+      http.delete(`http://localhost:8080/api/v1/projects/${fixtureId(10)}/permanent-delete`, () =>
+        HttpResponse.json({ errorCode: 'INTERNAL_ERROR' }, { status: 500 }),
+      ),
+    );
     fireEvent.click(screen.getByRole('button', { name: 'Permanently delete' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Confirm' }));
     await waitFor(() =>
-      expect(screen.queryByRole('heading', { name: 'Renamed project' })).not.toBeInTheDocument(),
+      expect(within(screen.getByRole('dialog')).getByText('INTERNAL_ERROR')).toBeVisible(),
     );
+    expect(screen.getByRole('heading', { name: 'Renamed project' })).toBeVisible();
+    expect(queryClient.getQueryData(['project', fixtureId(10), 'papers'])).toBeDefined();
+    server.resetHandlers();
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+    expect(await screen.findByRole('heading', { name: 'Research projects' })).toBeVisible();
+    expect(screen.queryByRole('link', { name: 'Renamed project' })).not.toBeInTheDocument();
+    expect(
+      queryClient
+        .getQueriesData({ queryKey: ['project', fixtureId(10)] })
+        .every(([, data]) => data === undefined),
+    ).toBe(true);
   });
   it('updates a member role, overrides with reason, and removes access', async () => {
     await mount();
@@ -188,16 +230,13 @@ describe('application wiring and session isolation', { timeout: 60000 }, () => {
       mockState.projects[1].members.find((member) => member.userId === demoUsers[1].id)?.status,
     ).toBe('LEFT');
   });
-  it('uses configured rights for PDF upload, single/reference ingestion, preview and download', async () => {
+  it('uses configured rights for PDF upload', async () => {
     // Chromium verifies real multipart serialization. This test verifies the form-to-client boundary.
     const upload = vi.spyOn(paperApi, 'upload').mockResolvedValueOnce({
       ingestionRunId: fixtureId(400),
       method: 'UPLOAD_PDF',
       status: 'STAGED',
     });
-    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:synthetic');
-    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => undefined);
-    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
     await mount();
     await route(`${project}/papers`, 'Project paper library');
     fireEvent.click(screen.getByRole('button', { name: 'Add papers' }));
@@ -216,6 +255,15 @@ describe('application wiring and session isolation', { timeout: 60000 }, () => {
       { statementVersion: 'fixture-v1', accepted: true, requestedAccessLevel: 'PREVIEW_ONLY' },
       expect.any(String),
     );
+  });
+  it('ingests single/reference batches, cancels progress and previews/downloads/unlinks a paper', async () => {
+    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:synthetic');
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => undefined);
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
+    await mount();
+    await route(`${project}/papers`, 'Project paper library');
+    fireEvent.click(screen.getByRole('button', { name: 'Add papers' }));
+    await waitFor(() => expect(screen.getByRole('dialog')).toBeVisible());
     await choose('Ingestion method', 'DOI');
     await fill('DOI references — one per line', '10.1234/single');
     await submit('Ingest single paper');

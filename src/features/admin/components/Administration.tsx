@@ -1,6 +1,7 @@
+import { useConfirmMutation } from '@/shared/hooks/useConfirmMutation';
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { App, Button, Form, Input, Modal, Select, Space, Table } from 'antd';
+import { Button, Form, Input, Modal, Select, Space, Table } from 'antd';
 import type { User } from '@/shared/api/types';
 import { projectApi } from '@/features/project';
 import { PageHeading } from '@/shared/components/PageHeading';
@@ -11,7 +12,7 @@ import { StatusTag } from '@/shared/components/StatusTag';
 import { displayLabel } from '@/shared/lib/presentation';
 export function UserManagement() {
   const client = useQueryClient();
-  const { modal } = App.useApp();
+  const confirmMutation = useConfirmMutation();
   const [page, setPage] = useState(0);
   const [status, setStatus] = useState<User['status']>();
   const [selected, setSelected] = useState<User>();
@@ -105,7 +106,7 @@ export function UserManagement() {
                     danger
                     loading={remove.isPending}
                     onClick={() => {
-                      modal.confirm({
+                      void confirmMutation({
                         title: 'Soft-delete this account?',
                         content:
                           'All sessions are revoked. Project history, membership and research provenance are preserved. Ownership is not automatically transferred.',

@@ -1,6 +1,7 @@
+import { useConfirmMutation } from '@/shared/hooks/useConfirmMutation';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, App, Button, Descriptions, Space, Table, Tag } from 'antd';
+import { Alert, Button, Descriptions, Space, Table, Tag } from 'antd';
 import { canResearch } from '@/entities/project/types';
 import { useProject } from '@/entities/project';
 import { PageHeading } from '@/shared/components/PageHeading';
@@ -16,7 +17,7 @@ export function PaperDetail() {
   const { paperId = '' } = useParams();
   const navigate = useNavigate();
   const client = useQueryClient();
-  const { modal } = App.useApp();
+  const confirmMutation = useConfirmMutation();
   const paper = useQuery({
     queryKey: paperKeys.detail(project.id, paperId),
     queryFn: () => paperApi.detail(project.id, paperId),
@@ -153,7 +154,7 @@ export function PaperDetail() {
                     danger
                     loading={unlink.isPending}
                     onClick={() => {
-                      modal.confirm({
+                      void confirmMutation({
                         title: 'Unlink this Paper?',
                         content:
                           'The current Library link is removed. Historical builds, evidence and provenance remain. Re-adding requires fresh ingestion.',

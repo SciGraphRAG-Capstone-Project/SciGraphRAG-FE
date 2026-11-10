@@ -1,12 +1,13 @@
+import { useConfirmMutation } from '@/shared/hooks/useConfirmMutation';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { Alert, App, Button, Descriptions, Form, Input, Space } from 'antd';
+import { Alert, Button, Descriptions, Form, Input, Space } from 'antd';
 import { authApi, useAuth } from '@/features/auth';
 import { PageHeading } from '@/shared/components/PageHeading';
 import { MutationFeedback } from '@/shared/components/MutationFeedback';
 export function Profile() {
   const { user } = useAuth();
   const client = useQueryClient();
-  const { modal } = App.useApp();
+  const confirmMutation = useConfirmMutation();
   const update = useMutation({
     mutationFn: (values: { displayName: string }) => authApi.profile(values.displayName),
     onSuccess: (next) => client.setQueryData(['account'], next),
@@ -57,7 +58,7 @@ export function Profile() {
             danger
             loading={logout.isPending}
             onClick={() => {
-              modal.confirm({
+              void confirmMutation({
                 title: 'Sign out on every device?',
                 content:
                   'All sessions and previous access tokens for this account will be revoked.',

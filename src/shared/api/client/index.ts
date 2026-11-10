@@ -112,7 +112,9 @@ export function createApiClient(gatewayOrigin: string): AxiosInstance {
         pathname,
       )
     ) {
-      config.headers.set('Authorization', `Bearer ${session.get()}`);
+      // Current-device logout authenticates with its protected refresh cookie.
+      if (pathname !== '/api/v1/auth/logout')
+        config.headers.set('Authorization', `Bearer ${session.get()}`);
       (config as SessionRequest).sessionIdentityVersion = session.identityVersion();
     }
     config.headers.set('X-Correlation-ID', crypto.randomUUID());
@@ -140,7 +142,7 @@ export function createApiClient(gatewayOrigin: string): AxiosInstance {
         status === 401 &&
         config &&
         session.get() &&
-        !config.url?.startsWith('/api/v1/auth/') &&
+        (!config.url?.startsWith('/api/v1/auth/') || config.url === '/api/v1/auth/logout-all') &&
         !config.sessionRetried
       ) {
         const revision = session.revision();

@@ -43,6 +43,14 @@ These are intentionally closed or explained in the UI; the FE does not choose mi
 
 ## Verification and limits
 
+The 10 November fixes cover cookie-only current logout, bounded refresh for logout-all, Project deletion navigation/cache cleanup, shared confirmation error handling, lazy graph rendering and inspector keyboard focus. The latest backend dependencies are in [backend alignment](backend-alignment.md#integration-handoff). Earlier dated results below remain historical.
+
+Verified against Harness `c67cef6`: clean install, format, lint, typecheck, production build and dependency audit pass (zero findings). All **115 unit/component tests across 7 files** and **11 mocked Chromium workflows** pass, with no skips/retries. V8 coverage is **89.57% lines, 85.56% branches, 89.24% statements and 85.66% functions**; the existing thresholds pass. Scoped overrides for `follow-redirects` and the TypeScript ESLint parser's `minimatch` fix transitive audit findings; keep the parser override under review until upstream supports the patched major.
+
+`FE-001` now includes the missing frontend Dockerfile, an allowlisted build context and non-root static serving. The final image passed Nginx configuration/health checks, seven HTTP/Chromium serving checks and build-input/bundle inspection. Local environment files, runtime artifacts, development fixtures and the MSW worker are excluded. The build rejects a missing public Gateway origin. The serving checks simulated an anonymous Gateway response; no real Gateway browser run is claimed.
+
+These results were obtained with Node 24.13.0/npm 11.6.2 using the README commands, `npm run test:unit -- --coverage`, `npm run test:e2e -- --workers=2` and `npm audit --audit-level=moderate`. Local raw evidence is ignored under `artifacts/fe-001-verification/` and `coverage/`. The shared framework/UI bundle still triggers Vite's size warning at about 877 kB minified / 290 kB gzip; its warning threshold was not raised. Production image approval/scanning (`ARCH-P04`), TLS and real Gateway/CORS/cookie acceptance remain release work.
+
 The integration suite covers HTTP boundary rules, session refresh/retry, permission isolation, Project lifecycle, membership, content rights, ingestion/cancellation, build activation presentation, evidence, curation and historical snapshots. Full-provider tests exercise router/shell wiring, cache isolation, uploads and account switching. Chromium covers real browser multipart upload, PDF blob preview, primary research journeys, direct-route role restrictions, and mobile/theme/sign-out behavior.
 
 The screenshot inventory has 29 current screen/modal states, with desktop/mobile and three dark variants. The redesigned output is in ignored `artifacts/report-screenshots/harness-2026-11-08/`, including a gallery and audit manifest. Earlier dated galleries and retired `SC-*` captures remain historical and should not be used to describe the current UI.

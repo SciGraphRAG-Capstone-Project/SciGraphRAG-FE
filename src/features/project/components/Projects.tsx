@@ -1,20 +1,8 @@
+import { useConfirmMutation } from '@/shared/hooks/useConfirmMutation';
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import {
-  App,
-  Button,
-  Empty,
-  Form,
-  Grid,
-  Input,
-  Modal,
-  Select,
-  Space,
-  Table,
-  Tag,
-  Tooltip,
-} from 'antd';
+import { Button, Empty, Form, Grid, Input, Modal, Select, Space, Table, Tag, Tooltip } from 'antd';
 import type { Project, ProjectStatus } from '@/entities/project/types';
 import { can, writable } from '@/entities/project/types';
 import { flattenDomains } from '@/shared/api/types';
@@ -208,7 +196,8 @@ export function ProjectList() {
 export function ProjectDetail() {
   const project = useProject();
   const client = useQueryClient();
-  const { modal } = App.useApp();
+  const navigate = useNavigate();
+  const confirmMutation = useConfirmMutation();
   const [editing, setEditing] = useState(false);
   const [form] = Form.useForm<ProjectInput>();
   const domains = useQuery({ queryKey: ['domains'], queryFn: projectApi.domains });
@@ -230,13 +219,25 @@ export function ProjectDetail() {
   const lifecycle = useMutation({
     mutationFn: (action: 'archive' | 'unarchive' | 'recycle' | 'permanent-delete') =>
       projectApi.lifecycle(project.id, action),
-    onSuccess: changed,
+    onSuccess: async (_, action) => {
+      if (action === 'permanent-delete') {
+        await client.cancelQueries({ queryKey: projectKeys.detail(project.id) });
+        await client.cancelQueries({ queryKey: projectKeys.all });
+        client.removeQueries({ queryKey: projectKeys.detail(project.id) });
+        // Discard paginated lists too: their rows and totals refer to the deleted Project.
+        client.removeQueries({ queryKey: projectKeys.all });
+        await navigate('/projects', { replace: true });
+        await client.invalidateQueries({ queryKey: projectKeys.all });
+        return;
+      }
+      await changed();
+    },
   });
   useServerValidation(form, update.error, ['name', 'description', 'researchDomainId']);
   const owner =
     project.currentMembership.role === 'OWNER' && can(project, 'PROJECT_LIFECYCLE_MANAGE');
   function confirm(action: Parameters<typeof lifecycle.mutate>[0]) {
-    modal.confirm({
+    void confirmMutation({
       title:
         action === 'permanent-delete'
           ? 'Permanently delete this Project?'

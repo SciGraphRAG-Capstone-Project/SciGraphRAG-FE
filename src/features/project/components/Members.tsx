@@ -1,19 +1,8 @@
+import { useConfirmMutation } from '@/shared/hooks/useConfirmMutation';
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import {
-  Alert,
-  App,
-  Button,
-  Form,
-  Input,
-  Modal,
-  Pagination,
-  Select,
-  Space,
-  Table,
-  Tag,
-} from 'antd';
+import { Alert, Button, Form, Input, Modal, Pagination, Select, Space, Table, Tag } from 'antd';
 import {
   can,
   writable,
@@ -34,7 +23,7 @@ export function ProjectMembers() {
   const project = useProject();
   const client = useQueryClient();
   const navigate = useNavigate();
-  const { modal } = App.useApp();
+  const confirmMutation = useConfirmMutation();
   const [selected, setSelected] = useState<Membership>();
   const [memberPage, setMemberPage] = useState(0);
   const [invitationPage, setInvitationPage] = useState(0);
@@ -154,7 +143,7 @@ export function ProjectMembers() {
                       label: displayLabel(value),
                     }))}
                     onChange={(role) => {
-                      modal.confirm({
+                      void confirmMutation({
                         title: 'Change this member’s role?',
                         onOk: () => action.mutateAsync({ kind: 'role', id: member.id, role }),
                       });
@@ -199,7 +188,7 @@ export function ProjectMembers() {
                       <Button
                         danger
                         onClick={() => {
-                          modal.confirm({
+                          void confirmMutation({
                             title: 'Remove this member?',
                             content:
                               'Access ends immediately. Historical contributions are retained.',
@@ -221,7 +210,7 @@ export function ProjectMembers() {
           <Button
             danger
             onClick={() => {
-              modal.confirm({
+              void confirmMutation({
                 title: 'Leave this Project?',
                 content:
                   'A new invitation is required to rejoin. Previous permission overrides will not be restored.',

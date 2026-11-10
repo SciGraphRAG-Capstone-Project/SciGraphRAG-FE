@@ -148,7 +148,13 @@ export const handlers = [
         ? ok(issue(db.user))
         : fail(request, 401, 'AUTHENTICATION_REQUIRED');
     const token = request.headers.get('Authorization')?.replace(/^Bearer /, '');
-    if (!db.user || db.user.status !== 'ACTIVE' || !token || !db.tokens.has(token))
+    const validBearer = Boolean(token && db.tokens.has(token));
+    const cookieLogout = path === '/api/v1/auth/logout' && method === 'POST';
+    if (
+      !db.user ||
+      db.user.status !== 'ACTIVE' ||
+      (cookieLogout ? token !== undefined && !validBearer : !validBearer)
+    )
       return fail(request, 401, 'AUTHENTICATION_REQUIRED');
     if (path === '/api/v1/auth/logout' || path === '/api/v1/auth/logout-all') {
       db.user = undefined;

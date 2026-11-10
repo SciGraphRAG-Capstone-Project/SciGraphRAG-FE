@@ -48,6 +48,60 @@ test('collapsed navigation remains named, visible, and usable', async ({ page })
   await expect(page.getByRole('link', { name: 'Members & permissions' })).toBeVisible();
 });
 
+test('keyboard users can dismiss a dialog and inspect graph evidence without the canvas', async ({
+  page,
+}) => {
+  await login(page);
+  const create = page.getByRole('button', { name: 'New project' });
+  await create.focus();
+  await page.keyboard.press('Enter');
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toBeVisible();
+  await dialog.getByLabel('Project name', { exact: true }).focus();
+  await page.keyboard.press('Shift+Tab');
+  await expect(dialog.getByRole('button', { name: 'Close' })).toBeFocused();
+  await page.keyboard.press('Shift+Tab');
+  await expect(dialog.getByRole('button', { name: 'Create draft' })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await expect(create).toBeFocused();
+
+  await route(page, `${project}/graph`);
+  const entity = page.getByRole('button', { name: 'Method A', exact: true });
+  await entity.focus();
+  await page.keyboard.press('Enter');
+  await expect(entity).toHaveAttribute('aria-pressed', 'true');
+  await expect(
+    page.getByRole('heading', { name: 'Evidence and independent assertions' }),
+  ).toBeVisible();
+  await expect(page.getByRole('link', { name: /Open source paper/ }).first()).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Close inspector' })).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.getByRole('dialog', { name: 'Source inspector' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(entity).toBeFocused();
+  await expect(entity).toHaveAttribute('aria-pressed', 'false');
+});
+
+test('empty graph search and insufficient evidence have recoverable states', async ({ page }) => {
+  await login(page);
+  await route(page, `${project}/graph`);
+  await page.getByLabel('Find entity').fill('no-matching-synthetic-entity');
+  await page.getByRole('button', { name: 'Search graph' }).click();
+  await expect(page.getByText('No entities in this view. Try another search.')).toBeVisible();
+  await page.getByRole('button', { name: 'Reset view' }).click();
+  await expect(page.getByRole('button', { name: 'Method A', exact: true })).toBeVisible();
+  await route(page, `${project}/workspace`);
+  await page.getByLabel('Research question').fill('What supports this unknown hypothesis?');
+  await page.getByRole('button', { name: 'Ask the graph' }).click();
+  await expect(page.getByText('Insufficient evidence', { exact: true })).toBeVisible();
+  await expect(page.getByRole('link', { name: /Open source paper/ })).toHaveCount(0);
+  await page.getByLabel('Research question').fill('What supports observation B?');
+  await page.getByRole('button', { name: 'Ask the graph' }).click();
+  await expect(page.getByRole('link', { name: /Open source paper/ }).first()).toBeVisible();
+});
+
 test('theme preference persists and rendered buttons and metadata remain readable', async ({
   page,
 }) => {

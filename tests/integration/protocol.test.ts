@@ -27,6 +27,106 @@ afterAll(() => server.close());
 const id = fixtureId(10);
 const key = () => crypto.randomUUID();
 describe('Gateway client session behavior', () => {
+  it('logs out the current device using its cookie without an expired Bearer token', async () => {
+    let refreshes = 0;
+    session.set('expired');
+    server.use(
+      http.post('http://localhost:8080/api/v1/auth/token/refresh', () => {
+        refreshes++;
+        return HttpResponse.json({ errorCode: 'UNEXPECTED_REFRESH' }, { status: 401 });
+      }),
+      http.post('http://localhost:8080/api/v1/auth/logout', ({ request }) => {
+        expect(request.headers.has('authorization')).toBe(false);
+        expect(session.get()).toBe('expired');
+        return HttpResponse.json({ code: 200, message: 'Success', data: null });
+      }),
+    );
+    await authApi.logout(false);
+    expect(refreshes).toBe(0);
+    expect(session.get()).toBeNull();
+  });
+  it('does not clear a newer account when a cookie logout response arrives late', async () => {
+    let finish!: () => void;
+    let started!: () => void;
+    const entered = new Promise<void>((resolve) => {
+      started = resolve;
+    });
+    server.use(
+      http.post('http://localhost:8080/api/v1/auth/logout', async () => {
+        await new Promise<void>((resolve) => {
+          finish = resolve;
+          started();
+        });
+        return HttpResponse.json({ code: 200, message: 'Success', data: null });
+      }),
+    );
+    const logout = authApi.logout(false);
+    const rejected = expect(logout).rejects.toMatchObject({ code: 'SESSION_CHANGED' });
+    await entered;
+    session.set('new-account');
+    finish();
+    await rejected;
+    expect(session.get()).toBe('new-account');
+  });
+  it('refreshes an expired access token once before revoking all sessions', async () => {
+    let refreshes = 0;
+    const authorizations: (string | null)[] = [];
+    session.set('expired');
+    server.use(
+      http.post('http://localhost:8080/api/v1/auth/token/refresh', () => {
+        refreshes++;
+        return HttpResponse.json({
+          code: 200,
+          message: 'Success',
+          data: { accessToken: 'rotated' },
+        });
+      }),
+      http.post('http://localhost:8080/api/v1/auth/logout-all', ({ request }) => {
+        const authorization = request.headers.get('authorization');
+        authorizations.push(authorization);
+        if (authorization !== 'Bearer rotated')
+          return HttpResponse.json({ errorCode: 'TOKEN_EXPIRED' }, { status: 401 });
+        expect(session.get()).toBe('rotated');
+        return HttpResponse.json({ code: 200, message: 'Success', data: null });
+      }),
+    );
+    await authApi.logout(true);
+    expect(refreshes).toBe(1);
+    expect(authorizations).toEqual(['Bearer expired', 'Bearer rotated']);
+    expect(session.get()).toBeNull();
+  });
+  it('bounds logout-all recovery and preserves the session on a server failure', async () => {
+    let refreshes = 0;
+    let attempts = 0;
+    server.use(
+      http.post('http://localhost:8080/api/v1/auth/token/refresh', () => {
+        refreshes++;
+        return HttpResponse.json({
+          code: 200,
+          message: 'Success',
+          data: { accessToken: 'rotated' },
+        });
+      }),
+      http.post('http://localhost:8080/api/v1/auth/logout-all', () => {
+        attempts++;
+        return HttpResponse.json({ errorCode: 'TOKEN_REVOKED' }, { status: 401 });
+      }),
+    );
+    await expect(authApi.logout(true)).rejects.toMatchObject({ status: 401 });
+    expect(refreshes).toBe(1);
+    expect(attempts).toBe(2);
+    expect(session.get()).toBeNull();
+
+    session.set('active');
+    server.use(
+      http.post('http://localhost:8080/api/v1/auth/logout-all', () =>
+        HttpResponse.json({ errorCode: 'INTERNAL_ERROR' }, { status: 500 }),
+      ),
+    );
+    await expect(authApi.logout(true)).rejects.toMatchObject({ status: 500 });
+    expect(session.get()).toBe('active');
+    expect(refreshes).toBe(1);
+  });
   it('attaches only the trusted in-memory token and coordinates concurrent 401 recovery', async () => {
     let refreshes = 0;
     let protectedCalls = 0;

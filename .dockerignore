@@ -1,0 +1,21 @@
+# Allow only the inputs required by the locked build and TypeScript project references.
+**
+!package.json
+!package-lock.json
+!index.html
+!tsconfig*.json
+!vite.config.ts
+!vitest.config.ts
+!playwright*.config.ts
+!src/
+!src/**
+!tests/
+!tests/**
+!public/
+!public/**
+!docker/
+!docker/nginx.conf
+
+# Never send local credentials or the development service worker to the builder.
+**/.env*
+public/mockServiceWorker.js
