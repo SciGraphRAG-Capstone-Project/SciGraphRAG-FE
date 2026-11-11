@@ -2,7 +2,7 @@ import { useConfirmMutation } from '@/shared/hooks/useConfirmMutation';
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Button, Empty, Form, Grid, Input, Modal, Select, Space, Table, Tag, Tooltip } from 'antd';
+import { Alert, Button, Empty, Form, Grid, Input, Modal, Select, Space, Table, Tag } from 'antd';
 import type { Project, ProjectStatus } from '@/entities/project/types';
 import { can, writable } from '@/entities/project/types';
 import { flattenDomains } from '@/shared/api/types';
@@ -27,7 +27,13 @@ import {
 import { StatusTag } from '@/shared/components/StatusTag';
 import { displayLabel } from '@/shared/lib/presentation';
 type ProjectInput = { name: string; description?: string; researchDomainId?: string };
-function ProjectFields({ draft = true }: { draft?: boolean }) {
+function ProjectFields({
+  draft = true,
+  domainSelected = false,
+}: {
+  draft?: boolean;
+  domainSelected?: boolean;
+}) {
   const domains = useQuery({ queryKey: ['domains'], queryFn: projectApi.domains });
   return (
     <>
@@ -46,10 +52,14 @@ function ProjectFields({ draft = true }: { draft?: boolean }) {
           <Form.Item
             label="Research domain"
             name="researchDomainId"
-            extra="Optional in Draft. The domain is locked when the Project becomes Active."
+            extra={
+              domainSelected
+                ? 'Choose another active domain while in Draft. The domain is locked after activation.'
+                : 'Optional in Draft. The domain is locked when the Project becomes Active.'
+            }
           >
             <Select
-              allowClear
+              allowClear={!domainSelected}
               loading={domains.isPending}
               options={flattenDomains(domains.data ?? [])
                 .filter((domain) => domain.status === 'ACTIVE')
@@ -217,9 +227,9 @@ export function ProjectDetail() {
     },
   });
   const lifecycle = useMutation({
-    mutationFn: (action: 'archive' | 'unarchive' | 'recycle' | 'permanent-delete') =>
+    mutationFn: (action: Parameters<typeof projectApi.lifecycle>[1]) =>
       projectApi.lifecycle(project.id, action),
-    onSuccess: async (_, action) => {
+    onSuccess: async (next, action) => {
       if (action === 'permanent-delete') {
         await client.cancelQueries({ queryKey: projectKeys.detail(project.id) });
         await client.cancelQueries({ queryKey: projectKeys.all });
@@ -230,12 +240,20 @@ export function ProjectDetail() {
         await client.invalidateQueries({ queryKey: projectKeys.all });
         return;
       }
+      if (next) client.setQueryData(projectKeys.detail(project.id), next);
       await changed();
     },
   });
   useServerValidation(form, update.error, ['name', 'description', 'researchDomainId']);
   const owner =
     project.currentMembership.role === 'OWNER' && can(project, 'PROJECT_LIFECYCLE_MANAGE');
+  const selectedDomain = flattenDomains(domains.data ?? []).find(
+    (domain) => domain.id === project.researchDomainId,
+  );
+  const readyToActivate =
+    project.name.trim().length >= 3 &&
+    project.name.length <= 150 &&
+    selectedDomain?.status === 'ACTIVE';
   function confirm(action: Parameters<typeof lifecycle.mutate>[0]) {
     void confirmMutation({
       title:
@@ -283,7 +301,7 @@ export function ProjectDetail() {
           </h2>
           <p>
             {project.status === 'DRAFT'
-              ? 'Set a research domain and invite your collaborators. Research actions become available after activation; activation is not available yet.'
+              ? 'Choose an active research domain, then activate your Project to start research. Papers and collaborators can be added later.'
               : project.status !== 'ACTIVE'
                 ? 'Explore the retained project information. Research changes are unavailable in this lifecycle state.'
                 : 'Bring scientific papers together, explore their connections, and trace every answer back to its sources.'}
@@ -406,11 +424,21 @@ export function ProjectDetail() {
             </summary>
             <Space wrap>
               {owner && project.status === 'DRAFT' && (
-                <Tooltip title="Activation remains unavailable until the readiness criteria are approved.">
-                  <span tabIndex={0}>
-                    <Button disabled>Activate project</Button>
-                  </span>
-                </Tooltip>
+                <Button
+                  type="primary"
+                  loading={lifecycle.isPending}
+                  disabled={!readyToActivate || domains.isFetching || Boolean(domains.error)}
+                  onClick={() => {
+                    void confirmMutation({
+                      title: 'Activate this Project?',
+                      content: `The research domain (${selectedDomain?.name}) will be locked. You can then add papers and start research.`,
+                      okText: 'Activate project',
+                      onOk: () => lifecycle.mutateAsync('activate'),
+                    });
+                  }}
+                >
+                  Activate project
+                </Button>
               )}
               {owner && project.status === 'ACTIVE' && (
                 <Button loading={lifecycle.isPending} onClick={() => lifecycle.mutate('archive')}>
@@ -423,28 +451,51 @@ export function ProjectDetail() {
                 </Button>
               )}
               {owner && writable(project) && (
-                <Button danger onClick={() => confirm('recycle')}>
+                <Button danger disabled={lifecycle.isPending} onClick={() => confirm('recycle')}>
                   Move to Recycle Bin
                 </Button>
               )}
               {owner && project.status === 'ARCHIVED' && (
-                <Button danger onClick={() => confirm('recycle')}>
+                <Button danger disabled={lifecycle.isPending} onClick={() => confirm('recycle')}>
                   Move to Recycle Bin
                 </Button>
               )}
               {owner && project.status === 'RECYCLE_BIN' && (
                 <>
-                  <Tooltip title="Restore will be available when its lifecycle rules are approved.">
-                    <span tabIndex={0}>
-                      <Button disabled>Restore project</Button>
-                    </span>
-                  </Tooltip>
-                  <Button danger onClick={() => confirm('permanent-delete')}>
+                  <Button loading={lifecycle.isPending} onClick={() => lifecycle.mutate('restore')}>
+                    Restore project
+                  </Button>
+                  <Button
+                    danger
+                    disabled={lifecycle.isPending}
+                    onClick={() => confirm('permanent-delete')}
+                  >
                     Permanently delete
                   </Button>
                 </>
               )}
             </Space>
+            {project.status === 'DRAFT' && (
+              <>
+                <p className="muted">
+                  Activation requires a valid Project name and an active research domain. The domain
+                  is locked after activation. Use Edit project to complete the setup.
+                </p>
+                <RemoteState
+                  error={domains.error}
+                  retry={() => {
+                    void domains.refetch();
+                  }}
+                />
+              </>
+            )}
+            {project.status === 'RECYCLE_BIN' && (
+              <p className="muted">
+                Restore returns the Project to its state before deletion. Restoring an Active
+                Project requires its research domain to still be active. Restoration is available
+                only before permanent cleanup starts.
+              </p>
+            )}
           </details>
         )}
       </section>
@@ -452,6 +503,23 @@ export function ProjectDetail() {
         error={lifecycle.error}
         success={lifecycle.isSuccess && 'Project lifecycle updated.'}
       />
+      {lifecycle.error && (
+        <Alert
+          type="info"
+          showIcon
+          title="Project state may have changed"
+          description="Refresh the Project and try again. Activation needs an active research domain; restoration also requires the retention window to remain open."
+          action={
+            <Button
+              onClick={() => {
+                void changed();
+              }}
+            >
+              Refresh project
+            </Button>
+          }
+        />
+      )}
       <Modal
         title="Edit Project"
         open={editing}
@@ -460,7 +528,10 @@ export function ProjectDetail() {
         footer={null}
       >
         <Form form={form} layout="vertical" onFinish={(values) => update.mutate(values)}>
-          <ProjectFields draft={project.status === 'DRAFT'} />
+          <ProjectFields
+            draft={project.status === 'DRAFT'}
+            domainSelected={Boolean(project.researchDomainId)}
+          />
           <Button type="primary" htmlType="submit" loading={update.isPending}>
             Save changes
           </Button>

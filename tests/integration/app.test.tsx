@@ -150,7 +150,7 @@ describe('application wiring and session isolation', { timeout: 90000 }, () => {
       await route('/verify-email', 'Verify your email');
     },
   );
-  it('handles Project lifecycle confirmations and metadata changes without a manual activation path', async () => {
+  it('handles Project lifecycle confirmations, metadata changes and deletion failures', async () => {
     await mount();
     await route(project, 'Connected literature');
     fireEvent.click(screen.getByText('Project settings'));
@@ -164,7 +164,7 @@ describe('application wiring and session isolation', { timeout: 90000 }, () => {
     expect(await screen.findByRole('button', { name: 'Archive project' })).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: 'Move to Recycle Bin' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Confirm' }));
-    expect(await screen.findByRole('button', { name: 'Restore project' })).toBeDisabled();
+    expect(await screen.findByRole('button', { name: 'Restore project' })).toBeEnabled();
     queryClient.setQueryData(['project', fixtureId(10), 'papers'], { privateData: true });
     server.use(
       http.delete(`http://localhost:8080/api/v1/projects/${fixtureId(10)}/permanent-delete`, () =>
@@ -256,10 +256,7 @@ describe('application wiring and session isolation', { timeout: 90000 }, () => {
       expect.any(String),
     );
   });
-  it('ingests single/reference batches, cancels progress and previews/downloads/unlinks a paper', async () => {
-    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:synthetic');
-    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => undefined);
-    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
+  it('ingests single/reference batches and cancels progress', async () => {
     await mount();
     await route(`${project}/papers`, 'Project paper library');
     fireEvent.click(screen.getByRole('button', { name: 'Add papers' }));
@@ -281,6 +278,12 @@ describe('application wiring and session isolation', { timeout: 90000 }, () => {
     await waitFor(() => expect(mockState.batches[0].status).toBe('CANCEL_REQUESTED'));
     fireEvent.click(screen.getByRole('button', { name: 'Refresh progress' }));
     expect(await screen.findByText('Partially cancelled')).toBeVisible();
+  });
+  it('previews, downloads and unlinks a paper through the full application', async () => {
+    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:synthetic');
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => undefined);
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
+    await mount();
     await route(`${project}/papers/${fixtureId(31)}`, 'Synthetic scientific source 1');
     fireEvent.click(screen.getByRole('button', { name: 'Preview full text' }));
     await waitFor(() =>

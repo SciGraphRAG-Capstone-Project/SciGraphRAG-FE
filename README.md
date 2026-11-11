@@ -1,6 +1,6 @@
 # SciGraph frontend
 
-React/TypeScript FE-WEB implementation aligned with the sibling Harness at `bb03259` (7 November 2026). Scope: the application shell, Gateway client, mocks and UI in this repository. Backend repositories are not modified.
+React/TypeScript FE-WEB implementation aligned with the sibling Harness at `0f1b0a4` (11 November 2026) for Auth/Project FE-101. Scope: the application shell, Gateway client, mocks and UI in this repository. Backend repositories are not modified.
 
 ## Run
 
@@ -15,7 +15,7 @@ Open http://localhost:5173. The mock adapter uses fictional records in memory an
 
 For a real Gateway, copy `.env.example` to `.env.local`, configure its public origin, then run `npm.cmd run dev`. Requests go only through `/api/v1/**`. Mocking is disabled in production builds, including builds made with `--mode mock`. Browser authorization is a UX gate; the server must enforce all access decisions.
 
-Configure the approved upload statement/version before PDF upload. Configure a Google web client ID before Google sign-in. Guided account linking remains blocked pending its challenge contract; the FE never links accounts based on matching email.
+Configure the approved upload statement/version before PDF upload. Configure a Google web client ID before Google sign-in. Active users can explicitly link a Google account from Profile through the protected `/api/v1/auth/google/link` contract. Google must verify the same email; matching email alone never links accounts. Ordinary mock tests use synthetic provider credentials and never contact Google.
 
 ## Frontend container
 
@@ -56,6 +56,6 @@ Browser tests start the mock development server. They verify FE behavior with co
 
 For the separate real-Gateway authentication smoke test, follow [live browser verification](docs/live-browser-verification.md). The command requires an explicit Gateway origin and dedicated account; it never starts MSW. See [backend alignment](docs/backend-alignment.md#integration-handoff) for the remaining integration dependencies.
 
-The latest [verification results](docs/frontend-harness-status.md#verification-and-limits) record the container checks and full frontend regression run against Harness `c67cef6`.
+The latest [verification results](docs/frontend-harness-status.md#verification-and-limits) distinguish the FE-101 Auth/Project verification from earlier FE-001 container checks.
 
 See [UI design](docs/ui-design.md), [screen coverage](docs/ui-coverage.md), [backend alignment](docs/backend-alignment.md), [screenshot instructions](docs/report-screenshots.md), and the original [alignment plan](docs/frontend-harness-alignment-plan.md).

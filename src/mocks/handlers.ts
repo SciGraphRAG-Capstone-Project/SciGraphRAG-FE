@@ -1,11 +1,11 @@
 import { http, HttpResponse } from 'msw';
 import type { Envelope, Session, User } from '@/shared/api/types';
+import { flattenDomains } from '@/shared/api/types';
 import type { Invitation, PermissionCode, Project, ProjectRole } from '@/entities/project/types';
 import type { Batch, PaperImport } from '@/entities/paper/types';
 import { batchTerminal } from '@/entities/paper/types';
 import {
   defaults,
-  domain,
   evidence,
   findingFixtures,
   fixtureId,
@@ -143,6 +143,15 @@ export const handlers = [
       if (user.status !== 'ACTIVE') return fail(request, 403, 'ACCESS_DENIED');
       return ok(issue(user));
     }
+    if (path === '/api/v1/auth/google' && method === 'POST') {
+      const identity = db.googleCredentials.get(String(body.idToken));
+      if (!identity) return fail(request, 401, 'INVALID_CREDENTIALS');
+      const linked = db.googleLinks.get(identity.subject);
+      const user = db.users.find((item) => item.id === linked);
+      if (!user) return fail(request, 409, 'GOOGLE_LINK_REQUIRED');
+      if (user.status !== 'ACTIVE') return fail(request, 403, 'ACCESS_DENIED');
+      return ok(issue(user));
+    }
     if (path === '/api/v1/auth/token/refresh')
       return db.user?.status === 'ACTIVE'
         ? ok(issue(db.user))
@@ -161,6 +170,16 @@ export const handlers = [
       db.tokens.clear();
       return ok({});
     }
+    if (path === '/api/v1/auth/google/link' && method === 'POST') {
+      const identity = db.googleCredentials.get(String(body.idToken));
+      if (!identity) return fail(request, 401, 'INVALID_CREDENTIALS');
+      if (identity.email.trim().toLowerCase() !== db.user.email.trim().toLowerCase())
+        return fail(request, 403, 'ACCESS_DENIED');
+      const linked = db.googleLinks.get(identity.subject);
+      if (linked && linked !== db.user.id) return fail(request, 409, 'IDENTITY_ALREADY_LINKED');
+      db.googleLinks.set(identity.subject, db.user.id);
+      return ok(db.user);
+    }
     if (path === '/api/v1/users/me') {
       if (method === 'PATCH') {
         if (
@@ -175,7 +194,7 @@ export const handlers = [
       }
       return ok(db.user);
     }
-    if (path === '/api/v1/research-domains') return ok([domain]);
+    if (path === '/api/v1/research-domains') return ok(db.domains);
     const page = Math.max(0, Number(url.searchParams.get('page')) || 0);
     const size = Math.min(100, Math.max(1, Number(url.searchParams.get('size')) || 20));
     if (path.startsWith('/api/v1/admin/')) {
@@ -322,16 +341,36 @@ export const handlers = [
     }
     if (suffix === '/permissions') return ok(permissionCatalog);
     if (
-      ['/archive', '/unarchive', '/activate', '/restore', '/permanent-delete'].includes(suffix) ||
+      (['/archive', '/unarchive', '/activate', '/restore'].includes(suffix) && method === 'POST') ||
+      (suffix === '/permanent-delete' && method === 'DELETE') ||
       (suffix === '' && method === 'DELETE')
     ) {
-      if (!owner) return fail(request, 403, 'PERMISSION_DENIED');
-      if (suffix === '/activate' || suffix === '/restore')
-        return fail(request, 409, 'INVALID_STATE_TRANSITION');
-      if (suffix === '/archive' && project.status === 'ACTIVE') record.project.status = 'ARCHIVED';
+      if (!owner || !permitted('PROJECT_LIFECYCLE_MANAGE'))
+        return fail(request, 403, 'PERMISSION_DENIED');
+      const activeDomain = flattenDomains(db.domains).some(
+        (domain) => domain.id === project.researchDomainId && domain.status === 'ACTIVE',
+      );
+      if (suffix === '/activate' && project.status === 'DRAFT') {
+        if (!activeDomain || project.name.trim().length < 3 || project.name.length > 150)
+          return fail(request, 409, 'INVALID_STATE_TRANSITION');
+        record.project.status = 'ACTIVE';
+      } else if (suffix === '/restore' && project.status === 'RECYCLE_BIN') {
+        if (
+          !record.preDeleteStatus ||
+          !(Date.parse(project.purgeAfter ?? '') > Date.now()) ||
+          (record.preDeleteStatus === 'ACTIVE' && !activeDomain)
+        )
+          return fail(request, 409, 'INVALID_STATE_TRANSITION');
+        record.project.status = record.preDeleteStatus;
+        delete record.preDeleteStatus;
+        delete record.project.deletedAt;
+        delete record.project.purgeAfter;
+      } else if (suffix === '/archive' && project.status === 'ACTIVE')
+        record.project.status = 'ARCHIVED';
       else if (suffix === '/unarchive' && project.status === 'ARCHIVED')
         record.project.status = 'ACTIVE';
-      else if (suffix === '' && project.status !== 'RECYCLE_BIN') {
+      else if (suffix === '' && ['DRAFT', 'ACTIVE', 'ARCHIVED'].includes(project.status)) {
+        record.preDeleteStatus = project.status as 'DRAFT' | 'ACTIVE' | 'ARCHIVED';
         record.project.status = 'RECYCLE_BIN';
         record.project.deletedAt = new Date().toISOString();
         record.project.purgeAfter = new Date(Date.now() + 30 * 86400000).toISOString();
@@ -339,6 +378,7 @@ export const handlers = [
         db.projects = db.projects.filter((item) => item.project.id !== projectId);
         return new HttpResponse(null, { status: 204 });
       } else return fail(request, 409, 'INVALID_STATE_TRANSITION');
+      if (suffix === '') return HttpResponse.json({ code: 200, message: 'Success' });
       return ok({ ...record.project, currentMembership: membership });
     }
     if (suffix.startsWith('/members')) {

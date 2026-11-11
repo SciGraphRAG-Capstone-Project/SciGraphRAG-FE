@@ -47,10 +47,13 @@ export const projectApi = {
   ) {
     return (await api.patch<Envelope<Project>>(root(id), input)).data.data;
   },
-  async lifecycle(id: string, action: 'archive' | 'unarchive' | 'recycle' | 'permanent-delete') {
+  async lifecycle(
+    id: string,
+    action: 'activate' | 'archive' | 'unarchive' | 'restore' | 'recycle' | 'permanent-delete',
+  ) {
     if (action === 'recycle' || action === 'permanent-delete')
       await api.delete(`${root(id)}${action === 'recycle' ? '' : '/permanent-delete'}`);
-    else await api.post(`${root(id)}/${action}`);
+    else return (await api.post<Envelope<Project>>(`${root(id)}/${action}`)).data.data;
   },
   async members(id: string, page = 0) {
     return (

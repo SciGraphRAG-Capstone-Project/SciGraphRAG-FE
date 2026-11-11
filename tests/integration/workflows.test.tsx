@@ -6,8 +6,8 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { App, ConfigProvider } from 'antd';
 import { http, HttpResponse } from 'msw';
 import { server } from '@/mocks/server';
-import { resetMockState } from '@/mocks/state';
-import { demoUsers, fixtureId, fixtureProject, fixturePaper } from '@/mocks/fixtures';
+import { mockState, resetMockState } from '@/mocks/state';
+import { demoUsers, domain, fixtureId, fixtureProject, fixturePaper } from '@/mocks/fixtures';
 import { session, ApiError } from '@/shared/api/client';
 import { AuthContext } from '@/features/auth/model/auth-context';
 import { authApi } from '@/features/auth/api';
@@ -117,7 +117,7 @@ describe('Project and membership UI', () => {
     expect(await screen.findByRole('link', { name: 'My new research' })).toBeVisible();
     expect(screen.queryByLabelText(/topic/i)).not.toBeInTheDocument();
   });
-  it('edits metadata but keeps activation readiness closed', async () => {
+  it('edits Draft metadata while activation requires a research domain', async () => {
     mount(<ProjectDetail />, {
       project: fixtureProject(demoUsers[0], 'OWNER', 'DRAFT', fixtureId(11)),
     });
@@ -140,8 +140,44 @@ describe('Project and membership UI', () => {
     project.purgeAfter = '2026-12-07T08:00:00Z';
     mount(<ProjectDetail />, { project });
     fireEvent.click(screen.getByText('Project settings'));
-    expect(screen.getByRole('button', { name: 'Restore project' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Restore project' })).toBeEnabled();
     expect(screen.getByRole('button', { name: 'Permanently delete' })).toBeVisible();
+  });
+  it('changes an existing Domain selection while the Project is still Draft', async () => {
+    const project = mockState.projects[1].project;
+    project.researchDomainId = domain.id;
+    const nextDomain = { ...domain, id: fixtureId(80), name: 'Applied Physics' };
+    mockState.domains.push(nextDomain);
+    mount(<ProjectDetail />, { project: structuredClone(project) });
+    fireEvent.click(screen.getByRole('button', { name: 'Edit project' }));
+    await choose('Research domain', nextDomain.name);
+    await submit('Save changes');
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(project.researchDomainId).toBe(nextDomain.id);
+  });
+  it('requires confirmation for activation and keeps a rejected attempt open for retry', async () => {
+    const project = fixtureProject(demoUsers[0], 'OWNER', 'DRAFT', fixtureId(11));
+    project.researchDomainId = domain.id;
+    mockState.projects[1].project.researchDomainId = domain.id;
+    mount(<ProjectDetail />, { project });
+    fireEvent.click(screen.getByText('Project settings'));
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Activate project' })).toBeEnabled(),
+    );
+    server.use(
+      http.post(`http://localhost:8080/api/v1/projects/${project.id}/activate`, () =>
+        HttpResponse.json({ errorCode: 'INVALID_STATE_TRANSITION' }, { status: 409 }),
+      ),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Activate project' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Activate this Project?' });
+    await waitFor(() => expect(within(dialog).getByText(/will be locked/)).toBeVisible());
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Activate project' }));
+    expect(await within(dialog).findByText(/conflicts with the current state/i)).toBeVisible();
+    server.resetHandlers();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Activate project' }));
+    // The component context is fixed in this focused test; a real route re-reads Project data.
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });
   it('shows only customizable permission inputs and requires override reasons', async () => {
     mount(<ProjectMembers />);

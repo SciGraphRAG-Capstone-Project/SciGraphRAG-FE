@@ -5,6 +5,7 @@ import type { GraphBuild } from '@/features/job/types';
 import {
   assertionFixtures,
   buildFixture,
+  domain,
   demoUsers,
   fixtureId,
   fixtureProject,
@@ -15,12 +16,22 @@ import {
 export interface MockProject {
   project: Project;
   members: Membership[];
+  preDeleteStatus?: 'DRAFT' | 'ACTIVE' | 'ARCHIVED';
 }
 function initial() {
   return {
     user: undefined as User | undefined,
     tokens: new Set<string>(),
     users: structuredClone(demoUsers),
+    domains: [structuredClone(domain)],
+    // Explicit provider doubles only; no real Google credentials or JWT validation in MSW.
+    googleCredentials: new Map(
+      demoUsers.map((user, i) => [
+        `synthetic-google-credential-${i}`,
+        { subject: `synthetic-subject-${i}`, email: user.email },
+      ]),
+    ),
+    googleLinks: new Map<string, string>(),
     projects: [
       {
         project: fixtureProject(),
@@ -38,7 +49,7 @@ function initial() {
         project: fixtureProject(demoUsers[0], 'OWNER', 'ARCHIVED', fixtureId(12)),
         members: [member(demoUsers[0], 'OWNER', fixtureId(12))],
       },
-    ] satisfies MockProject[],
+    ] as MockProject[],
     papers: structuredClone(paperFixtures) as ProjectPaper[],
     graph: structuredClone(graphFixture),
     assertions: structuredClone(assertionFixtures),

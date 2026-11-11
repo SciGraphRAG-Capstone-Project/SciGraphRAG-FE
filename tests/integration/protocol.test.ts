@@ -295,7 +295,7 @@ describe('Contract-shaped Project and membership transport', () => {
     await expect(projectApi.get(id)).rejects.toMatchObject({ status: 404 });
     expect((await adminApi.users()).items.length).toBeGreaterThan(0);
   });
-  it('supports metadata, lifecycle and safe deletion without inventing activation/restore policy', async () => {
+  it('supports metadata, lifecycle and safe deletion', async () => {
     await projectApi.update(id, { name: 'Renamed research' });
     expect((await projectApi.get(id)).name).toBe('Renamed research');
     await projectApi.lifecycle(id, 'archive');

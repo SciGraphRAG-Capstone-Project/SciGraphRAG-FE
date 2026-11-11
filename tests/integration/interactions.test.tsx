@@ -18,6 +18,7 @@ import { useServerValidation } from '@/shared/hooks/useServerValidation';
 import { ApiError, session } from '@/shared/api/client';
 import { GraphCanvas } from '@/features/graph/components/GraphCanvas';
 import { GoogleSignIn } from '@/features/auth/components/GoogleSignIn';
+import { Profile } from '@/features/profile';
 import { AuthContext } from '@/features/auth/model/auth-context';
 import { RequireAuth } from '@/app/router/Access';
 import { server } from '@/mocks/server';
@@ -188,6 +189,79 @@ describe('commands, validation and graph interaction', () => {
   });
 });
 describe('configured Google access', () => {
+  it('links from Profile without replacing the session or clearing Project caches, and shows rejection', async () => {
+    vi.stubEnv('VITE_GOOGLE_CLIENT_ID', 'synthetic-client.apps.googleusercontent.com');
+    session.set('synthetic-existing-session');
+    const signedIn = vi.fn();
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    client.setQueryData(['projects'], { retained: true });
+    let callback!: (response: { credential: string }) => void;
+    window.google = {
+      accounts: {
+        id: {
+          initialize: (input) => {
+            callback = input.callback;
+          },
+          renderButton: (element) => {
+            const button = document.createElement('button');
+            button.textContent = 'Synthetic Google link provider';
+            button.onclick = () => callback({ credential: 'synthetic-provider-credential' });
+            element.replaceChildren(button);
+          },
+        },
+      },
+    };
+    let calls = 0;
+    server.use(
+      http.post('http://localhost:8080/api/v1/auth/google/link', async ({ request }) => {
+        calls++;
+        expect(request.headers.get('authorization')).toBe('Bearer synthetic-existing-session');
+        expect(await request.json()).toEqual({ idToken: 'synthetic-provider-credential' });
+        return HttpResponse.json({ code: 200, message: 'Success', data: demoUsers[0] });
+      }),
+    );
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter>
+          <AuthContext.Provider
+            value={{ user: demoUsers[0], loading: false, signedIn, refresh: vi.fn() }}
+          >
+            <Profile />
+          </AuthContext.Provider>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    fireEvent.click(await screen.findByRole('button', { name: 'Synthetic Google link provider' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Synthetic Google link provider' }));
+    expect(
+      await screen.findByText('Google account linked. You can now sign in with Google.'),
+    ).toBeVisible();
+    expect(client.getQueryData(['account'])).toEqual(demoUsers[0]);
+    expect(client.getQueryData(['projects'])).toEqual({ retained: true });
+    expect(signedIn).not.toHaveBeenCalled();
+    expect(session.get()).toBe('synthetic-existing-session');
+    expect(calls).toBe(1);
+    server.use(
+      http.post('http://localhost:8080/api/v1/auth/google/link', () =>
+        HttpResponse.json({ errorCode: 'ACCESS_DENIED' }, { status: 403 }),
+      ),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Synthetic Google link provider' }));
+    expect(await screen.findByText('You do not have access to this operation.')).toBeVisible();
+    expect(client.getQueryData(['account'])).toEqual(demoUsers[0]);
+    expect(localStorage.length).toBe(0);
+    expect(sessionStorage.length).toBe(0);
+    server.use(
+      http.post('http://localhost:8080/api/v1/auth/google/link', () =>
+        HttpResponse.json({ code: 200, message: 'Success', data: demoUsers[1] }),
+      ),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Synthetic Google link provider' }));
+    expect(await screen.findByText('SESSION_CHANGED')).toBeVisible();
+    expect(client.getQueryData(['account'])).toEqual(demoUsers[0]);
+    expect(session.get()).toBe('synthetic-existing-session');
+    expect(signedIn).not.toHaveBeenCalled();
+  });
   it('handles provider load failure and submits the provider credential only to the Gateway', async () => {
     vi.stubEnv('VITE_GOOGLE_CLIENT_ID', 'synthetic-client.apps.googleusercontent.com');
     const signedIn = vi.fn();

@@ -44,7 +44,7 @@ export function ProjectBoundary() {
                   title={`${displayLabel(query.data.status)} project`}
                   description={
                     query.data.status === 'DRAFT'
-                      ? 'Choose a research domain and prepare your project. Activation is not available yet.'
+                      ? 'Choose an active research domain, then ask the Project Owner to activate the Project.'
                       : 'Research changes are unavailable in this lifecycle state.'
                   }
                 />

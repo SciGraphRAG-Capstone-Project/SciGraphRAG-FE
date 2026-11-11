@@ -48,6 +48,41 @@ test('collapsed navigation remains named, visible, and usable', async ({ page })
   await expect(page.getByRole('link', { name: 'Members & permissions' })).toBeVisible();
 });
 
+test('a private Draft activates, locks its domain and restores its recorded Archived state', async ({
+  page,
+}) => {
+  await login(page);
+  await page.getByRole('button', { name: 'New project' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Project name', { exact: true }).fill('Lifecycle research journey');
+  await dialog.getByRole('button', { name: 'Create draft' }).click();
+  await page.getByRole('link', { name: 'Lifecycle research journey' }).click();
+  await page.getByText('Project settings', { exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Activate project', exact: true })).toBeDisabled();
+  await page.getByRole('button', { name: 'Edit project', exact: true }).click();
+  await dialog.getByLabel('Research domain', { exact: true }).click();
+  await page.getByRole('option', { name: 'Computer Science' }).click();
+  await dialog.getByRole('button', { name: 'Save changes' }).click();
+  await expect(dialog).toHaveCount(0);
+  await page.getByRole('button', { name: 'Activate project', exact: true }).click();
+  await expect(dialog.getByText(/will be locked/)).toBeVisible();
+  await dialog.getByRole('button', { name: 'Activate project', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Archive project', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Edit project', exact: true }).click();
+  await expect(dialog.getByText(/research domain is locked/)).toBeVisible();
+  await expect(dialog.getByLabel('Research domain', { exact: true })).toHaveCount(0);
+  await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+  await page.getByRole('button', { name: 'Archive project', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Unarchive project', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Move to Recycle Bin', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Confirm', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Restore project', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Restore project', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Unarchive project', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Archive project', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Edit project', exact: true })).toHaveCount(0);
+});
+
 test('keyboard users can dismiss a dialog and inspect graph evidence without the canvas', async ({
   page,
 }) => {

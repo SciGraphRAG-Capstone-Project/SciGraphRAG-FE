@@ -1,7 +1,7 @@
 import { useConfirmMutation } from '@/shared/hooks/useConfirmMutation';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Alert, Button, Descriptions, Form, Input, Space } from 'antd';
-import { authApi, useAuth } from '@/features/auth';
+import { authApi, GoogleAccountLink, useAuth } from '@/features/auth';
 import { PageHeading } from '@/shared/components/PageHeading';
 import { MutationFeedback } from '@/shared/components/MutationFeedback';
 export function Profile() {
@@ -44,6 +44,16 @@ export function Profile() {
           ]}
         />
       </section>
+      {user?.status === 'ACTIVE' && (
+        <section className="surface panel">
+          <h2>Link a Google account</h2>
+          <p>
+            Choose the verified Google account with the same email as your profile. Linking adds
+            another way to sign in to this account and keeps your existing Project access.
+          </p>
+          <GoogleAccountLink />
+        </section>
+      )}
       <section className="surface panel">
         <h2>Sessions</h2>
         <p>

@@ -108,7 +108,7 @@ export function createApiClient(gatewayOrigin: string): AxiosInstance {
     }
     if (
       session.get() &&
-      !/^\/api\/v1\/auth\/(?:login|register|google|token\/refresh|email-verifications)(?:\/|$)/.test(
+      !/^\/api\/v1\/auth\/(?:login|register|google|token\/refresh|email-verifications\/(?:confirm|resend))$/.test(
         pathname,
       )
     ) {
@@ -142,7 +142,9 @@ export function createApiClient(gatewayOrigin: string): AxiosInstance {
         status === 401 &&
         config &&
         session.get() &&
-        (!config.url?.startsWith('/api/v1/auth/') || config.url === '/api/v1/auth/logout-all') &&
+        (!config.url?.startsWith('/api/v1/auth/') ||
+          config.url === '/api/v1/auth/logout-all' ||
+          config.url === '/api/v1/auth/google/link') &&
         !config.sessionRetried
       ) {
         const revision = session.revision();
