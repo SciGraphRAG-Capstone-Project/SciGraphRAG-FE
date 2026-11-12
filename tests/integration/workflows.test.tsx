@@ -108,6 +108,18 @@ async function choose(label: string, name: string | RegExp) {
   fireEvent.click(item);
 }
 describe('Project and membership UI', () => {
+  it('explains an empty Domain catalog while still allowing a private Draft', async () => {
+    mockState.domains = [];
+    mount(<ProjectList />);
+    fireEvent.click(screen.getByRole('button', { name: 'New project' }));
+    await waitFor(() =>
+      expect(screen.getByText('No active research domains available')).toBeVisible(),
+    );
+    expect(screen.getByText(/administrator must publish an active domain/i)).toBeVisible();
+    await fill('Project name', 'Draft awaiting domain');
+    await submit('Create draft');
+    expect(await screen.findByRole('link', { name: 'Draft awaiting domain' })).toBeVisible();
+  });
   it('creates a Draft without requiring a Topic Profile or Domain', async () => {
     mount(<ProjectList />);
     expect(await screen.findByRole('link', { name: 'Connected literature' })).toBeVisible();

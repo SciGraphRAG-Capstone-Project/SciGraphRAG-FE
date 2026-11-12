@@ -35,6 +35,9 @@ function ProjectFields({
   domainSelected?: boolean;
 }) {
   const domains = useQuery({ queryKey: ['domains'], queryFn: projectApi.domains });
+  const activeDomains = flattenDomains(domains.data ?? []).filter(
+    (domain) => domain.status === 'ACTIVE',
+  );
   return (
     <>
       <Form.Item
@@ -61,11 +64,18 @@ function ProjectFields({
             <Select
               allowClear={!domainSelected}
               loading={domains.isPending}
-              options={flattenDomains(domains.data ?? [])
-                .filter((domain) => domain.status === 'ACTIVE')
-                .map((domain) => ({ value: domain.id, label: domain.name }))}
+              notFoundContent="No active research domains available"
+              options={activeDomains.map((domain) => ({ value: domain.id, label: domain.name }))}
             />
           </Form.Item>
+          {domains.isSuccess && activeDomains.length === 0 && (
+            <Alert
+              type="info"
+              showIcon
+              title="No active research domains available"
+              description="You can save a Draft now. An administrator must publish an active domain before you can activate the Project."
+            />
+          )}
           <RemoteState
             error={domains.error}
             retry={() => {

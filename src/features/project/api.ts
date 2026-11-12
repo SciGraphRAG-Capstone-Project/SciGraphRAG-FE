@@ -110,4 +110,11 @@ export const projectApi = {
       })
     ).data.data;
   },
+  async acceptTransfer(transferId: string) {
+    return (
+      await api.post<Envelope<OwnershipTransfer>>(
+        `/api/v1/ownership-transfers/${encodeURIComponent(transferId)}/accept`,
+      )
+    ).data.data;
+  },
 };

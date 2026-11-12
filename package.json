@@ -19,7 +19,8 @@
     "test": "vitest run",
     "test:unit": "vitest run",
     "test:e2e": "playwright test",
-    "test:e2e:live": "playwright test --config playwright.live.config.ts"
+    "test:e2e:live": "playwright test --config playwright.live.config.ts",
+    "verify:api:live": "node scripts/probe-live-api.mjs"
   },
   "dependencies": {
     "@ant-design/icons": "6.3.4",

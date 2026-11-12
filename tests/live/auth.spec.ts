@@ -42,7 +42,7 @@ test('Gateway login, cookie restoration and current-session logout', async ({ pa
   expect(refresh.status()).toBe(200);
   expect(restoredProjects.status()).toBe(200);
   await expect(page.getByRole('heading', { name: 'Research projects', exact: true })).toBeVisible();
-  await page.getByRole('link', { name: 'Your profile', exact: true }).click();
+  await page.getByRole('banner').getByRole('link', { name: 'Your profile', exact: true }).click();
   const [logout] = await Promise.all([
     responseFor('auth/logout'),
     page.getByRole('button', { name: 'Sign out here', exact: true }).click(),

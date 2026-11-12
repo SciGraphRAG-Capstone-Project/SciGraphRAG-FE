@@ -1,4 +1,11 @@
 import { defineConfig, devices } from '@playwright/test';
+import { existsSync } from 'node:fs';
+import { loadEnvFile } from 'node:process';
+
+if (existsSync('.env.integration.local')) loadEnvFile('.env.integration.local');
+
+// Live failure snapshots can contain account details even when traces are off.
+process.env.PLAYWRIGHT_NO_COPY_PROMPT = '1';
 
 const gatewayValue = process.env.FE_LIVE_GATEWAY_URL;
 if (!gatewayValue || !process.env.FE_LIVE_EMAIL || !process.env.FE_LIVE_PASSWORD)
@@ -23,6 +30,11 @@ export default defineConfig({
   workers: 1,
   retries: 0,
   reporter: 'list',
+  preserveOutput: 'never',
+  testMatch:
+    process.env.FE_LIVE_PROJECT_MUTATIONS === 'true'
+      ? ['auth.spec.ts', 'project.spec.ts']
+      : ['auth.spec.ts'],
   use: {
     baseURL: 'http://localhost:5173',
     // Do not store login payloads, tokens or account information in test artifacts.

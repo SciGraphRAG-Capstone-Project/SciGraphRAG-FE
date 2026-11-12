@@ -1,0 +1,121 @@
+import { randomUUID } from 'node:crypto';
+import { test, expect } from '@playwright/test';
+
+test('real browser creates, edits, inspects members, recycles and restores its own Draft', async ({
+  page,
+}) => {
+  const origin = new URL(process.env.FE_LIVE_GATEWAY_URL!).origin;
+  const name = `FE live verification ${randomUUID()}`;
+  let projectId: string | undefined;
+  let accessToken: string | undefined;
+  const responseFor = (method: string, path: string) =>
+    page.waitForResponse(
+      (response) =>
+        response.request().method() === method &&
+        new URL(response.url()).pathname === `/api/v1/${path}`,
+    );
+
+  try {
+    await page.goto('/login');
+    await page.getByLabel('Email', { exact: true }).fill(process.env.FE_LIVE_EMAIL!);
+    await page.getByLabel('Password', { exact: true }).fill(process.env.FE_LIVE_PASSWORD!);
+    const [login] = await Promise.all([
+      responseFor('POST', 'auth/login'),
+      page.getByRole('button', { name: 'Sign in', exact: true }).click(),
+    ]);
+    expect(login.status()).toBe(200);
+    accessToken = (await login.json()).data.accessToken;
+    await expect(
+      page.getByRole('heading', { name: 'Research projects', exact: true }),
+    ).toBeVisible();
+    await expect(page.getByText('Mock data', { exact: true })).toHaveCount(0);
+
+    // A Node HTTP success cannot prove that the browser can send command headers.
+    const preflight = await page.request.fetch(`${origin}/api/v1/projects`, {
+      method: 'OPTIONS',
+      headers: {
+        Origin: 'http://localhost:5173',
+        'Access-Control-Request-Method': 'POST',
+        'Access-Control-Request-Headers':
+          'authorization,content-type,idempotency-key,x-correlation-id',
+      },
+    });
+    const allowed = preflight.headers()['access-control-allow-headers']?.toLowerCase() ?? '';
+    await page.getByRole('button', { name: 'New project', exact: true }).click();
+    await page.getByLabel('Project name', { exact: true }).fill(name);
+    if (!allowed.split(/\s*,\s*/).includes('idempotency-key')) {
+      await page.getByRole('button', { name: 'Create draft', exact: true }).click();
+      await expect(
+        page.getByRole('dialog').getByRole('alert').filter({ hasText: 'NETWORK_ERROR' }),
+      ).toBeVisible();
+      await expect(page.getByLabel('Project name', { exact: true })).toHaveValue(name);
+    }
+    expect(
+      allowed,
+      'Backend CORS must allow Idempotency-Key for browser Project creation',
+    ).toContain('idempotency-key');
+
+    const [created] = await Promise.all([
+      responseFor('POST', 'projects'),
+      page.getByRole('button', { name: 'Create draft', exact: true }).click(),
+    ]);
+    expect(created.status()).toBe(201);
+    const draft = (await created.json()).data;
+    projectId = draft.id;
+    expect(draft.status).toBe('DRAFT');
+    expect(draft.currentMembership.role).toBe('OWNER');
+    await page.getByRole('main').getByRole('link', { name, exact: true }).click();
+    await page.getByRole('button', { name: 'Edit project', exact: true }).click();
+    await page.getByLabel('Description', { exact: true }).fill('Disposable frontend verification');
+    const [updated] = await Promise.all([
+      responseFor('PATCH', `projects/${projectId}`),
+      page.getByRole('button', { name: 'Save changes', exact: true }).click(),
+    ]);
+    expect(updated.status()).toBe(200);
+
+    await page.goto(`/projects/${projectId}/members`);
+    await expect(page.getByRole('heading', { name: 'Members & permissions' })).toBeVisible();
+    await expect(page.getByRole('table')).toBeVisible();
+    await expect(page.getByRole('alert')).toHaveCount(0);
+    await page.goto(`/projects/${projectId}`);
+    await page.getByText('Project settings', { exact: true }).click();
+    await page.getByRole('button', { name: 'Move to Recycle Bin', exact: true }).click();
+    const [recycled] = await Promise.all([
+      responseFor('DELETE', `projects/${projectId}`),
+      page.getByRole('dialog').getByRole('button', { name: 'Confirm', exact: true }).click(),
+    ]);
+    expect(recycled.status()).toBe(200);
+    const [restored] = await Promise.all([
+      responseFor('POST', `projects/${projectId}/restore`),
+      page.getByRole('button', { name: 'Restore project', exact: true }).click(),
+    ]);
+    expect(restored.status()).toBe(200);
+    expect((await restored.json()).data.status).toBe('DRAFT');
+  } finally {
+    // Cleanup is restricted to the unique Project created by this test.
+    try {
+      if (projectId && accessToken) {
+        const headers = { Authorization: `Bearer ${accessToken}`, Origin: 'http://localhost:5173' };
+        const root = `${origin}/api/v1/projects/${projectId}`;
+        const current = await page.request.get(root, { headers });
+        expect(current.status()).toBe(200);
+        const project = (await current.json()).data;
+        expect(project.name, 'Cleanup must target only the Project created by this test').toBe(
+          name,
+        );
+        if (project.status !== 'RECYCLE_BIN') {
+          const recycled = await page.request.delete(root, { headers });
+          expect(recycled.status(), 'Disposable Project cleanup must reach the Recycle Bin').toBe(
+            200,
+          );
+        }
+        const removed = await page.request.delete(`${root}/permanent-delete`, { headers });
+        expect(removed.status(), 'Disposable Project cleanup must be accepted').toBe(204);
+      }
+    } finally {
+      await page.request.post(`${origin}/api/v1/auth/logout`, {
+        headers: { Origin: 'http://localhost:5173' },
+      });
+    }
+  }
+});

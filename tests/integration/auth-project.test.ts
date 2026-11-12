@@ -21,6 +21,43 @@ afterEach(() => {
 });
 afterAll(() => server.close());
 
+describe('F24 ownership transfer HTTP boundary', () => {
+  it('returns the accepted server result without inferring old-owner roles or changing the session', async () => {
+    const token = session.get();
+    const result = {
+      id: fixtureId(98),
+      projectId: fixtureId(10),
+      currentOwnerMemberId: fixtureId(90),
+      targetMemberId: fixtureId(91),
+      status: 'ACCEPTED',
+      createdAt: '2026-11-12T00:00:00Z',
+      acceptedAt: '2026-11-12T00:01:00Z',
+    };
+    server.use(
+      http.post(`${origin}/api/v1/ownership-transfers/${result.id}/accept`, () =>
+        HttpResponse.json({ code: 200, message: 'Success', data: result }),
+      ),
+    );
+    expect(await projectApi.acceptTransfer(result.id)).toEqual(result);
+    expect(session.get()).toBe(token);
+  });
+  it('keeps a rejected transfer acceptance in the current session without changing Project state', async () => {
+    const token = session.get();
+    const projects = structuredClone(mockState.projects);
+    let authenticated = false;
+    server.use(
+      http.post(`${origin}/api/v1/ownership-transfers/:transferId/accept`, ({ request }) => {
+        authenticated = request.headers.get('Authorization') === `Bearer ${token}`;
+        return HttpResponse.json({ errorCode: 'ACCESS_DENIED' }, { status: 403 });
+      }),
+    );
+    await expect(projectApi.acceptTransfer(fixtureId(98))).rejects.toMatchObject({ status: 403 });
+    expect(authenticated).toBe(true);
+    expect(session.get()).toBe(token);
+    expect(mockState.projects).toEqual(projects);
+  });
+});
+
 describe('F01 session identity during credential exchange', () => {
   it.each([
     ['login', null],

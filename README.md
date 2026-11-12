@@ -56,6 +56,8 @@ Browser tests start the mock development server. They verify FE behavior with co
 
 For the separate real-Gateway authentication smoke test, follow [live browser verification](docs/live-browser-verification.md). The command requires an explicit Gateway origin and dedicated account; it never starts MSW. See [backend alignment](docs/backend-alignment.md#integration-handoff) for the remaining integration dependencies.
 
+The [live API status](docs/live-api-status.md) records the current port-8080 results, including all 35 published operations, successful Auth browser verification and the remaining browser command CORS blocker. An opt-in `npm run verify:api:live` probe provides repeatable sanitized HTTP diagnostics.
+
 The latest [verification results](docs/frontend-harness-status.md#verification-and-limits) distinguish the FE-101 Auth/Project verification from earlier FE-001 container checks.
 
 See [UI design](docs/ui-design.md), [screen coverage](docs/ui-coverage.md), [backend alignment](docs/backend-alignment.md), [screenshot instructions](docs/report-screenshots.md), and the original [alignment plan](docs/frontend-harness-alignment-plan.md).
