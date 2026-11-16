@@ -132,6 +132,12 @@ export function createApiClient(gatewayOrigin: string): AxiosInstance {
       const status = axios.isAxiosError(error) ? (error.response?.status ?? 0) : 0;
       const config = (axios.isAxiosError(error) ? error.config : undefined) as
         SessionRequest | undefined;
+      const data: unknown = axios.isAxiosError(error) ? error.response?.data : undefined;
+      const body =
+        typeof data === 'object' && data !== null ? (data as Record<string, unknown>) : {};
+      // A rejected provider credential is distinct from an expired SciGraph session.
+      const rejectedGoogleLink =
+        config?.url === '/api/v1/auth/google/link' && body.errorCode === 'INVALID_CREDENTIALS';
       if (
         status === 401 &&
         config?.sessionIdentityVersion !== undefined &&
@@ -141,6 +147,7 @@ export function createApiClient(gatewayOrigin: string): AxiosInstance {
       if (
         status === 401 &&
         config &&
+        !rejectedGoogleLink &&
         session.get() &&
         (!config.url?.startsWith('/api/v1/auth/') ||
           config.url === '/api/v1/auth/logout-all' ||
@@ -165,10 +172,7 @@ export function createApiClient(gatewayOrigin: string): AxiosInstance {
         config.sessionRetried = true;
         return client.request(config);
       }
-      if (status === 401 && config?.sessionRetried) session.set(null);
-      const data: unknown = axios.isAxiosError(error) ? error.response?.data : undefined;
-      const body =
-        typeof data === 'object' && data !== null ? (data as Record<string, unknown>) : {};
+      if (status === 401 && config?.sessionRetried && !rejectedGoogleLink) session.set(null);
       const code =
         typeof body.errorCode === 'string' && /^[A-Z_]{1,80}$/.test(body.errorCode)
           ? body.errorCode

@@ -20,6 +20,7 @@ import {
   pdfFixture,
 } from './fixtures';
 import { mockState as db } from './state';
+import { adminMock } from './admin';
 const origin = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:8080';
 const ok = <T>(data: T, status = 200) =>
   HttpResponse.json({ code: status, message: 'Success', data } satisfies Envelope<T>, { status });
@@ -194,43 +195,18 @@ export const handlers = [
       }
       return ok(db.user);
     }
-    if (path === '/api/v1/research-domains') return ok(db.domains);
+    if (path === '/api/v1/research-domains') {
+      const activeDomains = (domains: typeof db.domains): typeof db.domains =>
+        domains.flatMap((domain) => {
+          const children = activeDomains(domain.children);
+          return domain.status === 'ACTIVE' ? [{ ...domain, children }] : children;
+        });
+      return ok(activeDomains(db.domains));
+    }
     const page = Math.max(0, Number(url.searchParams.get('page')) || 0);
     const size = Math.min(100, Math.max(1, Number(url.searchParams.get('size')) || 20));
     if (path.startsWith('/api/v1/admin/')) {
-      if (db.user.systemRole !== 'ADMIN') return fail(request, 403, 'ADMIN_REQUIRED');
-      const id = path.split('/')[5];
-      const user = db.users.find((item) => item.id === id);
-      if (path === '/api/v1/admin/users' && method === 'GET')
-        return ok(
-          pageOf(
-            db.users.filter(
-              (item) =>
-                !url.searchParams.get('status') || item.status === url.searchParams.get('status'),
-            ),
-            page,
-            size,
-          ),
-        );
-      if (!user) return fail(request, 404, 'RESOURCE_NOT_FOUND');
-      if (method === 'PATCH' && path.endsWith('/status')) {
-        if (
-          !['ACTIVE', 'SUSPENDED'].includes(String(body.status)) ||
-          typeof body.reason !== 'string' ||
-          !body.reason.trim()
-        )
-          return fail(request, 422, 'VALIDATION_ERROR');
-        user.status = body.status as 'ACTIVE' | 'SUSPENDED';
-        return ok(user);
-      }
-      if (method === 'DELETE') {
-        db.users = db.users.filter((item) => item.id !== user.id);
-        if (user.id === db.user.id) {
-          db.user = undefined;
-          db.tokens.clear();
-        }
-        return new HttpResponse(null, { status: 204 });
-      }
+      return adminMock(request, body);
     }
     if (path === '/api/v1/projects' && method === 'GET') {
       const visible = db.projects.flatMap((item) => {

@@ -798,3 +798,61 @@ summary:focus-visible {
     flex-basis: 100%;
   }
 }
+.admin-toolbar {
+  display: flex;
+  gap: 16px;
+  flex-wrap: wrap;
+  align-items: center;
+  padding: 20px;
+}
+.admin-toolbar > .ant-input-search {
+  flex: 1;
+  min-width: 200px;
+}
+.admin-toolbar > .ant-select {
+  min-width: 180px;
+}
+.admin-toolbar .ant-form-item {
+  margin-bottom: 0;
+}
+.admin-filter-form {
+  padding: 24px;
+}
+.admin-form-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  gap: 16px;
+}
+.ontology-fields {
+  margin-block: 24px;
+}
+.ontology-type-row {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 16px;
+  margin-block: 16px;
+  min-width: 0;
+}
+.ontology-type-row legend {
+  padding-inline: 8px;
+  width: auto;
+  font-size: 14px;
+  color: var(--text);
+}
+.form-actions {
+  margin-top: 20px;
+}
+.admin-empty {
+  padding: 32px;
+  text-align: center;
+}
+.admin-domain-table .inline-note {
+  margin-top: 4px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font-size: 13px;
+}
+.admin-domain-table .status-tag {
+  white-space: nowrap;
+}

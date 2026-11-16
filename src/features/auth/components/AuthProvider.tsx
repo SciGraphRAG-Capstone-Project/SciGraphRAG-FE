@@ -1,6 +1,6 @@
 import { useEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { session } from '@/shared/api/client';
+import { ApiError, session } from '@/shared/api/client';
 import { authApi } from '../api';
 import { AuthContext } from '../model/auth-context';
 export function AuthProvider({ children }: { children: ReactNode }) {
@@ -9,13 +9,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [ready, setReady] = useState(false);
   useEffect(() => {
     let alive = true;
+    const version = session.identityVersion();
     void authApi
       .restore()
-      .then((user) => {
-        if (alive) client.setQueryData(['account'], user);
+      .then((account) => {
+        if (alive && account.identityVersion === session.identityVersion())
+          client.setQueryData(['account'], account.user);
       })
-      .catch(() => {
-        session.set(null);
+      .catch((error: unknown) => {
+        // An obsolete bootstrap must not sign out a newer login or provider.
+        if (
+          alive &&
+          version === session.identityVersion() &&
+          !(error instanceof ApiError && error.code === 'SESSION_CHANGED')
+        )
+          session.set(null);
       })
       .finally(() => {
         if (alive) setReady(true);

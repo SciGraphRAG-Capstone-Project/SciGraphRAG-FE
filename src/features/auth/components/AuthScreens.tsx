@@ -57,7 +57,16 @@ export function Login() {
           Sign in
         </Button>
       </Form>
-      <MutationFeedback error={login.error} />
+      <MutationFeedback
+        error={login.error}
+        errorTitle={
+          login.error instanceof ApiError &&
+          login.error.status === 401 &&
+          login.error.code === 'INVALID_CREDENTIALS'
+            ? 'Email or password is incorrect.'
+            : undefined
+        }
+      />
       {login.error instanceof ApiError && login.error.code === 'EMAIL_NOT_VERIFIED' && (
         <Button
           onClick={() => {
@@ -213,6 +222,13 @@ export function VerifyEmail() {
       {expired && <Alert type="warning" title="This code has expired. Request a new code." />}
       <MutationFeedback
         error={verify.error ?? resend.error}
+        errorTitle={
+          verify.error instanceof ApiError &&
+          verify.error.status === 401 &&
+          verify.error.code === 'INVALID_CREDENTIALS'
+            ? 'The verification code could not be accepted. Check the code or request a new one.'
+            : undefined
+        }
         success={verify.isSuccess && 'Email verified. You can now sign in.'}
       />
       <Link to="/login" state={{ returnTo: returnPath(location.state) }}>

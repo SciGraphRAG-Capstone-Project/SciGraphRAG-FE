@@ -58,12 +58,14 @@ describe('F24 ownership transfer HTTP boundary', () => {
   });
 });
 
-describe('F01 session identity during credential exchange', () => {
+describe('F01 session identity during session exchange', () => {
   it.each([
     ['login', null],
     ['login', 'synthetic-new-session'],
     ['google', null],
     ['google', 'synthetic-new-session'],
+    ['restore', null],
+    ['restore', 'synthetic-new-session'],
   ] as const)('rejects late %s after the session changes to %s', async (method, nextToken) => {
     let started!: () => void;
     let release!: () => void;
@@ -74,32 +76,100 @@ describe('F01 session identity during credential exchange', () => {
       release = resolve;
     });
     server.use(
-      http.post(`${origin}/api/v1/auth/${method}`, async () => {
-        started();
-        await pending;
-        return HttpResponse.json({
-          code: 200,
-          message: 'Success',
-          data: {
-            accessToken: 'synthetic-obsolete-session',
-            user: demoUsers[0],
-            tokenType: 'Bearer',
-            expiresInSeconds: 900,
-            refreshExpiresAt: new Date(Date.now() + 60000).toISOString(),
-          },
-        });
-      }),
+      http.post(
+        `${origin}/api/v1/auth/${method === 'restore' ? 'token/refresh' : method}`,
+        async () => {
+          started();
+          await pending;
+          return HttpResponse.json({
+            code: 200,
+            message: 'Success',
+            data: {
+              accessToken: 'synthetic-obsolete-session',
+              user: demoUsers[0],
+              tokenType: 'Bearer',
+              expiresInSeconds: 900,
+              refreshExpiresAt: new Date(Date.now() + 60000).toISOString(),
+            },
+          });
+        },
+      ),
     );
     const response = (
       method === 'login'
         ? authApi.login({ email: demoUsers[0].email, password: 'Research123!' })
-        : authApi.google(credential)
+        : method === 'google'
+          ? authApi.google(credential)
+          : authApi.restore()
     ).catch((error: unknown) => error);
     await received;
     session.set(nextToken);
     release();
     expect(await response).toMatchObject({ code: 'SESSION_CHANGED', status: 401 });
     expect(session.get()).toBe(nextToken);
+  });
+  it('shares a bootstrap refresh and releases it for a later restoration', async () => {
+    let requests = 0;
+    server.use(
+      http.post(`${origin}/api/v1/auth/token/refresh`, async ({ request }) => {
+        requests++;
+        expect(request.headers.has('authorization')).toBe(false);
+        expect(await request.text()).toBe('');
+        return HttpResponse.json({
+          code: 200,
+          message: 'Success',
+          data: {
+            accessToken: 'synthetic-restored-session',
+            user: demoUsers[0],
+            tokenType: 'Bearer',
+            expiresInSeconds: 900,
+            refreshExpiresAt: '2026-12-01T00:00:00Z',
+          },
+        });
+      }),
+    );
+    session.set(null);
+    expect(await Promise.all([authApi.restore(), authApi.restore()])).toMatchObject([
+      { user: demoUsers[0] },
+      { user: demoUsers[0] },
+    ]);
+    expect(requests).toBe(1);
+    expect(session.get()).toBe('synthetic-restored-session');
+    expect(await authApi.restore()).toMatchObject({ user: demoUsers[0] });
+    expect(requests).toBe(2);
+  });
+  it('allows a new bootstrap attempt after a failed refresh', async () => {
+    server.use(
+      http.post(`${origin}/api/v1/auth/token/refresh`, () =>
+        HttpResponse.json({ errorCode: 'AUTHENTICATION_REQUIRED' }, { status: 401 }),
+      ),
+    );
+    await expect(authApi.restore()).rejects.toMatchObject({ status: 401 });
+    server.resetHandlers();
+    expect(await authApi.restore()).toMatchObject({ user: demoUsers[0] });
+  });
+  it.each([401, 500])('identifies a stale failed bootstrap response (%s)', async (status) => {
+    let started!: () => void;
+    let release!: () => void;
+    const received = new Promise<void>((resolve) => {
+      started = resolve;
+    });
+    const pending = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    server.use(
+      http.post(`${origin}/api/v1/auth/token/refresh`, async () => {
+        started();
+        await pending;
+        return HttpResponse.json({ errorCode: 'REQUEST_FAILED' }, { status });
+      }),
+    );
+    const response = authApi.restore().catch((error: unknown) => error);
+    await received;
+    session.set('synthetic-new-session');
+    release();
+    expect(await response).toMatchObject({ code: 'SESSION_CHANGED', status: 401 });
+    expect(session.get()).toBe('synthetic-new-session');
   });
 });
 
@@ -155,6 +225,41 @@ describe('F01 / WF01 guided Google linking', () => {
     expect(refreshes).toBe(1);
     expect(session.get()).toBe('synthetic-rotated');
   });
+  it.each([false, true])(
+    'preserves the app session when Google rejects a link credential (expired app token: %s)',
+    async (expired) => {
+      const originalToken = session.get();
+      let links = 0;
+      let refreshes = 0;
+      server.use(
+        http.post(`${origin}/api/v1/auth/google/link`, () => {
+          links++;
+          return HttpResponse.json(
+            {
+              errorCode: expired && links === 1 ? 'AUTHENTICATION_REQUIRED' : 'INVALID_CREDENTIALS',
+            },
+            { status: 401 },
+          );
+        }),
+        http.post(`${origin}/api/v1/auth/token/refresh`, () => {
+          refreshes++;
+          return HttpResponse.json({
+            code: 200,
+            message: 'Success',
+            data: { accessToken: 'synthetic-rotated' },
+          });
+        }),
+      );
+      await expect(authApi.linkGoogle(credential)).rejects.toMatchObject({
+        code: 'INVALID_CREDENTIALS',
+        status: 401,
+      });
+      expect(links).toBe(expired ? 2 : 1);
+      expect(refreshes).toBe(expired ? 1 : 0);
+      expect(session.get()).toBe(expired ? 'synthetic-rotated' : originalToken);
+      expect(mockState.googleLinks.size).toBe(0);
+    },
+  );
   it('rejects a late link response after the account changes', async () => {
     let started!: () => void;
     let release!: () => void;

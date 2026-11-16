@@ -1,5 +1,6 @@
 export function routeTitle(pathname: string): string {
   const normalized = pathname.replace(/\/$/, '');
+  if (/^\/admin\/domains\/[^/]+\/ontology$/.test(normalized)) return 'Domain ontology';
   if (/^\/projects\/[^/]+\/papers\/[^/]+$/.test(normalized)) return 'Paper details';
   if (/^\/projects\/[^/]+\/builds\/[^/]+$/.test(normalized)) return 'Build details';
   if (/^\/projects\/[^/]+\/findings\/[^/]+$/.test(normalized)) return 'Research finding';
@@ -20,6 +21,7 @@ export function routeTitle(pathname: string): string {
     invitations: 'Invitation help',
     users: 'Account administration',
     domains: 'Domain catalog',
+    audit: 'Audit log',
     monitor: 'Processing jobs',
     login: 'Sign in',
     register: 'Create account',

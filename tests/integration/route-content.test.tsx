@@ -46,6 +46,8 @@ test('route titles match current Project routes and unavailable pages', () => {
     '/projects/id/curation': 'Scientific review',
     '/admin/users': 'Account administration',
     '/admin/domains': 'Domain catalog',
+    '/admin/domains/domain-id/ontology': 'Domain ontology',
+    '/admin/audit': 'Audit log',
     '/missing': 'Page not found',
   }))
     expect(routeTitle(path)).toBe(title);

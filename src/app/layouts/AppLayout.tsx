@@ -112,6 +112,12 @@ export function AppLayout() {
         group: 'Administration',
       },
       {
+        key: '/admin/audit',
+        label: 'Audit log',
+        icon: <BookOutlined />,
+        group: 'Administration',
+      },
+      {
         key: '/admin/monitor',
         label: 'Processing jobs',
         icon: <DashboardOutlined />,

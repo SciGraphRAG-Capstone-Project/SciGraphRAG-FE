@@ -195,6 +195,7 @@ describe('configured Google access', () => {
     const signedIn = vi.fn();
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     client.setQueryData(['projects'], { retained: true });
+    client.setQueryData(['account'], demoUsers[0]);
     let callback!: (response: { credential: string }) => void;
     window.google = {
       accounts: {
@@ -212,12 +213,19 @@ describe('configured Google access', () => {
       },
     };
     let calls = 0;
+    let outcome: 'denied' | 'other-account' | 'linked' = 'denied';
     server.use(
       http.post('http://localhost:8080/api/v1/auth/google/link', async ({ request }) => {
         calls++;
         expect(request.headers.get('authorization')).toBe('Bearer synthetic-existing-session');
         expect(await request.json()).toEqual({ idToken: 'synthetic-provider-credential' });
-        return HttpResponse.json({ code: 200, message: 'Success', data: demoUsers[0] });
+        return outcome === 'denied'
+          ? HttpResponse.json({ errorCode: 'ACCESS_DENIED' }, { status: 403 })
+          : HttpResponse.json({
+              code: 200,
+              message: 'Success',
+              data: outcome === 'other-account' ? demoUsers[1] : demoUsers[0],
+            });
       }),
     );
     render(
@@ -231,36 +239,28 @@ describe('configured Google access', () => {
         </MemoryRouter>
       </QueryClientProvider>,
     );
+    fireEvent.click(screen.getByRole('button', { name: 'Add Google sign-in' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Synthetic Google link provider' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Synthetic Google link provider' }));
-    expect(
-      await screen.findByText('Google account linked. You can now sign in with Google.'),
-    ).toBeVisible();
-    expect(client.getQueryData(['account'])).toEqual(demoUsers[0]);
-    expect(client.getQueryData(['projects'])).toEqual({ retained: true });
-    expect(signedIn).not.toHaveBeenCalled();
-    expect(session.get()).toBe('synthetic-existing-session');
-    expect(calls).toBe(1);
-    server.use(
-      http.post('http://localhost:8080/api/v1/auth/google/link', () =>
-        HttpResponse.json({ errorCode: 'ACCESS_DENIED' }, { status: 403 }),
-      ),
-    );
-    fireEvent.click(screen.getByRole('button', { name: 'Synthetic Google link provider' }));
     expect(await screen.findByText('You do not have access to this operation.')).toBeVisible();
     expect(client.getQueryData(['account'])).toEqual(demoUsers[0]);
     expect(localStorage.length).toBe(0);
     expect(sessionStorage.length).toBe(0);
-    server.use(
-      http.post('http://localhost:8080/api/v1/auth/google/link', () =>
-        HttpResponse.json({ code: 200, message: 'Success', data: demoUsers[1] }),
-      ),
-    );
+    outcome = 'other-account';
     fireEvent.click(screen.getByRole('button', { name: 'Synthetic Google link provider' }));
     expect(await screen.findByText('SESSION_CHANGED')).toBeVisible();
     expect(client.getQueryData(['account'])).toEqual(demoUsers[0]);
     expect(session.get()).toBe('synthetic-existing-session');
     expect(signedIn).not.toHaveBeenCalled();
+    outcome = 'linked';
+    fireEvent.click(screen.getByRole('button', { name: 'Synthetic Google link provider' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Synthetic Google link provider' }));
+    expect(await screen.findByText('Google connected')).toBeVisible();
+    expect(client.getQueryData(['account'])).toEqual(demoUsers[0]);
+    expect(client.getQueryData(['projects'])).toEqual({ retained: true });
+    expect(signedIn).not.toHaveBeenCalled();
+    expect(session.get()).toBe('synthetic-existing-session');
+    expect(calls).toBe(3);
+    expect(screen.queryByRole('button', { name: 'Synthetic Google link provider' })).toBeNull();
   });
   it('handles provider load failure and submits the provider credential only to the Gateway', async () => {
     vi.stubEnv('VITE_GOOGLE_CLIENT_ID', 'synthetic-client.apps.googleusercontent.com');

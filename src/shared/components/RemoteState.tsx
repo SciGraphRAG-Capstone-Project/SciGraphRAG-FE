@@ -4,11 +4,13 @@ import { ApiError } from '@/shared/api/client';
 export function RemoteState({
   pending,
   error,
+  errorTitle,
   retry,
   children,
 }: {
   pending?: boolean;
   error?: unknown;
+  errorTitle?: string;
   retry?: () => void;
   children?: ReactNode;
 }) {
@@ -24,7 +26,9 @@ export function RemoteState({
         role="alert"
         showIcon
         type="error"
-        title={error instanceof ApiError ? error.message : 'Unable to load this view.'}
+        title={
+          errorTitle ?? (error instanceof ApiError ? error.message : 'Unable to load this view.')
+        }
         description={
           error instanceof ApiError ? (
             <span>

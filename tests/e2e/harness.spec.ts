@@ -305,6 +305,76 @@ test('Admin stays outside private Projects and removed/blocked scopes stay close
   await route(page, '/exports');
   await expect(page.getByText('This feature is not available yet')).toBeVisible();
 });
+test('Admin manages a Domain and its immutable ontology release', async ({ page }) => {
+  await login(page, 'admin');
+  await route(page, '/admin/domains');
+  await page.getByRole('button', { name: 'New domain' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Domain name', { exact: true }).fill('Biomedical Research');
+  await dialog.getByLabel('Domain code', { exact: true }).fill('BIOMEDICAL');
+  await dialog.getByRole('button', { name: 'Create domain', exact: true }).click();
+  const row = page.getByRole('row').filter({ hasText: 'Biomedical Research' });
+  await expect(row).toContainText('Draft');
+  await row.getByRole('button', { name: 'Activate', exact: true }).click();
+  await dialog.getByRole('button', { name: 'OK', exact: true }).click();
+  await expect(row).toContainText('Active');
+  await expect(dialog).toHaveCount(0);
+  await expect(page.locator('.ant-message-notice')).toHaveCount(0);
+  await page.screenshot({ path: 'artifacts/admin-ui/domains-desktop.png', fullPage: true });
+  await row.getByRole('link', { name: 'Manage ontology' }).click();
+  await expect(page.getByRole('heading', { name: 'Domain ontology', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'New draft' }).click();
+  await dialog.getByLabel('Release version', { exact: true }).fill('1.0');
+  await dialog.getByRole('button', { name: 'Add entity type' }).click();
+  await dialog.getByLabel('Entity 1 code', { exact: true }).fill('METHOD');
+  await dialog.getByLabel('Entity 1 name', { exact: true }).fill('Research method');
+  await dialog.getByRole('button', { name: 'Add relation type' }).click();
+  await dialog.getByLabel('Relation 1 code', { exact: true }).fill('USES');
+  await dialog.getByLabel('Relation 1 name', { exact: true }).fill('Uses');
+  await dialog.getByRole('button', { name: 'Create draft', exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  await page.getByRole('button', { name: 'Publish release' }).click();
+  await dialog.getByRole('button', { name: 'OK', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Deactivate release' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Edit draft' })).toHaveCount(0);
+  await expect(dialog).toHaveCount(0);
+  await expect(page.locator('.ant-message-notice')).toHaveCount(0);
+  await page.screenshot({ path: 'artifacts/admin-ui/ontology-desktop.png', fullPage: true });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole('button', { name: 'Toggle theme' }).click();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  await expect
+    .poll(() => page.evaluate(() => document.documentElement.scrollWidth - innerWidth))
+    .toBeLessThanOrEqual(0);
+  await page.screenshot({ path: 'artifacts/admin-ui/ontology-mobile-dark.png', fullPage: true });
+});
+test('Admin restores a deleted account through its audit event as suspended', async ({ page }) => {
+  await login(page, 'admin');
+  await route(page, '/admin/users');
+  const researcher = page.getByRole('row').filter({ hasText: 'researcher@demo.scigraph.test' });
+  await researcher.getByRole('button', { name: 'Soft delete' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'OK', exact: true }).click();
+  await expect(researcher).toHaveCount(0);
+  await page.getByRole('link', { name: 'Deletion history' }).click();
+  await expect(page.getByRole('heading', { name: 'Audit log', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Restore account', exact: true }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByLabel('Account ID')).toHaveValue(id(2));
+  await dialog.getByRole('button', { name: 'Restore as suspended' }).click();
+  await expect(dialog.getByText('Demo Researcher was restored.')).toBeVisible();
+  await dialog.getByRole('link', { name: 'Review accounts' }).click();
+  await expect(
+    page.getByRole('row').filter({ hasText: 'researcher@demo.scigraph.test' }),
+  ).toContainText('Suspended');
+  await route(page, '/admin/audit');
+  await expect(page.getByRole('cell', { name: 'User restored', exact: true })).toBeVisible();
+  await page.screenshot({ path: 'artifacts/admin-ui/audit-desktop.png', fullPage: true });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect
+    .poll(() => page.evaluate(() => document.documentElement.scrollWidth - innerWidth))
+    .toBeLessThanOrEqual(0);
+  await page.screenshot({ path: 'artifacts/admin-ui/audit-mobile.png', fullPage: true });
+});
 test('mobile navigation, theme and sign-out finish cleanly', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await login(page);

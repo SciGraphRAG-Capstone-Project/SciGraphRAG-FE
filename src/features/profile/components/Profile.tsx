@@ -1,11 +1,12 @@
 import { useConfirmMutation } from '@/shared/hooks/useConfirmMutation';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Alert, Button, Descriptions, Form, Input, Space } from 'antd';
-import { authApi, GoogleAccountLink, useAuth } from '@/features/auth';
+import { authApi, GoogleConnection, useAuth } from '@/features/auth';
 import { PageHeading } from '@/shared/components/PageHeading';
 import { MutationFeedback } from '@/shared/components/MutationFeedback';
+import { RemoteState } from '@/shared/components/RemoteState';
 export function Profile() {
-  const { user } = useAuth();
+  const { user, error, refresh } = useAuth();
   const client = useQueryClient();
   const confirmMutation = useConfirmMutation();
   const update = useMutation({
@@ -16,6 +17,11 @@ export function Profile() {
   return (
     <div className="page-stack">
       <PageHeading title="Your profile" description="Manage your account and session access." />
+      <RemoteState
+        error={error}
+        retry={refresh}
+        errorTitle="Your account details could not be refreshed. Please try again."
+      />
       <section className="surface panel">
         <Form
           key={user?.id}
@@ -44,34 +50,30 @@ export function Profile() {
           ]}
         />
       </section>
-      {user?.status === 'ACTIVE' && (
-        <section className="surface panel">
-          <h2>Link a Google account</h2>
-          <p>
-            Choose the verified Google account with the same email as your profile. Linking adds
-            another way to sign in to this account and keeps your existing Project access.
-          </p>
-          <GoogleAccountLink />
-        </section>
-      )}
+      {user?.status === 'ACTIVE' && <GoogleConnection />}
       <section className="surface panel">
         <h2>Sessions</h2>
         <p>
-          Sign out here to end the current session. Sign out everywhere revokes every session for
-          this account.
+          Sign out here ends this SciGraph session. Sign out everywhere ends your SciGraph sessions
+          on all devices. Your Google account can remain signed in to your browser.
         </p>
         <Space wrap>
-          <Button loading={logout.isPending} onClick={() => logout.mutate(false)}>
+          <Button
+            loading={logout.isPending}
+            disabled={logout.isPending}
+            onClick={() => logout.mutate(false)}
+          >
             Sign out here
           </Button>
           <Button
             danger
             loading={logout.isPending}
+            disabled={logout.isPending}
             onClick={() => {
               void confirmMutation({
                 title: 'Sign out on every device?',
                 content:
-                  'All sessions and previous access tokens for this account will be revoked.',
+                  'You will need to sign in to SciGraph again on every device. Your Google account will stay signed in to your browser.',
                 onOk: () => logout.mutateAsync(true),
               });
             }}

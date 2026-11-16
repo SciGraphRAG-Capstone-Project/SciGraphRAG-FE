@@ -39,9 +39,10 @@ export interface OtpChallenge {
 }
 export interface Domain {
   id: string;
+  parentId?: string | null;
   code: string;
   name: string;
-  status: 'ACTIVE' | 'INACTIVE';
+  status: 'DRAFT' | 'ACTIVE' | 'INACTIVE';
   level: number;
   children: Domain[];
   description?: string;

@@ -43,6 +43,10 @@ const Finding = lazy(() =>
 const Profile = lazy(() => import('@/features/profile').then((m) => ({ default: m.Profile })));
 const Users = lazy(() => import('@/features/admin').then((m) => ({ default: m.UserManagement })));
 const Domains = lazy(() => import('@/features/admin').then((m) => ({ default: m.DomainCatalog })));
+const Ontology = lazy(() =>
+  import('@/features/admin').then((m) => ({ default: m.DomainOntology })),
+);
+const Audit = lazy(() => import('@/features/admin').then((m) => ({ default: m.AuditLog })));
 const NotFound = lazy(() => import('@/pages/NotFound'));
 function PendingFeature() {
   return (
@@ -172,6 +176,22 @@ export function AppRouter() {
           element={
             <RequireAdmin>
               <Domains />
+            </RequireAdmin>
+          }
+        />
+        <Route
+          path="admin/domains/:domainId/ontology"
+          element={
+            <RequireAdmin>
+              <Ontology />
+            </RequireAdmin>
+          }
+        />
+        <Route
+          path="admin/audit"
+          element={
+            <RequireAdmin>
+              <Audit />
             </RequireAdmin>
           }
         />

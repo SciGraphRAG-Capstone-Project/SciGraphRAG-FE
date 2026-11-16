@@ -1,15 +1,16 @@
 import { useConfirmMutation } from '@/shared/hooks/useConfirmMutation';
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button, Form, Input, Modal, Select, Space, Table } from 'antd';
 import type { User } from '@/shared/api/types';
-import { projectApi } from '@/features/project';
 import { PageHeading } from '@/shared/components/PageHeading';
 import { RemoteState } from '@/shared/components/RemoteState';
 import { MutationFeedback } from '@/shared/components/MutationFeedback';
 import { adminApi } from '../api';
 import { StatusTag } from '@/shared/components/StatusTag';
 import { displayLabel } from '@/shared/lib/presentation';
+import { RestoreAccount } from './RestoreAccount';
 export function UserManagement() {
   const client = useQueryClient();
   const confirmMutation = useConfirmMutation();
@@ -28,12 +29,14 @@ export function UserManagement() {
       setSelected(undefined);
       form.resetFields();
       await client.invalidateQueries({ queryKey: ['admin', 'users'] });
+      await client.invalidateQueries({ queryKey: ['admin', 'audit'] });
     },
   });
   const remove = useMutation({
     mutationFn: adminApi.remove,
     onSuccess: async () => {
       await client.invalidateQueries({ queryKey: ['admin', 'users'] });
+      await client.invalidateQueries({ queryKey: ['admin', 'audit'] });
     },
   });
   return (
@@ -41,6 +44,12 @@ export function UserManagement() {
       <PageHeading
         title="Account administration"
         description="Account status and soft deletion are separate from Project membership and scientific authority."
+        actions={
+          <Space wrap>
+            <Link to="/admin/audit?action=USER_SOFT_DELETED&targetType=USER">Deletion history</Link>
+            <RestoreAccount />
+          </Space>
+        }
       />
       <Select
         aria-label="Account status filter"
@@ -152,46 +161,6 @@ export function UserManagement() {
         </Form>
         <MutationFeedback error={change.error} />
       </Modal>
-    </div>
-  );
-}
-export function DomainCatalog() {
-  const query = useQuery({ queryKey: ['domains'], queryFn: projectApi.domains });
-  return (
-    <div className="page-stack">
-      <PageHeading
-        title="Scientific domain catalog"
-        description="Approved research domains guide Project selection and scientific extraction."
-      />
-      <p className="inline-note">
-        Browse scientific domains. Domain editing, ontology publication and recovery actions are not
-        available yet.
-      </p>
-      <RemoteState
-        pending={query.isPending}
-        error={query.error}
-        retry={() => {
-          void query.refetch();
-        }}
-      >
-        <Table
-          className="surface"
-          rowKey="id"
-          dataSource={query.data ?? []}
-          pagination={false}
-          scroll={{ x: 650 }}
-          columns={[
-            { title: 'Domain', dataIndex: 'name' },
-            { title: 'Code', dataIndex: 'code' },
-            {
-              title: 'Status',
-              dataIndex: 'status',
-              render: (value) => <StatusTag value={value} />,
-            },
-            { title: 'Description', dataIndex: 'description' },
-          ]}
-        />
-      </RemoteState>
     </div>
   );
 }

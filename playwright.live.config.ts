@@ -30,6 +30,7 @@ export default defineConfig({
   workers: 1,
   retries: 0,
   reporter: 'list',
+  outputDir: './artifacts/live-browser-tests',
   preserveOutput: 'never',
   testMatch:
     process.env.FE_LIVE_PROJECT_MUTATIONS === 'true'

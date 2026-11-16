@@ -73,10 +73,21 @@ test('real browser creates, edits, inspects members, recycles and restores its o
     ]);
     expect(updated.status()).toBe(200);
 
-    await page.goto(`/projects/${projectId}/members`);
+    const [members, permissions, invitations] = await Promise.all([
+      responseFor('GET', `projects/${projectId}/members`),
+      responseFor('GET', `projects/${projectId}/permissions`),
+      responseFor('GET', `projects/${projectId}/invitations`),
+      page.goto(`/projects/${projectId}/members`),
+    ]);
+    expect(members.status()).toBe(200);
+    expect(permissions.status()).toBe(200);
+    expect(invitations.status()).toBe(200);
     await expect(page.getByRole('heading', { name: 'Members & permissions' })).toBeVisible();
     await expect(page.getByRole('table')).toBeVisible();
-    await expect(page.getByRole('alert')).toHaveCount(0);
+    await expect(page.getByRole('table').getByText('Owner', { exact: true })).toBeVisible();
+    // A Draft has its lifecycle notice; any additional alert is unexpected.
+    await expect(page.getByRole('alert')).toHaveCount(1);
+    await expect(page.getByRole('alert')).toContainText('Draft project');
     await page.goto(`/projects/${projectId}`);
     await page.getByText('Project settings', { exact: true }).click();
     await page.getByRole('button', { name: 'Move to Recycle Bin', exact: true }).click();

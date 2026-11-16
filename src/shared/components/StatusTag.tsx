@@ -7,9 +7,15 @@ import { Tag } from 'antd';
 import { displayLabel } from '@/shared/lib/presentation';
 
 export function StatusTag({ value }: { value: string }) {
-  const success = ['ACTIVE', 'READY', 'ACCEPTED', 'COMPLETED', 'SUCCEEDED', 'APPLIED'].includes(
-    value,
-  );
+  const success = [
+    'ACTIVE',
+    'READY',
+    'ACCEPTED',
+    'COMPLETED',
+    'SUCCEEDED',
+    'APPLIED',
+    'PUBLISHED',
+  ].includes(value);
   const warning = [
     'NEEDS_REVIEW',
     'PARTIALLY_COMPLETED',

@@ -5,6 +5,7 @@ import { ApiError, session } from '@/shared/api/client';
 import { MutationFeedback } from '@/shared/components/MutationFeedback';
 import { authApi } from '../api';
 import { useAuth } from '../model/auth-context';
+import { googleConnection } from '../model/google-connection';
 interface GoogleIdentity {
   initialize(input: {
     client_id: string;
@@ -53,8 +54,11 @@ export function GoogleSignIn({ link = false }: { link?: boolean }) {
       return user;
     },
     onSuccess: (user) => {
-      if (link) client.setQueryData(['account'], user);
-      else auth.signedIn(user);
+      if (link) {
+        if (session.identityVersion() !== identityVersion) return;
+        googleConnection.confirm(identityVersion);
+        client.setQueryData(['account'], user);
+      } else auth.signedIn(user);
     },
     onSettled: () => {
       busy.current = false;
@@ -119,6 +123,15 @@ export function GoogleSignIn({ link = false }: { link?: boolean }) {
       />
       <MutationFeedback
         error={signIn.error}
+        errorTitle={
+          signIn.error instanceof ApiError &&
+          signIn.error.status === 401 &&
+          signIn.error.code === 'INVALID_CREDENTIALS'
+            ? link
+              ? 'Google account linking could not be verified. Try again.'
+              : 'Google sign-in could not be verified. Try again, or use your email and password if you have an existing account.'
+            : undefined
+        }
         success={
           link && signIn.isSuccess && 'Google account linked. You can now sign in with Google.'
         }

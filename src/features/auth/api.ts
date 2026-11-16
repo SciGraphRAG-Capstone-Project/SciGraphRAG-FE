@@ -1,31 +1,39 @@
 import { ApiError, api, session } from '@/shared/api/client';
 import type { Envelope, Session, OtpChallenge, User } from '@/shared/api/types';
-let restoring: Promise<User> | null = null;
-async function signIn(path: string, input: Record<string, string>) {
-  const version = session.identityVersion();
-  const { data } = await api.post<Envelope<Session>>(path, input);
+import { googleConnection } from './model/google-connection';
+type RestoredAccount = { user: User; identityVersion: number };
+let restoring: Promise<RestoredAccount> | null = null;
+function requireCurrentIdentity(version: number) {
   if (session.identityVersion() !== version) throw new ApiError('SESSION_CHANGED', 401);
+}
+async function exchangeSession(
+  path: string,
+  input?: Record<string, string>,
+): Promise<RestoredAccount> {
+  const version = session.identityVersion();
+  const { data } = await api.post<Envelope<Session>>(path, input).catch((error: unknown) => {
+    requireCurrentIdentity(version);
+    throw error;
+  });
+  requireCurrentIdentity(version);
   session.set(data.data.accessToken);
-  return data.data.user;
+  return { user: data.data.user, identityVersion: session.identityVersion() };
 }
 export const authApi = {
   restore() {
-    restoring ??= api
-      .post<Envelope<Session>>('/api/v1/auth/token/refresh')
-      .then(({ data }) => {
-        session.set(data.data.accessToken);
-        return data.data.user;
-      })
-      .finally(() => {
-        restoring = null;
-      });
+    restoring ??= exchangeSession('/api/v1/auth/token/refresh').finally(() => {
+      restoring = null;
+    });
     return restoring;
   },
   async login(input: { email: string; password: string }) {
-    return signIn('/api/v1/auth/login', input);
+    return (await exchangeSession('/api/v1/auth/login', input)).user;
   },
   async google(idToken: string) {
-    return signIn('/api/v1/auth/google', { idToken });
+    const account = await exchangeSession('/api/v1/auth/google', { idToken });
+    requireCurrentIdentity(account.identityVersion);
+    googleConnection.confirm(account.identityVersion);
+    return account.user;
   },
   async linkGoogle(idToken: string) {
     return (await api.post<Envelope<User>>('/api/v1/auth/google/link', { idToken })).data.data;

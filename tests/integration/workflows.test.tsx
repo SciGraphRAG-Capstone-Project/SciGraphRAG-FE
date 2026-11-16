@@ -462,7 +462,7 @@ describe('Account and access UI', () => {
       expect(screen.getByRole('dialog', { name: 'Sign out on every device?' })).toBeVisible(),
     );
   });
-  it('renders Admin account and read-safe domain operations', async () => {
+  it('renders Admin account operations and the editable domain catalog', async () => {
     await authApi.login({ email: demoUsers[3].email, password: 'Research123!' });
     mount(<UserManagement />, { user: demoUsers[3] });
     const buttons = await screen.findAllByRole('button', { name: 'Change status' });
@@ -473,9 +473,7 @@ describe('Account and access UI', () => {
     cleanup();
     mount(<DomainCatalog />);
     expect(await screen.findByText('Computer Science')).toBeVisible();
-    expect(
-      screen.queryByRole('button', { name: /publish|create domain/i }),
-    ).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'New domain' })).toBeVisible();
   });
   it('denies system and Project permission escalation', () => {
     mount(

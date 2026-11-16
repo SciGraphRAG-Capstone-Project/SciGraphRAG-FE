@@ -322,7 +322,7 @@ describe('application wiring and session isolation', { timeout: 90000 }, () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('RESOURCE_NOT_FOUND');
     expect(screen.queryByRole('button', { name: 'Edit project' })).not.toBeInTheDocument();
   });
-  it('loads Admin routes, soft-deletes an account and renders read-only Domains', async () => {
+  it('loads Admin routes, soft-deletes an account and renders the Domain catalog', async () => {
     await mount('admin');
     await route('/admin/users', 'Account administration');
     fireEvent.click((await screen.findAllByRole('button', { name: 'Soft delete' }))[2]);

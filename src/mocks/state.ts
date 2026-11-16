@@ -2,6 +2,7 @@ import type { Batch, ProjectPaper } from '@/entities/paper/types';
 import type { Invitation, Membership, Project } from '@/entities/project/types';
 import type { User } from '@/shared/api/types';
 import type { GraphBuild } from '@/features/job/types';
+import type { AuditEvent, DomainOntologyData } from '@/features/admin';
 import {
   assertionFixtures,
   buildFixture,
@@ -24,6 +25,10 @@ function initial() {
     tokens: new Set<string>(),
     users: structuredClone(demoUsers),
     domains: [structuredClone(domain)],
+    deletedUsers: new Map<string, User>(),
+    auditEvents: [] as AuditEvent[],
+    ontologies: new Map<string, DomainOntologyData[]>(),
+    ontologyIds: new Map<string, string>(),
     // Explicit provider doubles only; no real Google credentials or JWT validation in MSW.
     googleCredentials: new Map(
       demoUsers.map((user, i) => [
