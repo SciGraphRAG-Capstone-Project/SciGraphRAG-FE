@@ -106,7 +106,10 @@ describe('Admin Domain catalog', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Edit Life Sciences' }));
     expect(screen.getByRole('spinbutton', { name: 'Display order' })).toHaveValue('');
     submit('Save domain');
-    expect(await screen.findByText('Enter the intended display order.')).toBeVisible();
+    await waitFor(() =>
+      expect(screen.getByText('Enter the intended display order.')).toBeVisible(),
+    );
+    expect(mockState.auditEvents.some((event) => event.action === 'DOMAIN_UPDATED')).toBe(false);
     fill('Display order', '4');
     fill('Domain name', 'Life Science');
     submit('Save domain');

@@ -138,8 +138,11 @@ describe('application wiring and session isolation', { timeout: 90000 }, () => {
       for (const [path, heading] of screens.slice(group * 5, (group + 1) * 5))
         await route(path, heading);
       if (group !== 2) return;
-      await route(`${project}/communities`);
-      expect(await screen.findByText('This feature is not available yet')).toBeVisible();
+      for (const path of ['/communities', `${project}/communities`]) {
+        await route(path);
+        expect(await within(screen.getByRole('main')).findByText('Page not found')).toBeVisible();
+        expect(screen.queryByText('This feature is not available yet')).not.toBeInTheDocument();
+      }
       await route(`${project}/exports`);
       expect(await screen.findByText('This feature is not available yet')).toBeVisible();
       await route('/billing');

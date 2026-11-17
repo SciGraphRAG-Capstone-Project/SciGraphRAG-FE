@@ -1,4 +1,4 @@
-import { api } from '@/shared/api/client';
+import { api, commandHeaders } from '@/shared/api/client';
 import type { Domain, Envelope, Page, User } from '@/shared/api/types';
 import type {
   AuditFilters,
@@ -23,11 +23,7 @@ export const adminApi = {
     return (await api.get<Envelope<Domain[]>>(domainsPath)).data.data;
   },
   async createDomain(input: CreateDomainInput, key: string) {
-    return (
-      await api.post<Envelope<Domain>>(domainsPath, input, {
-        headers: { 'Idempotency-Key': key },
-      })
-    ).data.data;
+    return (await api.post<Envelope<Domain>>(domainsPath, input, commandHeaders(key))).data.data;
   },
   async updateDomain(id: string, input: DomainInput) {
     return (await api.patch<Envelope<Domain>>(domainPath(id), input)).data.data;
@@ -44,9 +40,11 @@ export const adminApi = {
   },
   async createRelease(id: string, input: OntologyInput, key: string) {
     return (
-      await api.post<Envelope<DomainOntology>>(`${domainPath(id)}/ontology/releases`, input, {
-        headers: { 'Idempotency-Key': key },
-      })
+      await api.post<Envelope<DomainOntology>>(
+        `${domainPath(id)}/ontology/releases`,
+        input,
+        commandHeaders(key),
+      )
     ).data.data;
   },
   async updateRelease(id: string, input: OntologyInput) {

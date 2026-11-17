@@ -26,7 +26,6 @@ export function routeTitle(pathname: string): string {
     login: 'Sign in',
     register: 'Create account',
     'verify-email': 'Verify email',
-    communities: 'Feature unavailable',
     exports: 'Feature unavailable',
   };
   if (normalized.startsWith('/project-invitations/')) return 'Project invitation';

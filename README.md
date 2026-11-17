@@ -1,10 +1,10 @@
 # SciGraph frontend
 
-React/TypeScript FE-WEB implementation aligned with the sibling Harness at `0f1b0a4` (11 November 2026) for Auth/Project FE-101. Scope: the application shell, Gateway client, mocks and UI in this repository. Backend repositories are not modified.
+React/TypeScript FE-WEB implementation aligned with the sibling Harness at `4a4c9de` (17 November 2026), HTTP contract `2.5.1-draft`. Scope: the application shell, Gateway client, mocks and UI in this repository. Backend repositories are not modified.
 
-The latest Harness `6443614` also approves Admin Domain/Ontology lifecycle, account restoration and audit logs. These frontend screens are implemented; see [Admin implementation and verification](docs/admin-ui-implementation.md) for their provider limits and test evidence.
+The Harness approves Admin Domain/Ontology lifecycle, account restoration and audit logs. These frontend screens are implemented; see [Admin implementation and verification](docs/admin-ui-implementation.md) for their provider limits and test evidence. The latest pull removes F17 Community/Trend analysis; its old URLs now return Page not found.
 
-For the current Auth/Profile integration issues and requested backend actions, send [the 16 November BE handoff](docs/backend-handoff-2026-11-16.md). It distinguishes verified Profile/CORS/validation gaps, the user's reported Google sign-in success, and the passing two-session logout-all check.
+For current integration results and requested backend actions, send [the 17 November pull alignment report](docs/pull-alignment-2026-11-17.md). Command CORS now passes live checks; Profile, registration validation, catalog readiness and missing providers remain separate gaps. Google investigation is deferred as requested by the team.
 
 ## Run
 
@@ -43,7 +43,7 @@ Vite configuration is embedded during the build, so rebuild the image when it ch
 - Account/profile/session controls, Admin account status/deletion/restoration, Domain catalog editing, versioned Ontology drafts/publication, audit filters/pagination and visible jobs. System Admin does not inherit access to private Projects.
 - Research-focused navigation, responsive paper lists, a graph source inspector, readable scientific statuses, loading/error/denied/empty states, keyboard alternatives to graph interaction, and persistent light/dark themes.
 
-Plans, payments, subscriptions, AI Credits, quotas, Topic Profiles and Corpus screens have been removed. Community analysis and graph exports stay closed pending their Harness decisions. Remaining contract gaps and verification limits are recorded in [implementation status](docs/frontend-harness-status.md).
+Plans, payments, subscriptions, AI Credits, quotas, Topic Profiles, Corpus screens and Community/Trend analysis (F17) have been removed. Graph exports stay closed pending the F26 Harness decision. Remaining contract gaps and verification limits are recorded in [implementation status](docs/frontend-harness-status.md).
 
 ## Checks
 
@@ -60,7 +60,7 @@ Browser tests start the mock development server. They verify FE behavior with co
 
 For the separate real-Gateway authentication smoke test, follow [live browser verification](docs/live-browser-verification.md). The command requires an explicit Gateway origin and dedicated account; it never starts MSW. See [backend alignment](docs/backend-alignment.md#integration-handoff) for the remaining integration dependencies.
 
-The [live API status](docs/live-api-status.md) records the earlier 35-operation HTTP checks and the latest 48-operation inventory on backend `2d52a38`. Auth and Admin user-list browser checks pass. Use the browser-compatible `http://localhost:8080` API alias with FE `localhost:5173`; the supplied `127.0.0.1:8080` address is reachable but fails Strict-cookie restoration from that FE origin. Browser Project commands still need BE to allow `Idempotency-Key`. Google origin authorization, Gateway deployment and provider gaps remain. An opt-in `npm run verify:api:live` probe provides repeatable sanitized HTTP diagnostics.
+The [current pull alignment report](docs/pull-alignment-2026-11-17.md) records HTTP observations for all 48 published Core operations on backend `7ef51fa`. Real browser Auth and disposable Draft journeys pass, including the corrected command CORS. Use `http://localhost:8080` with FE `localhost:5173` for the Strict refresh cookie. These local Core checks do not establish deployed Gateway or scientific workflow acceptance. The opt-in `npm run verify:api:live` probe provides sanitized success/denial/validation observations and returns nonzero while integration gaps remain.
 
 The latest [verification results](docs/frontend-harness-status.md#verification-and-limits) distinguish the FE-101 Auth/Project verification from earlier FE-001 container checks.
 

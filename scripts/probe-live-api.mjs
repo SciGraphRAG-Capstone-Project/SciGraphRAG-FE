@@ -31,7 +31,8 @@ const report = {
     'Rejected requests establish negative-path coverage, not successful feature acceptance.',
     'No emails are sent, no Google identity is linked, and no existing Project or member is changed.',
     'Successful collaboration requires a second verified account and approved transfer policy.',
-    'Admin mutations are tested only for denial to a Researcher and target nonexistent IDs.',
+    'Admin reads and identifier-based mutations are tested for Researcher denial with nonexistent target IDs.',
+    'Domain creation uses an invalid body to avoid writing a global catalog that cannot be deleted.',
   ],
 };
 const cookies = new Map();
@@ -152,6 +153,45 @@ try {
   );
   await call('DELETE', `/api/v1/admin/users/${absentUser}`, '/api/v1/admin/users/{userId}', [403]);
 
+  const absentDomain = randomUUID();
+  const adminDomains = '/api/v1/admin/research-domains';
+  const domainRoot = `${adminDomains}/${absentDomain}`;
+  const domainTemplate = `${adminDomains}/{domainId}`;
+  const releaseRoot = `${domainRoot}/ontology/fe-probe`;
+  const releaseTemplate = `${domainTemplate}/ontology/{releaseVersion}`;
+  const domainInput = { code: 'FE_PROBE', name: 'Diagnostic only', displayOrder: 0 };
+  const releaseInput = { releaseVersion: 'fe-probe', entityTypes: [], relationTypes: [] };
+  // A valid create could leave permanent global catalog data if authorization regressed.
+  await call('POST', adminDomains, adminDomains, [422], {
+    body: { ...domainInput, code: '', status: 'DRAFT' },
+    headers: { 'Idempotency-Key': randomUUID() },
+  });
+  for (const [method, path, template, body] of [
+    ['GET', adminDomains, adminDomains],
+    ['PATCH', domainRoot, domainTemplate, domainInput],
+    ['PATCH', `${domainRoot}/status`, `${domainTemplate}/status`, { status: 'INACTIVE' }],
+    ['GET', `${domainRoot}/ontology`, `${domainTemplate}/ontology`],
+    [
+      'POST',
+      `${domainRoot}/ontology/releases`,
+      `${domainTemplate}/ontology/releases`,
+      releaseInput,
+    ],
+    ['PUT', releaseRoot, releaseTemplate, releaseInput],
+    ['DELETE', releaseRoot, releaseTemplate],
+    ['POST', `${releaseRoot}/publish`, `${releaseTemplate}/publish`],
+    ['PATCH', `${releaseRoot}/status`, `${releaseTemplate}/status`, { status: 'INACTIVE' }],
+    ['POST', `/api/v1/admin/users/${absentUser}/restore`, '/api/v1/admin/users/{userId}/restore'],
+    ['GET', '/api/v1/admin/audit-events', '/api/v1/admin/audit-events'],
+  ])
+    await call(method, path, template, [403], {
+      body,
+      ...(method === 'POST' &&
+        path.endsWith('/ontology/releases') && {
+          headers: { 'Idempotency-Key': randomUUID() },
+        }),
+    });
+
   const preflight = await call('OPTIONS', '/api/v1/projects', '/api/v1/projects', [200], {
     bearer: false,
     headers: {
@@ -164,7 +204,27 @@ try {
     preflight.response.headers.get('access-control-allow-headers')?.toLowerCase() ?? '';
   check(
     'Browser commands allow Idempotency-Key',
-    allowed.split(/\s*,\s*/).includes('idempotency-key'),
+    ['authorization', 'content-type', 'idempotency-key', 'x-correlation-id'].every((header) =>
+      allowed.split(/\s*,\s*/).includes(header),
+    ),
+  );
+  check(
+    'Command CORS preserves the exact trusted origin and credentials',
+    preflight.response.headers.get('access-control-allow-origin') === 'http://localhost:5173' &&
+      preflight.response.headers.get('access-control-allow-credentials') === 'true',
+  );
+  const untrustedPreflight = await call('OPTIONS', '/api/v1/projects', '/api/v1/projects', [403], {
+    bearer: false,
+    headers: {
+      Origin: 'http://127.0.0.1:5173',
+      'Access-Control-Request-Method': 'POST',
+      'Access-Control-Request-Headers':
+        'authorization,content-type,idempotency-key,x-correlation-id',
+    },
+  });
+  check(
+    'Unapproved command origins are not granted credentialed CORS',
+    !untrustedPreflight.response.headers.has('access-control-allow-origin'),
   );
   await call('GET', '/api/v1/projects?page=0&size=20', '/api/v1/projects', [200]);
   projectName = `FE API verification ${randomUUID()}`;
@@ -320,15 +380,19 @@ try {
       );
     }
   }
-  const failures =
-    report.operations.filter(({ passed }) => !passed).length +
-    report.checks.filter(({ passed }) => !passed).length;
   const unique = new Set(
     report.operations
       .filter(({ method }) => method !== 'OPTIONS')
       .map(({ method, path }) => `${method} ${path}`),
   );
   report.unprobedOperations = available.filter((operation) => !unique.has(operation));
+  check(
+    'All published operations have an HTTP observation',
+    available.length > 0 && report.unprobedOperations.length === 0,
+  );
+  const failures =
+    report.operations.filter(({ passed }) => !passed).length +
+    report.checks.filter(({ passed }) => !passed).length;
   report.summary = {
     reachedImplementedOperations: available.filter((operation) => unique.has(operation)).length,
     availableOperations: available.length,

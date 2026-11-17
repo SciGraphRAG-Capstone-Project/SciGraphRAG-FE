@@ -48,7 +48,7 @@ const Ontology = lazy(() =>
 );
 const Audit = lazy(() => import('@/features/admin').then((m) => ({ default: m.AuditLog })));
 const NotFound = lazy(() => import('@/pages/NotFound'));
-function PendingFeature() {
+function PendingExport() {
   return (
     <Unavailable
       title="This feature is not available yet"
@@ -157,8 +157,7 @@ export function AppRouter() {
               </ProjectAccess>
             }
           />
-          <Route path="communities" element={<PendingFeature />} />
-          <Route path="exports" element={<PendingFeature />} />
+          <Route path="exports" element={<PendingExport />} />
         </Route>
         <Route path="profile" element={<Profile />} />
         <Route path="invitations" element={<Invitations />} />
@@ -208,8 +207,7 @@ export function AppRouter() {
             <Route key={path} path={path} element={<Navigate to="/projects" replace />} />
           ),
         )}
-        <Route path="communities" element={<PendingFeature />} />
-        <Route path="exports" element={<PendingFeature />} />
+        <Route path="exports" element={<PendingExport />} />
         <Route path="*" element={<NotFound />} />
       </Route>
     </Routes>

@@ -300,8 +300,12 @@ test('Admin stays outside private Projects and removed/blocked scopes stay close
   await expect(page.getByRole('button', { name: 'Change status' }).first()).toBeVisible();
   await route(page, '/billing');
   await expect(page.getByRole('main').getByText('Page not found')).toBeVisible();
-  await route(page, '/communities');
-  await expect(page.getByText('This feature is not available yet')).toBeVisible();
+  for (const path of ['/communities', `${project}/communities`]) {
+    await route(page, path);
+    await expect(page.getByRole('main').getByText('Page not found')).toBeVisible();
+    await expect(page.getByText('This feature is not available yet')).toHaveCount(0);
+    await expect(page).toHaveTitle('SciGraph — Page not found');
+  }
   await route(page, '/exports');
   await expect(page.getByText('This feature is not available yet')).toBeVisible();
 });
