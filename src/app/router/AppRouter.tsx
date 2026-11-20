@@ -8,6 +8,9 @@ import { Unavailable } from '@/shared/components/RemoteState';
 const Login = lazy(() => import('@/features/auth').then((m) => ({ default: m.Login })));
 const Register = lazy(() => import('@/features/auth').then((m) => ({ default: m.Register })));
 const VerifyEmail = lazy(() => import('@/features/auth').then((m) => ({ default: m.VerifyEmail })));
+const ForgotPassword = lazy(() =>
+  import('@/features/auth').then((m) => ({ default: m.ForgotPassword })),
+);
 const Projects = lazy(() => import('@/features/project').then((m) => ({ default: m.ProjectList })));
 const Project = lazy(() =>
   import('@/features/project').then((m) => ({ default: m.ProjectDetail })),
@@ -63,6 +66,7 @@ export function AppRouter() {
         <Route path="login" element={<Login />} />
         <Route path="register" element={<Register />} />
         <Route path="verify-email" element={<VerifyEmail />} />
+        <Route path="forgot-password" element={<ForgotPassword />} />
       </Route>
       <Route
         element={

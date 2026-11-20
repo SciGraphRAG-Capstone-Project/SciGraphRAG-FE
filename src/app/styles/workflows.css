@@ -856,3 +856,70 @@ summary:focus-visible {
 .admin-domain-table .status-tag {
   white-space: nowrap;
 }
+.invitation-page .page-heading,
+.invitation-card {
+  width: 100%;
+  max-width: 680px;
+  margin-inline: auto;
+}
+.invitation-card {
+  padding: clamp(24px, 5vw, 40px);
+}
+.invitation-symbol {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  margin-bottom: 24px;
+  border-radius: 12px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 23px;
+}
+.invitation-account {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 16px;
+  margin-block: 24px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-subtle);
+}
+.invitation-account > div {
+  flex: 1;
+  min-width: min(100%, 180px);
+}
+.invitation-account span.small,
+.invitation-account strong {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.invitation-account > .anticon {
+  color: var(--accent);
+  font-size: 20px;
+}
+.invitation-card .ant-alert {
+  margin-block: 20px;
+}
+.invitation-actions {
+  margin-top: 12px;
+}
+.invitation-footnote {
+  margin-block: 24px;
+}
+.invitation-result {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 16px;
+}
+.invitation-result h2,
+.invitation-result p {
+  margin: 0;
+}
+.invitation-result-icon {
+  color: var(--accent);
+  font-size: 32px;
+}

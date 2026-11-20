@@ -58,7 +58,8 @@ function submit(name: string) {
   fireEvent.submit((root ? within(root) : screen).getByRole('button', { name }).closest('form')!);
 }
 async function confirm() {
-  fireEvent.click(await screen.findByRole('button', { name: 'OK' }));
+  const dialog = await screen.findByRole('dialog');
+  fireEvent.click(within(dialog).getByRole('button', { name: 'OK' }));
 }
 async function choose(label: string, option: string) {
   const input = screen.getByRole('combobox', { name: label });
@@ -92,6 +93,12 @@ function ontologyPage() {
   );
 }
 describe('Admin Domain catalog', () => {
+  it('preserves the server display order when editing metadata', async () => {
+    mockState.domains[0].displayOrder = 42;
+    mount(<DomainCatalog />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit Computer Science' }));
+    expect(screen.getByLabelText('Display order')).toHaveValue('42');
+  });
   it('creates a draft, filters it, and explicitly edits metadata and display order', async () => {
     mount(<DomainCatalog />);
     expect(await screen.findByText('Computer Science')).toBeVisible();
@@ -104,7 +111,8 @@ describe('Admin Domain catalog', () => {
     await choose('Domain status filter', 'Draft');
     expect(screen.queryByText('Computer Science')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Edit Life Sciences' }));
-    expect(screen.getByRole('spinbutton', { name: 'Display order' })).toHaveValue('');
+    expect(screen.getByRole('spinbutton', { name: 'Display order' })).toHaveValue('0');
+    fill('Display order', '');
     submit('Save domain');
     await waitFor(() =>
       expect(screen.getByText('Enter the intended display order.')).toBeVisible(),
@@ -183,6 +191,40 @@ describe('Admin Domain catalog', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });
 });
+
+describe('New administration lists', () => {
+  it('lists deleted users and restores a selected account as suspended', async () => {
+    await adminApi.remove(demoUsers[1].id);
+    mount(<UserManagement />);
+    fireEvent.click(screen.getByRole('tab', { name: 'Deleted accounts' }));
+    const cell = await screen.findByText(demoUsers[1].email);
+    const row = cell.closest('tr')!;
+    expect(within(row).queryByRole('button', { name: 'Change status' })).not.toBeInTheDocument();
+    expect(within(row).queryByRole('button', { name: 'Soft delete' })).not.toBeInTheDocument();
+    fireEvent.click(within(row).getByRole('button', { name: 'Restore account' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByLabelText('Account ID')).toHaveValue(demoUsers[1].id);
+    fireEvent.submit(
+      within(dialog).getByRole('button', { name: 'Restore as suspended' }).closest('form')!,
+    );
+    await waitFor(() => expect(mockState.deletedUsers.has(demoUsers[1].id)).toBe(false));
+    fireEvent.click(screen.getByRole('tab', { name: 'Current accounts' }));
+    const restored = await screen.findByText(demoUsers[1].email);
+    expect(restored.closest('tr')).toHaveTextContent('Suspended');
+  });
+  it('selects historical versions from the API without making published definitions editable', async () => {
+    const published = seedRelease('PUBLISHED');
+    mockState.ontologies
+      .get(domain.id)!
+      .push({ ...published, releaseVersion: '2.0', releaseStatus: 'DRAFT' });
+    ontologyPage();
+    fireEvent.click(await screen.findByRole('button', { name: '1.0' }));
+    expect(await screen.findByText('Release 1.0')).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Edit draft' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '2.0' }));
+    expect(await screen.findByRole('button', { name: 'Edit draft' })).toBeVisible();
+  });
+});
 describe('Admin ontology lifecycle', () => {
   it('creates a versioned draft with entity/relation fields and can cancel changes', async () => {
     ontologyPage();
@@ -234,12 +276,21 @@ describe('Admin ontology lifecycle', () => {
   it('looks up versions, returns to latest, and deletes only an unpublished draft', async () => {
     seedRelease();
     ontologyPage();
-    await screen.findByRole('button', { name: 'Edit draft' });
-    fill('Release version', 'missing');
-    submit('Load release');
+    const initialRelease = (await screen.findByText('Release 1.0')).closest<HTMLElement>(
+      '.ant-card',
+    )!;
+    expect(within(initialRelease).getByRole('button', { name: 'Edit draft' })).toBeVisible();
+    const lookup = screen.getByLabelText('Release version').closest('form')!;
+    fireEvent.change(within(lookup).getByLabelText('Release version'), {
+      target: { value: 'missing' },
+    });
+    fireEvent.submit(lookup);
     expect(await screen.findByText('Release “missing” was not found.')).toBeVisible();
-    fireEvent.click(screen.getByRole('button', { name: 'Latest release' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Delete draft' }));
+    fireEvent.click(within(lookup).getByRole('button', { name: 'Latest release' }));
+    const selectedRelease = (await screen.findByText('Release 1.0')).closest<HTMLElement>(
+      '.ant-card',
+    )!;
+    fireEvent.click(within(selectedRelease).getByRole('button', { name: 'Delete draft' }));
     await confirm();
     expect(
       await screen.findByText('No ontology release is available for this domain.'),

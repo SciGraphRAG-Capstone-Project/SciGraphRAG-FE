@@ -89,6 +89,7 @@ export const domain: Domain = {
   name: 'Computer Science',
   status: 'ACTIVE',
   level: 0,
+  displayOrder: 0,
   children: [],
   description: 'Synthetic catalog entry for frontend development.',
 };

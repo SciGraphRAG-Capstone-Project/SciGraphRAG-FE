@@ -134,7 +134,7 @@ try {
 const manifest = {
   generator: 'scigraphrag-harness-captures-v2',
   date,
-  baseline: 'Harness bb03259',
+  baseline: arg('harness-ref') ? `Harness ${arg('harness-ref')}` : 'Harness baseline not supplied',
   mode: 'MSW synthetic fixtures; no real backend',
   flowGroups,
   images,

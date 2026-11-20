@@ -44,6 +44,7 @@ export interface Domain {
   name: string;
   status: 'DRAFT' | 'ACTIVE' | 'INACTIVE';
   level: number;
+  displayOrder: number;
   children: Domain[];
   description?: string;
 }

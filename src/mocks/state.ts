@@ -65,6 +65,7 @@ function initial() {
     verified: new Set(demoUsers.map((user) => user.email)),
     passwords: new Map(demoUsers.map((user) => [user.email, 'Research123!'])),
     otpExpires: new Map<string, number>(),
+    passwordResetExpires: new Map<string, number>(),
   };
 }
 export let mockState = initial();

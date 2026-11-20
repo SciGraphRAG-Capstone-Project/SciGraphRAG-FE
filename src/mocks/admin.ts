@@ -94,6 +94,8 @@ export function adminMock(request: Request, body: Record<string, unknown>) {
         size,
       ),
     );
+  if (path === '/api/v1/admin/users/deleted' && method === 'GET')
+    return ok(pageOf([...db.deletedUsers.values()], page, size));
   const userMatch = path.match(/^\/api\/v1\/admin\/users\/([^/]+)(?:\/(status|restore))?$/);
   if (userMatch) {
     const id = decodeURIComponent(userMatch[1]);
@@ -158,6 +160,7 @@ export function adminMock(request: Request, body: Record<string, unknown>) {
         status: body.status as Domain['status'],
         parentId: parent?.id,
         level: parent ? parent.level + 1 : 0,
+        displayOrder: Number(body.displayOrder),
         description: body.description as string | undefined,
         children: [],
       };
@@ -195,6 +198,7 @@ export function adminMock(request: Request, body: Record<string, unknown>) {
         code: body.code,
         name: body.name,
         description: body.description,
+        displayOrder: Number(body.displayOrder),
         parentId: parent?.id,
         level: parent ? parent.level + 1 : 0,
       });
@@ -213,6 +217,7 @@ export function adminMock(request: Request, body: Record<string, unknown>) {
       return ok(domain);
     }
     const releases = db.ontologies.get(domain.id) ?? [];
+    if (tail === '/ontology/releases' && method === 'GET') return ok([...releases].reverse());
     function releaseId(version: string) {
       const key = `${domain!.id}:${version}`;
       if (!db.ontologyIds.has(key)) db.ontologyIds.set(key, crypto.randomUUID());

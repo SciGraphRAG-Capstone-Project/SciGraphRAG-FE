@@ -35,6 +35,14 @@ export function Login() {
         <h1>Sign in to SciGraph</h1>
         <p className="muted">Continue your research with your team.</p>
       </div>
+      {typeof location.state === 'object' && location.state?.passwordChanged === true && (
+        <Alert
+          type="success"
+          showIcon
+          title="Password changed. Sign in with your new password."
+          description="All previous SciGraph sessions have ended."
+        />
+      )}
       <Form
         form={form}
         layout="vertical"
@@ -67,6 +75,7 @@ export function Login() {
             : undefined
         }
       />
+      <Link to="/forgot-password">Forgot password?</Link>
       {login.error instanceof ApiError && login.error.code === 'EMAIL_NOT_VERIFIED' && (
         <Button
           onClick={() => {

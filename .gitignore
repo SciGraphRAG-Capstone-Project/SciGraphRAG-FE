@@ -156,3 +156,6 @@ test-results/
 # Generated artifacts
 /artifacts/
 
+# Local documentation and reports
+/docs/
+

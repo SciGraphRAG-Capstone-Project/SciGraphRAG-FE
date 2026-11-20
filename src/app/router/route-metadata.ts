@@ -18,7 +18,7 @@ export function routeTitle(pathname: string): string {
     curation: 'Scientific review',
     findings: 'Research findings',
     profile: 'Your profile',
-    invitations: 'Invitation help',
+    invitations: 'Join a project',
     users: 'Account administration',
     domains: 'Domain catalog',
     audit: 'Audit log',
@@ -26,6 +26,7 @@ export function routeTitle(pathname: string): string {
     login: 'Sign in',
     register: 'Create account',
     'verify-email': 'Verify email',
+    'forgot-password': 'Reset password',
     exports: 'Feature unavailable',
   };
   if (normalized.startsWith('/project-invitations/')) return 'Project invitation';

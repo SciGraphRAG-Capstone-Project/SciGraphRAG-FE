@@ -108,7 +108,7 @@ export function createApiClient(gatewayOrigin: string): AxiosInstance {
     }
     if (
       session.get() &&
-      !/^\/api\/v1\/auth\/(?:login|register|google|token\/refresh|email-verifications\/(?:confirm|resend))$/.test(
+      !/^\/api\/v1\/auth\/(?:login|register|google|token\/refresh|password-reset\/(?:request|confirm)|email-verifications\/(?:confirm|resend))$/.test(
         pathname,
       )
     ) {

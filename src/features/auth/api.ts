@@ -56,6 +56,21 @@ export const authApi = {
   async profile(displayName: string) {
     return (await api.patch<Envelope<User>>('/api/v1/users/me', { displayName })).data.data;
   },
+  async requestPasswordReset(email: string) {
+    await api.post('/api/v1/auth/password-reset/request', { email });
+  },
+  async resetPassword(input: { email: string; otp: string; newPassword: string }) {
+    const version = session.identityVersion();
+    await api.post('/api/v1/auth/password-reset/confirm', input);
+    requireCurrentIdentity(version);
+    session.set(null);
+  },
+  async changePassword(input: { currentPassword: string; newPassword: string }) {
+    const version = session.identityVersion();
+    await api.post('/api/v1/auth/password/change', input);
+    requireCurrentIdentity(version);
+    session.set(null);
+  },
   async logout(all: boolean) {
     await api.post(`/api/v1/auth/${all ? 'logout-all' : 'logout'}`);
     session.set(null);

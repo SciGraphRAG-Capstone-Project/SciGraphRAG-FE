@@ -13,7 +13,7 @@ import { AuthContext } from '@/features/auth/model/auth-context';
 import { authApi } from '@/features/auth/api';
 import { ProjectContext, type Project } from '@/entities/project';
 import { ProjectList, ProjectDetail } from '@/features/project/components/Projects';
-import { ProjectMembers, Invitations } from '@/features/project/components/Members';
+import { ProjectMembers, Invitations } from '@/features/project';
 import { PaperLibrary } from '@/features/paper/components/PaperLibrary';
 import { PaperDetail } from '@/features/paper/components/PaperDetail';
 import { PaperContent } from '@/features/paper/components/PaperContent';
@@ -207,12 +207,11 @@ describe('Project and membership UI', () => {
     await fill('Invitee email', 'collaborator@example.test');
     await submit('Send invitation');
     expect(await screen.findByText('Invitation created.')).toBeVisible();
-    expect(await screen.findByText(/collaborator@example.test · RESEARCHER/)).toBeVisible();
+    expect(await screen.findByRole('cell', { name: 'collaborator@example.test' })).toBeVisible();
     expect(screen.queryByRole('button', { name: /resend/i })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Revoke' }));
-    expect(
-      await screen.findByText(/collaborator@example.test · RESEARCHER · REVOKED/),
-    ).toBeVisible();
+    fireEvent.click(await screen.findByRole('button', { name: 'Revoke invitation' }));
+    expect(await screen.findByText('Revoked', { exact: true })).toBeVisible();
   });
   it('does not expose owner controls to a Researcher and allows confirmed leave', async () => {
     await authApi.login({ email: demoUsers[1].email, password: 'Research123!' });
@@ -227,9 +226,9 @@ describe('Project and membership UI', () => {
       expect(screen.getByRole('dialog', { name: 'Leave this Project?' })).toBeVisible(),
     );
   });
-  it('offers invitation-link guidance rather than a fabricated inbox', () => {
+  it('offers invitation link or code entry without a fabricated inbox', () => {
     mount(<Invitations />);
-    expect(screen.getByText('Open the invitation link from your email')).toBeVisible();
+    expect(screen.getByLabelText('Invitation link or code')).toBeVisible();
   });
 });
 // Curation dialogs include several async Select/Form steps under V8/JSDOM.

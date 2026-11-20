@@ -1,14 +1,15 @@
 import { useConfirmMutation } from '@/shared/hooks/useConfirmMutation';
 import { useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, Button, Form, Input, Modal, Pagination, Select, Space, Table, Tag } from 'antd';
+import { Alert, Button, Empty, Form, Input, Modal, Select, Space, Table, Tag } from 'antd';
 import {
   can,
   writable,
   type Membership,
   type PermissionCode,
   type PermissionOverride,
+  type Invitation,
 } from '@/entities/project/types';
 import { PageHeading } from '@/shared/components/PageHeading';
 import { RemoteState } from '@/shared/components/RemoteState';
@@ -28,6 +29,7 @@ export function ProjectMembers() {
   const [memberPage, setMemberPage] = useState(0);
   const [invitationPage, setInvitationPage] = useState(0);
   const [inviteForm] = Form.useForm<{ email: string; role: 'RESEARCHER' | 'CURATOR' }>();
+  const invitationRole = Form.useWatch('role', inviteForm) ?? 'RESEARCHER';
   const [overrideForm] = Form.useForm<{
     permissions: Partial<
       Record<PermissionCode, { effect?: 'INHERIT' | 'ALLOW' | 'DENY'; reason?: string }>
@@ -57,6 +59,7 @@ export function ProjectMembers() {
       projectApi.invite(project.id, input, key),
     async () => {
       inviteForm.resetFields();
+      setInvitationPage(0);
       await invalidate();
     },
   );
@@ -233,57 +236,116 @@ export function ProjectMembers() {
               form={inviteForm}
               layout="vertical"
               initialValues={{ role: 'RESEARCHER' }}
-              onFinish={(values) => invite.mutate(values)}
-              disabled={!editable}
+              onFinish={(values) => invite.mutate({ ...values, email: values.email.trim() })}
+              onValuesChange={() => invite.reset()}
+              disabled={!editable || invite.isPending}
             >
               <Form.Item
                 label="Invitee email"
                 name="email"
                 rules={[{ required: true, type: 'email', max: 254 }]}
               >
-                <Input />
+                <Input autoComplete="email" placeholder="colleague@university.edu" />
               </Form.Item>
               <Form.Item label="Project role" name="role" rules={[{ required: true }]}>
                 <Select
-                  options={['RESEARCHER', 'CURATOR'].map((value) => ({ value, label: value }))}
+                  options={['RESEARCHER', 'CURATOR'].map((value) => ({
+                    value,
+                    label: displayLabel(value),
+                  }))}
                 />
               </Form.Item>
+              <p className="small muted">
+                {invitationRole === 'CURATOR'
+                  ? 'Curators review scientific results and curate the graph. Access follows Project permissions.'
+                  : 'Researchers explore the literature and investigate connections. Access follows Project permissions.'}
+              </p>
               <Button type="primary" htmlType="submit" loading={invite.isPending}>
                 Send invitation
               </Button>
             </Form>
-            <MutationFeedback
-              error={invite.error}
-              success={invite.isSuccess && 'Invitation created.'}
-            />
+            <MutationFeedback error={invite.error} />
+            {invite.isSuccess && (
+              <Alert
+                role="status"
+                showIcon
+                type="success"
+                title="Invitation created."
+                description={`${invite.data.email} can join as a ${displayLabel(invite.data.role)} using the invitation in their email. They appear in Members after accepting.`}
+              />
+            )}
           </section>
           <section className="surface panel">
-            <h2>Invitations</h2>
-            <RemoteState pending={invitations.isPending} error={invitations.error}>
-              {invitations.data?.items.map((invitation) => (
-                <div className="panel-header" key={invitation.id}>
-                  <span>
-                    {invitation.email} · {invitation.role} · {invitation.status}
-                    <br />
-                    <small>Expires {new Date(invitation.expiresAt).toLocaleString()}</small>
-                  </span>
-                  {editable && invitation.status === 'PENDING' && (
-                    <Button
-                      loading={action.isPending}
-                      onClick={() => action.mutate({ kind: 'revoke', id: invitation.id })}
-                    >
-                      Revoke
-                    </Button>
-                  )}
-                </div>
-              ))}
-              <Pagination
-                hideOnSinglePage
-                current={invitationPage + 1}
-                pageSize={20}
-                total={invitations.data?.page.totalElements ?? 0}
-                showSizeChanger={false}
-                onChange={(value) => setInvitationPage(value - 1)}
+            <div className="panel-header">
+              <h2>Invitations</h2>
+              <Button loading={invitations.isFetching} onClick={() => void invitations.refetch()}>
+                Refresh invitations
+              </Button>
+            </div>
+            <p className="muted small">
+              Pending invitations are waiting for a response. Expired, declined or revoked
+              invitations require a new invitation.
+            </p>
+            <RemoteState
+              pending={invitations.isPending}
+              error={invitations.error}
+              retry={() => void invitations.refetch()}
+            >
+              <Table<Invitation>
+                rowKey="id"
+                dataSource={invitations.data?.items ?? []}
+                scroll={{ x: 650 }}
+                locale={{
+                  emptyText: (
+                    <Empty description="No invitations yet. Invite a collaborator above." />
+                  ),
+                }}
+                pagination={{
+                  hideOnSinglePage: true,
+                  current: invitationPage + 1,
+                  pageSize: 20,
+                  total: invitations.data?.page.totalElements ?? 0,
+                  showSizeChanger: false,
+                  onChange: (value) => setInvitationPage(value - 1),
+                }}
+                columns={[
+                  { title: 'Invited email', dataIndex: 'email' },
+                  { title: 'Role', dataIndex: 'role', render: displayLabel },
+                  {
+                    title: 'Status',
+                    dataIndex: 'status',
+                    render: (value) => <StatusTag value={value} />,
+                  },
+                  {
+                    title: 'Expires',
+                    dataIndex: 'expiresAt',
+                    render: (value: string) => (
+                      <time dateTime={value}>{new Date(value).toLocaleString()}</time>
+                    ),
+                  },
+                  {
+                    title: 'Actions',
+                    render: (_, invitation) =>
+                      editable &&
+                      invitation.status === 'PENDING' && (
+                        <Button
+                          danger
+                          disabled={action.isPending}
+                          onClick={() => {
+                            void confirmMutation({
+                              title: 'Revoke this invitation?',
+                              content: `${invitation.email} will no longer be able to use this invitation. You can create a new one later.`,
+                              okText: 'Revoke invitation',
+                              okButtonProps: { danger: true },
+                              onOk: () => action.mutateAsync({ kind: 'revoke', id: invitation.id }),
+                            });
+                          }}
+                        >
+                          Revoke
+                        </Button>
+                      ),
+                  },
+                ]}
               />
             </RemoteState>
           </section>
@@ -363,52 +425,6 @@ export function ProjectMembers() {
           <MutationFeedback error={overrides.error} />
         </RemoteState>
       </Modal>
-    </div>
-  );
-}
-export function Invitations() {
-  const { invitationToken = '' } = useParams();
-  const response = useMutation({
-    mutationFn: (accept: boolean) => projectApi.respond(invitationToken, accept),
-  });
-  return (
-    <div className="page-stack">
-      <PageHeading
-        title="Project invitation"
-        description="Sign in with the invited, verified email before responding."
-      />
-      {invitationToken ? (
-        <>
-          <Space>
-            <Button
-              type="primary"
-              loading={response.isPending}
-              disabled={response.isSuccess}
-              onClick={() => response.mutate(true)}
-            >
-              Accept invitation
-            </Button>
-            <Button
-              loading={response.isPending}
-              disabled={response.isSuccess}
-              onClick={() => response.mutate(false)}
-            >
-              Decline invitation
-            </Button>
-          </Space>
-          <MutationFeedback
-            error={response.error}
-            success={response.isSuccess && 'Invitation response recorded.'}
-          />
-        </>
-      ) : (
-        <Alert
-          type="info"
-          title="Open the invitation link from your email"
-          description="Open the link sent to your invited email, then accept or decline before it expires."
-        />
-      )}
-      <Link to="/projects">View your projects</Link>
     </div>
   );
 }

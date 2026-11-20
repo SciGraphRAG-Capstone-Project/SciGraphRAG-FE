@@ -47,6 +47,10 @@ export const adminApi = {
       )
     ).data.data;
   },
+  async releases(id: string) {
+    return (await api.get<Envelope<DomainOntology[]>>(`${domainPath(id)}/ontology/releases`)).data
+      .data;
+  },
   async updateRelease(id: string, input: OntologyInput) {
     return (await api.put<Envelope<DomainOntology>>(releasePath(id, input.releaseVersion), input))
       .data.data;
@@ -78,6 +82,13 @@ export const adminApi = {
     return (
       await api.get<Envelope<Page<User>>>('/api/v1/admin/users', {
         params: { page, size: 20, status },
+      })
+    ).data.data;
+  },
+  async deletedUsers(page = 0) {
+    return (
+      await api.get<Envelope<Page<User>>>('/api/v1/admin/users/deleted', {
+        params: { page, size: 20 },
       })
     ).data.data;
   },

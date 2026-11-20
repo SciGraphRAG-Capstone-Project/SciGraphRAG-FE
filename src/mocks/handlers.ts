@@ -144,6 +144,35 @@ export const handlers = [
       if (user.status !== 'ACTIVE') return fail(request, 403, 'ACCESS_DENIED');
       return ok(issue(user));
     }
+    if (path === '/api/v1/auth/password-reset/request' && method === 'POST') {
+      const user = db.users.find((item) => item.email === body.email && item.status === 'ACTIVE');
+      if (user && db.passwords.has(user.email))
+        db.passwordResetExpires.set(user.email, Date.now() + 600000);
+      return ok(null);
+    }
+    if (path === '/api/v1/auth/password-reset/confirm' && method === 'POST') {
+      if (
+        typeof body.newPassword !== 'string' ||
+        body.newPassword.length < 8 ||
+        body.newPassword.length > 128
+      )
+        return fail(request, 422, 'VALIDATION_ERROR', [
+          { field: 'newPassword', reason: 'Use 8–128 characters.' },
+        ]);
+      const user = db.users.find((item) => item.email === body.email && item.status === 'ACTIVE');
+      if (
+        !user ||
+        !db.passwords.has(user.email) ||
+        body.otp !== '123456' ||
+        (db.passwordResetExpires.get(user.email) ?? 0) <= Date.now()
+      )
+        return fail(request, 401, 'INVALID_CREDENTIALS');
+      db.passwordResetExpires.delete(user.email);
+      db.passwords.set(user.email, body.newPassword);
+      db.user = undefined;
+      db.tokens.clear();
+      return ok(null);
+    }
     if (path === '/api/v1/auth/google' && method === 'POST') {
       const identity = db.googleCredentials.get(String(body.idToken));
       if (!identity) return fail(request, 401, 'INVALID_CREDENTIALS');
@@ -170,6 +199,25 @@ export const handlers = [
       db.user = undefined;
       db.tokens.clear();
       return ok({});
+    }
+    if (path === '/api/v1/auth/password/change' && method === 'POST') {
+      if (
+        !db.passwords.has(db.user.email) ||
+        body.currentPassword !== db.passwords.get(db.user.email)
+      )
+        return fail(request, 401, 'INVALID_CREDENTIALS');
+      if (
+        typeof body.newPassword !== 'string' ||
+        body.newPassword.length < 8 ||
+        body.newPassword.length > 128
+      )
+        return fail(request, 422, 'VALIDATION_ERROR', [
+          { field: 'newPassword', reason: 'Use 8–128 characters.' },
+        ]);
+      db.passwords.set(db.user.email, body.newPassword);
+      db.user = undefined;
+      db.tokens.clear();
+      return ok(null);
     }
     if (path === '/api/v1/auth/google/link' && method === 'POST') {
       const identity = db.googleCredentials.get(String(body.idToken));
@@ -283,13 +331,16 @@ export const handlers = [
       const target = db.projects.find((item) => item.project.id === invite.projectId);
       if (!target || !['DRAFT', 'ACTIVE'].includes(target.project.status))
         return fail(request, 409, 'PROJECT_MEMBERSHIP_LOCKED');
-      invite.status = invitationMatch[2] === 'accept' ? 'ACCEPTED' : 'DECLINED';
-      if (invite.status === 'ACCEPTED') {
+      if (invitationMatch[2] === 'accept') {
         if (target.members.some((item) => item.userId === db.user!.id && item.status === 'ACTIVE'))
           return fail(request, 409, 'DUPLICATE_RESOURCE');
-        target.members.push(member(db.user, invite.role, target.project.id));
+        const membership = member(db.user, invite.role, target.project.id);
+        target.members.push(membership);
+        invite.status = 'ACCEPTED';
+        return ok(membership);
       }
-      return ok(invite);
+      invite.status = 'DECLINED';
+      return ok(null);
     }
     const match = path.match(/^\/api\/v1\/projects\/([^/]+)(.*)$/);
     if (!match) return fail(request, 404, 'RESOURCE_NOT_FOUND');

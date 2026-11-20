@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { Alert, Button, Form, Input, Modal, Space } from 'antd';
+import { Alert, App, Button, Form, Input, Modal, Space } from 'antd';
 import { MutationFeedback } from '@/shared/components/MutationFeedback';
 import { useServerValidation } from '@/shared/hooks/useServerValidation';
 import { adminApi, adminKeys } from '../api';
@@ -17,9 +17,11 @@ export function RestoreAccount({
   const [open, setOpen] = useState(false);
   const [form] = Form.useForm<{ userId: string }>();
   const client = useQueryClient();
+  const { message } = App.useApp();
   const restore = useMutation({
     mutationFn: ({ userId }: { userId: string }) => adminApi.restore(userId.trim()),
-    onSuccess: async () => {
+    onSuccess: async (user) => {
+      void message.success(`${user.displayName} was restored as suspended.`);
       await Promise.all([
         client.invalidateQueries({ queryKey: ['admin', 'users'] }),
         client.invalidateQueries({ queryKey: adminKeys.audit }),
@@ -78,8 +80,9 @@ export function RestoreAccount({
               description="Restoring an account does not activate it or transfer Project ownership."
             />
             <p>
-              Use the account ID from a soft-deletion audit event. Deleted accounts are excluded
-              from the account list.
+              {targetId
+                ? 'Review the selected account before restoring it.'
+                : 'Use the account ID from Deleted accounts or a soft-deletion audit event.'}
             </p>
             <Form.Item
               label="Account ID"

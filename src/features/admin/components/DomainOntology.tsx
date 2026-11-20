@@ -22,6 +22,10 @@ export function DomainOntology() {
   const [lookup] = Form.useForm<{ version: string }>();
   const [editor, setEditor] = useState<Ontology | 'new'>();
   const domains = useQuery({ queryKey: adminKeys.domains, queryFn: adminApi.domains });
+  const releases = useQuery({
+    queryKey: [...adminKeys.ontology(domainId), { list: true }],
+    queryFn: () => adminApi.releases(domainId),
+  });
   const query = useQuery({
     queryKey: [...adminKeys.ontology(domainId), version],
     queryFn: () => adminApi.ontology(domainId, version),
@@ -94,6 +98,44 @@ export function DomainOntology() {
           </Button>
         }
       />
+      <Card title="Release history">
+        <RemoteState
+          pending={releases.isPending}
+          error={releases.error}
+          retry={() => {
+            void releases.refetch();
+          }}
+        >
+          <Table<Ontology>
+            rowKey="releaseVersion"
+            dataSource={releases.data ?? []}
+            pagination={{ pageSize: 10, showSizeChanger: false }}
+            locale={{ emptyText: 'No ontology releases yet.' }}
+            columns={[
+              {
+                title: 'Version',
+                dataIndex: 'releaseVersion',
+                render: (value: string) => (
+                  <Button
+                    type="link"
+                    onClick={() => {
+                      setVersion(value);
+                      lookup.setFieldsValue({ version: value });
+                    }}
+                  >
+                    {value}
+                  </Button>
+                ),
+              },
+              {
+                title: 'Status',
+                dataIndex: 'releaseStatus',
+                render: (value: string) => <StatusTag value={value} />,
+              },
+            ]}
+          />
+        </RemoteState>
+      </Card>
       <Form
         form={lookup}
         layout="inline"

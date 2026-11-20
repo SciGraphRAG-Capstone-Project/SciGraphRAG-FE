@@ -211,6 +211,8 @@ describe('application wiring and session isolation', { timeout: 90000 }, () => {
     await waitFor(() => expect(mockState.projects[0].members[1].status).toBe('REMOVED'));
   });
   it('accepts a verified invitation and can then leave the Project', async () => {
+    const invitedName = mockState.projects.find((item) => item.project.id === fixtureId(11))!
+      .project.name;
     mockState.invitations.push({
       id: fixtureId(300),
       token: 'synthetic-invitation',
@@ -222,9 +224,16 @@ describe('application wiring and session isolation', { timeout: 90000 }, () => {
       createdAt: fixtureTime,
     });
     await mount('researcher');
+    expect(screen.queryByRole('link', { name: invitedName })).not.toBeInTheDocument();
     await route('/project-invitations/synthetic-invitation', 'Project invitation');
     fireEvent.click(screen.getByRole('button', { name: 'Accept invitation' }));
-    expect(await screen.findByText('Invitation response recorded.')).toBeVisible();
+    expect(await screen.findByRole('heading', { name: 'You’ve joined the Project' })).toBeVisible();
+    fireEvent.click(screen.getByRole('link', { name: 'View your projects' }));
+    expect(
+      await within(screen.getByRole('main')).findByRole('link', {
+        name: invitedName,
+      }),
+    ).toBeVisible();
     await route(`/projects/${fixtureId(11)}/members`, 'Members & permissions');
     fireEvent.click(screen.getByRole('button', { name: 'Leave project' }));
     fireEvent.click(await screen.findByRole('button', { name: 'OK' }));

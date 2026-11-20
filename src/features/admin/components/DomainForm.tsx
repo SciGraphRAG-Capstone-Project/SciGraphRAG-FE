@@ -63,6 +63,7 @@ export function DomainForm({
                 name: domain.name,
                 description: domain.description,
                 parentId: domain.parentId ?? undefined,
+                displayOrder: domain.displayOrder,
               }
             : { status: 'DRAFT', displayOrder: 0 }
         }

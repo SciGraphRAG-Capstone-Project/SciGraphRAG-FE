@@ -57,6 +57,9 @@ describe('Admin wire contracts', () => {
     );
     expect((await adminApi.updateRelease(domain.id, payload)).releaseVersion).toBe(releaseVersion);
     expect((await adminApi.ontology(domain.id, releaseVersion)).releaseStatus).toBe('DRAFT');
+    expect((await adminApi.releases(domain.id)).map((item) => item.releaseVersion)).toEqual([
+      releaseVersion,
+    ]);
   });
   it('retains published definitions and rejects edits/deletion after publication', async () => {
     const payload = { releaseVersion: '1.0', entityTypes: [], relationTypes: [] };
@@ -76,7 +79,9 @@ describe('Admin wire contracts', () => {
   it('restores only deleted accounts as suspended and returns flat audit metadata', async () => {
     await adminApi.remove(demoUsers[1].id);
     expect((await adminApi.users()).items.some((user) => user.id === demoUsers[1].id)).toBe(false);
+    expect((await adminApi.deletedUsers()).items.map((user) => user.id)).toEqual([demoUsers[1].id]);
     expect((await adminApi.restore(demoUsers[1].id)).status).toBe('SUSPENDED');
+    expect((await adminApi.deletedUsers()).page.totalElements).toBe(0);
     await expect(adminApi.restore(demoUsers[1].id)).rejects.toMatchObject({ status: 409 });
     const events = await adminApi.audit(0, {
       action: 'USER_RESTORED',
@@ -92,6 +97,8 @@ describe('Admin wire contracts', () => {
     const payload = { releaseVersion: '1.0', entityTypes: [], relationTypes: [] };
     const requests = [
       adminApi.domains(),
+      adminApi.releases(domain.id),
+      adminApi.deletedUsers(),
       adminApi.createDomain(input, crypto.randomUUID()),
       adminApi.updateDomain(domain.id, input),
       adminApi.domainStatus(domain.id, 'INACTIVE'),

@@ -1,7 +1,7 @@
 import { useConfirmMutation } from '@/shared/hooks/useConfirmMutation';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Alert, Button, Descriptions, Form, Input, Space } from 'antd';
-import { authApi, GoogleConnection, useAuth } from '@/features/auth';
+import { authApi, ChangePassword, GoogleConnection, useAuth } from '@/features/auth';
 import { PageHeading } from '@/shared/components/PageHeading';
 import { MutationFeedback } from '@/shared/components/MutationFeedback';
 import { RemoteState } from '@/shared/components/RemoteState';
@@ -51,6 +51,7 @@ export function Profile() {
         />
       </section>
       {user?.status === 'ACTIVE' && <GoogleConnection />}
+      {user?.status === 'ACTIVE' && <ChangePassword />}
       <section className="surface panel">
         <h2>Sessions</h2>
         <p>

@@ -1,5 +1,6 @@
 export { ProjectList, ProjectDetail } from './components/Projects';
-export { ProjectMembers, Invitations } from './components/Members';
+export { ProjectMembers } from './components/Members';
+export { Invitations } from './components/Invitations';
 export { ProjectBoundary } from './components/ProjectBoundary';
 export { useProject } from '@/entities/project';
 export { projectApi, projectKeys } from './api';

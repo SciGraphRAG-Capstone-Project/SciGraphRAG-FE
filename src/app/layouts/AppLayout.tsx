@@ -176,7 +176,7 @@ export function AppLayout() {
         Your profile
       </Link>
       <Link to="/invitations" onClick={closeAfterNavigation}>
-        Invitation help
+        Join a project
       </Link>
     </nav>
   );

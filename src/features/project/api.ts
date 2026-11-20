@@ -85,9 +85,10 @@ export const projectApi = {
     await api.delete(`${root(id)}/invitations/${encodeURIComponent(invitationId)}`);
   },
   async respond(token: string, accept: boolean) {
-    await api.post(
+    const result = await api.post<Envelope<Membership | undefined>>(
       `/api/v1/project-invitations/${encodeURIComponent(token)}/${accept ? 'accept' : 'decline'}`,
     );
+    return accept ? result.data.data : undefined;
   },
   async role(id: string, memberId: string, role: Exclude<ProjectRole, 'OWNER'>) {
     await api.patch(`${root(id)}/members/${encodeURIComponent(memberId)}`, { role });
