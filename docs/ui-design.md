@@ -18,6 +18,7 @@ Page titles establish context, compact notices explain constraints, and primary 
 - The graph places source inspection beside the canvas on large screens and in a drawer on smaller screens. Entity/relation lists provide keyboard alternatives to canvas interaction.
 - Q&A uses a constrained reading width and numbered source cards. Discovery preserves server scores and ranking while showing each path as a readable sequence.
 - Scientific review places evidence beside the queue on wide screens and above it on smaller screens. Findings keep historical snapshots distinct from current validity.
+- Administration keeps Domain metadata separate from versioned Ontology definitions. Drafts expose editing/publication controls; published definitions remain readable with status controls. Audit filters and restoration stay together through deletion-history links. Restoration explicitly returns an account to Suspended and leaves activation to a separate review.
 
 ## Shared presentation
 

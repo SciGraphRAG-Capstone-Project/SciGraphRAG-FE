@@ -1,18 +1,18 @@
 # Frontend package diagram
 
-Prepared on **17 November 2026** for the SET490 project report. This is a UML package view of the existing frontend source, with a second view for direct feature reuse. It describes package structure and dependency direction; it does not claim that every backend provider or scientific workflow is available.
+Prepared on **17 November 2026**, reviewed again on **19 November 2026** for the SET490 project report. This is a UML package view of the existing frontend source, with a second view for direct feature reuse. It describes package structure and dependency direction; it does not claim that every backend provider or scientific workflow is available.
 
 ## Baselines and ownership
 
 | Reference         | Baseline                                                     | Relevance                                                                                    |
 | ----------------- | ------------------------------------------------------------ | -------------------------------------------------------------------------------------------- |
-| Frontend          | `0291e1a`, `dev`                                             | Existing packages and actual static/lazy imports.                                            |
+| Frontend          | `cfae293`, `dev`                                             | Existing packages and actual static/lazy imports.                                            |
 | Harness           | `4a4c9de`, `dev`                                             | Approved structure `1.8`, architecture `4.9`, features `5.6`, public contract `2.5.1-draft`. |
 | Backend           | `7ef51fa`, `dev`                                             | CORS header correction and localhost defaults; a reference, not a frontend package.          |
 | Concern owner     | `Harness/docs/07-codebase-structure.md`, sections 3–4 and 11 | Feature-oriented layout, public feature surfaces, shared transport and import direction.     |
 | Related decisions | `STRUCT-D04`, `ARCH-D01`, `ARCH-D02`, `ARCH-D21`, `ENG-D10`  | Frontend structure, public network boundary and memory-only access token.                    |
 
-Only documentation and diagram source are added for this request. Application code, backend source, Harness requirements and task statuses are unchanged. Existing uncommitted documentation is preserved.
+The 19 November review adds report contributions and a separate screen-flow diagram. The package drawing remains unchanged because the current imports still match it. No application behavior, backend source, Harness requirement or task status is changed. The screenshot tool now accepts an explicit Harness baseline instead of reporting an obsolete hardcoded commit. Existing uncommitted documentation is preserved.
 
 ## Editable source and report views
 
@@ -50,8 +50,12 @@ Notation follows the team's selected [UML package diagram reference](https://www
 
 - Harness `4a4c9de` removes **F17 Community Detection and Trend Summary** from active scope and removes `MSR-F17-01`. It is not drawn as a feature, subpackage or planned capability. It was never a separate frontend feature directory, so the count stays at nine. The subsequent [FE pull alignment](../pull-alignment-2026-11-17.md) removes the old `communities` placeholder routes and metadata; that cleanup does not change this package structure or its dependency arrows.
 - Backend `7ef51fa` includes `8206bd1`, which adds `Idempotency-Key` to `AuthCorsConfiguration.allowedHeaders`. Its regression test checks the header on an approved credentialed preflight. Commit `aa1d461` aligns local URLs with `localhost`. These changes do not change frontend package dependencies or require removing the command header from FE.
-- Local Core was not reachable at `http://localhost:8080` during this review. The CORS correction is **confirmed in source**, with the upstream test added; no new runtime or backend test pass is claimed. Recheck a real command preflight after starting the updated Core. Google sign-in investigation remains with the OAuth/backend owners as the team requested.
+- The subsequent [17 November pull-alignment report](../pull-alignment-2026-11-17.md) records a real credentialed preflight accepting `Idempotency-Key` and 2/2 local-Core browser checks. This supersedes the earlier source-only CORS note. The 19 November task checks documentation and mocked UI captures; backend runtime tests are not rerun. Google provider investigation remains with the OAuth/backend owners as requested.
 - Network access stays centralized in `shared/api/client` against the approved public `/api/v1` contract. A local Core alias used for development does not establish that Gateway deployment is complete. No direct AI/Worker/database/storage dependency is drawn.
+
+## 19 November report review
+
+DOC-17 reuses both package pages in the Report 4 contribution. A fresh TypeScript source scan checks **88 source files, nine feature directories and the same four cross-feature dependencies**, all through public feature surfaces. No arrow, package or ownership correction is required. The detailed route/component/API tables belong in the accompanying report, keeping this diagram at package level. Use a landscape page and the full-resolution PNG/PDF so the overview text remains legible. Screen-flow navigation is supplied separately in [frontend-screen-flows.drawio](frontend-screen-flows.drawio); navigation arrows are not package dependencies.
 
 ## Verification and outputs
 

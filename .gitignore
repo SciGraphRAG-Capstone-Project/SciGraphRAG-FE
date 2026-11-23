@@ -156,6 +156,6 @@ test-results/
 # Generated artifacts
 /artifacts/
 
-# Local documentation and reports
+# Local documentation and reports (tracked files must also be removed from the index)
 /docs/
 
