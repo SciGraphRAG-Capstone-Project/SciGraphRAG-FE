@@ -83,8 +83,11 @@ test('real browser creates, edits, inspects members, recycles and restores its o
     expect(permissions.status()).toBe(200);
     expect(invitations.status()).toBe(200);
     await expect(page.getByRole('heading', { name: 'Members & permissions' })).toBeVisible();
-    await expect(page.getByRole('table')).toBeVisible();
-    await expect(page.getByRole('table').getByText('Owner', { exact: true })).toBeVisible();
+    const membersTable = page.getByRole('table').filter({
+      has: page.getByRole('columnheader', { name: 'Member', exact: true }),
+    });
+    await expect(membersTable).toBeVisible();
+    await expect(membersTable.getByText('Owner', { exact: true })).toBeVisible();
     // A Draft has its lifecycle notice; any additional alert is unexpected.
     await expect(page.getByRole('alert')).toHaveCount(1);
     await expect(page.getByRole('alert')).toContainText('Draft project');

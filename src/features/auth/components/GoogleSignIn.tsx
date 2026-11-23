@@ -1,51 +1,22 @@
 import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { Alert } from 'antd';
+import { Alert, Button } from 'antd';
 import { ApiError, session } from '@/shared/api/client';
 import { MutationFeedback } from '@/shared/components/MutationFeedback';
 import { authApi } from '../api';
 import { useAuth } from '../model/auth-context';
 import { googleConnection } from '../model/google-connection';
-interface GoogleIdentity {
-  initialize(input: {
-    client_id: string;
-    callback: (response: { credential: string }) => void;
-    auto_select: boolean;
-  }): void;
-  renderButton(element: HTMLElement, options: { type: string; theme: string; size: string }): void;
-}
-declare global {
-  interface Window {
-    google?: { accounts: { id: GoogleIdentity } };
-  }
-}
-let loading: Promise<void> | undefined;
-let initialized: GoogleIdentity | undefined;
-let receive: ((credential: string) => void) | undefined;
-function load() {
-  if (window.google) return Promise.resolve();
-  loading ??= new Promise<void>((resolve, reject) => {
-    const script = document.createElement('script');
-    script.src = 'https://accounts.google.com/gsi/client';
-    script.async = true;
-    script.onload = () => resolve();
-    script.onerror = () => {
-      loading = undefined;
-      script.remove();
-      reject(new Error('Google is unavailable.'));
-    };
-    document.head.append(script);
-  });
-  return loading;
-}
+import { loadGoogleIdentity, mountGoogleButton } from '../model/google-identity';
 export function GoogleSignIn({ link = false }: { link?: boolean }) {
-  const clientId = import.meta.env.VITE_GOOGLE_CLIENT_ID as string | undefined;
+  const clientId = import.meta.env.VITE_GOOGLE_CLIENT_ID?.trim();
   const element = useRef<HTMLDivElement>(null);
   const auth = useAuth();
   const client = useQueryClient();
   const identityVersion = session.identityVersion();
   const busy = useRef(false);
   const [failed, setFailed] = useState(false);
+  const [ready, setReady] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const signIn = useMutation({
     mutationFn: async (credential: string) => {
       if (!link) return authApi.google(credential);
@@ -66,40 +37,29 @@ export function GoogleSignIn({ link = false }: { link?: boolean }) {
   });
   const mutate = signIn.mutate;
   useEffect(() => {
-    if (!clientId) return;
+    if (!clientId || auth.loading) return;
     let alive = true;
+    let dispose: (() => void) | undefined;
     const callback = (credential: string) => {
       if (alive && !busy.current && session.identityVersion() === identityVersion) {
         busy.current = true;
         mutate(credential);
       }
     };
-    void load()
-      .then(() => {
-        if (!alive || !element.current || !window.google) return;
-        receive = callback;
-        if (initialized !== window.google.accounts.id) {
-          window.google.accounts.id.initialize({
-            client_id: clientId,
-            auto_select: false,
-            callback: ({ credential }) => receive?.(credential),
-          });
-          initialized = window.google.accounts.id;
-        }
-        window.google.accounts.id.renderButton(element.current, {
-          type: 'standard',
-          theme: 'outline',
-          size: 'large',
-        });
+    void loadGoogleIdentity()
+      .then((identity) => {
+        if (!alive || !element.current) return;
+        dispose = mountGoogleButton(identity, element.current, clientId, callback);
+        setReady(true);
       })
       .catch(() => {
         if (alive) setFailed(true);
       });
     return () => {
       alive = false;
-      if (receive === callback) receive = undefined;
+      dispose?.();
     };
-  }, [clientId, mutate, identityVersion]);
+  }, [clientId, mutate, identityVersion, attempt, auth.loading]);
   if (!clientId || failed)
     return (
       <Alert
@@ -112,10 +72,24 @@ export function GoogleSignIn({ link = false }: { link?: boolean }) {
               ? 'Google could not be reached. Try email sign-in.'
               : 'Google sign-in is unavailable. Use your email and password.'
         }
+        action={
+          clientId && failed ? (
+            <Button
+              onClick={() => {
+                setFailed(false);
+                setReady(false);
+                setAttempt((value) => value + 1);
+              }}
+            >
+              Retry Google
+            </Button>
+          ) : undefined
+        }
       />
     );
   return (
     <div className="page-stack">
+      {!ready && <span role="status">Loading Google sign-in…</span>}
       <div
         ref={element}
         aria-label={link ? 'Link Google account' : 'Google sign-in'}

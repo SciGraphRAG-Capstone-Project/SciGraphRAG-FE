@@ -100,6 +100,7 @@ export function Login() {
 export function Register() {
   const navigate = useNavigate();
   const location = useLocation();
+  const auth = useAuth();
   const [form] = Form.useForm<{ email: string; password: string; displayName: string }>();
   const register = useMutation({
     mutationFn: authApi.register,
@@ -112,6 +113,7 @@ export function Register() {
     },
   });
   useServerValidation(form, register.error, ['email', 'password', 'displayName']);
+  if (auth.user && !auth.loading) return <Navigate to={returnPath(location.state)} replace />;
   return (
     <div className="page-stack">
       <div>

@@ -196,17 +196,18 @@ describe('configured Google access', () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     client.setQueryData(['projects'], { retained: true });
     client.setQueryData(['account'], demoUsers[0]);
-    let callback!: (response: { credential: string }) => void;
+    let callback!: (response: { credential: string; state: string }) => void;
     window.google = {
       accounts: {
         id: {
           initialize: (input) => {
             callback = input.callback;
           },
-          renderButton: (element) => {
+          renderButton: (element, options) => {
             const button = document.createElement('button');
             button.textContent = 'Synthetic Google link provider';
-            button.onclick = () => callback({ credential: 'synthetic-provider-credential' });
+            button.onclick = () =>
+              callback({ credential: 'synthetic-provider-credential', state: options.state });
             element.replaceChildren(button);
           },
         },
@@ -284,18 +285,19 @@ describe('configured Google access', () => {
     expect(
       await screen.findByText('Google could not be reached. Try email sign-in.'),
     ).toBeInTheDocument();
-    failed.unmount();
-    let callback!: (response: { credential: string }) => void;
+    let callback!: (response: { credential: string; state: string }) => void;
+    let state = '';
     window.google = {
       accounts: {
         id: {
           initialize: (input) => {
             callback = input.callback;
           },
-          renderButton: (element) => {
+          renderButton: (element, options) => {
+            state = options.state;
             const button = document.createElement('button');
             button.textContent = 'Synthetic Google provider';
-            button.onclick = () => callback({ credential: 'synthetic-provider-token' });
+            button.onclick = () => callback({ credential: 'synthetic-provider-token', state });
             element.append(button);
           },
         },
@@ -318,7 +320,7 @@ describe('configured Google access', () => {
         });
       }),
     );
-    mount();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry Google' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Synthetic Google provider' }));
     await waitFor(() => expect(signedIn).toHaveBeenCalledWith(demoUsers[0]));
     expect(bodies).toEqual([{ idToken: 'synthetic-provider-token' }]);
@@ -328,10 +330,11 @@ describe('configured Google access', () => {
         HttpResponse.json({ errorCode: 'ACCESS_DENIED' }, { status: 403 }),
       ),
     );
-    act(() => callback({ credential: 'rejected-token' }));
+    act(() => callback({ credential: 'rejected-token', state }));
     expect(
       await screen.findByText('You do not have access to this operation.'),
     ).toBeInTheDocument();
     expect(signedIn).toHaveBeenCalledTimes(1);
+    failed.unmount();
   });
 });

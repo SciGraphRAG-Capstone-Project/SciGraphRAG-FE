@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Alert, Button, Form, InputNumber, Select, Tag } from 'antd';
+import { Alert, Button, Form, InputNumber, Tag } from 'antd';
 import { can, canResearch } from '@/entities/project/types';
 import { useProject } from '@/entities/project';
 import { SaveFindingButton } from '@/features/findings';
@@ -9,13 +9,20 @@ import { RemoteState, Unavailable } from '@/shared/components/RemoteState';
 import { MutationFeedback } from '@/shared/components/MutationFeedback';
 import { useCommand } from '@/shared/hooks/useCommand';
 import { graphApi, graphKeys } from '../api';
-import type { HiddenPath } from '../types';
+import type { GraphNode, HiddenPath } from '../types';
+import { GraphEntitySelect } from './GraphEntitySelect';
 import { SourceEvidence } from './SourceEvidence';
 import { ArrowRightOutlined, CompassOutlined } from '@ant-design/icons';
 import { displayLabel } from '@/shared/lib/presentation';
 type PathInput = { sourceEntityId: string; targetEntityId: string; maxHops: number };
 export function Discovery() {
   const project = useProject();
+  return <ProjectDiscovery key={project.id} />;
+}
+
+function ProjectDiscovery() {
+  const project = useProject();
+  const [selectedLabels, setSelectedLabels] = useState<Record<string, string>>({});
   const [scope, setScope] = useState<PathInput>();
   const [paths, setPaths] = useState<HiddenPath[]>([]);
   const [cursor, setCursor] = useState<string>();
@@ -23,8 +30,8 @@ export function Discovery() {
   const input = { queryType: 'SEARCH' as const, maxNodes: 100 };
   const nodes = useQuery({
     queryKey: graphKeys.query(project.id, input),
-    queryFn: () => graphApi.query(project.id, input),
-    enabled: can(project, 'GRAPH_VIEW'),
+    queryFn: ({ signal }) => graphApi.query(project.id, input, signal),
+    enabled: canResearch(project, 'GRAPH_HIDDEN_PATH_DISCOVER') && can(project, 'GRAPH_VIEW'),
   });
   const find = useCommand(
     (request: PathInput & { cursor?: string }, key) => graphApi.paths(project.id, request, key),
@@ -48,7 +55,10 @@ export function Discovery() {
         detail="Ask your Project Owner for graph viewing permission to select the source and target entities."
       />
     );
-  const label = (id: string) => nodes.data?.nodes.find((node) => node.id === id)?.label || id;
+  const rememberSelection = (entity: GraphNode) =>
+    setSelectedLabels((previous) => ({ ...previous, [entity.id]: entity.label }));
+  const label = (id: string) =>
+    selectedLabels[id] || nodes.data?.nodes.find((node) => node.id === id)?.label || id;
   return (
     <div className="page-stack">
       <PageHeading
@@ -82,18 +92,22 @@ export function Discovery() {
             }}
           >
             <Form.Item label="Source entity" name="sourceEntityId" rules={[{ required: true }]}>
-              <Select
-                showSearch
-                optionFilterProp="label"
-                options={nodes.data?.nodes.map((node) => ({ value: node.id, label: node.label }))}
-              />
+              {nodes.data && (
+                <GraphEntitySelect
+                  initial={nodes.data}
+                  disabled={find.isPending}
+                  onEntitySelect={rememberSelection}
+                />
+              )}
             </Form.Item>
             <Form.Item label="Target entity" name="targetEntityId" rules={[{ required: true }]}>
-              <Select
-                showSearch
-                optionFilterProp="label"
-                options={nodes.data?.nodes.map((node) => ({ value: node.id, label: node.label }))}
-              />
+              {nodes.data && (
+                <GraphEntitySelect
+                  initial={nodes.data}
+                  disabled={find.isPending}
+                  onEntitySelect={rememberSelection}
+                />
+              )}
             </Form.Item>
             <Form.Item
               label="Maximum hops"

@@ -201,30 +201,120 @@ test('OWNER creates a private Draft and uses Project-scoped navigation', async (
   await expect(page.getByRole('link', { name: 'Explore active graph' })).toBeVisible();
   expect(errors).toEqual([]);
 });
-test('search is separate from ingestion and batch cancellation is explicit', async ({ page }) => {
+test('single candidate import and reference batch cancellation stay separate', async ({ page }) => {
   await login(page);
+  const ingestionRequests: string[] = [];
+  page.on('request', (request) => {
+    if (request.method() === 'POST' && /papers\/import|paper-ingestion-batches/.test(request.url()))
+      ingestionRequests.push(request.url());
+  });
   await route(page, `${project}/papers`);
   await page.getByRole('button', { name: 'Add papers' }).click();
   await expect(page.getByText(/Demo only: I confirm/)).toBeVisible();
   await page.getByRole('combobox', { name: 'Ingestion method' }).click();
   await page.getByRole('option', { name: 'Search papers', exact: true }).click();
   await page.getByLabel('Keywords').fill('graph methods');
+  await page.getByLabel('Year from', { exact: true }).fill('2020');
+  await page.getByLabel('Year from', { exact: true }).fill('');
+  await page.getByLabel('Year to', { exact: true }).fill('2026');
+  await page.getByLabel('Year to', { exact: true }).fill('');
   await page.getByRole('button', { name: 'Search candidates' }).click();
   await expect(page.getByText('Synthetic candidate paper', { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Ingest selected candidates (0)' })).toBeDisabled();
   await page.getByRole('dialog').getByRole('checkbox').last().check();
   await page.getByRole('button', { name: 'Ingest selected candidates (1)' }).click();
+  await expect(page.getByText(/Ingestion accepted/)).toBeVisible();
+  expect(ingestionRequests).toHaveLength(1);
+  expect(ingestionRequests[0]).toContain('/papers/import');
+  await page.getByRole('combobox', { name: 'Ingestion method' }).click();
+  await page.getByRole('option', { name: 'DOI', exact: true }).click();
+  await page
+    .getByLabel('DOI references — one per line')
+    .fill(Array.from({ length: 12 }, (_, index) => `10.1234/example-${index}`).join('\n'));
+  await page.getByRole('button', { name: 'Start reference batch' }).click();
   await expect(
     page.getByText('Batch accepted. Progress is available in the Library.'),
   ).toBeVisible();
   await page.getByRole('button', { name: 'Close', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Ingestion progress' })).toBeVisible();
+  await page.getByRole('button', { name: 'Request cancellation' }).click();
+  await expect(page.getByText('Cancel requested', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Refresh progress' }).click();
+  await expect(page.getByText('Partially cancelled', { exact: true })).toBeVisible();
   await route(page, `${project}/papers/${id(32)}`);
   await expect(page.getByRole('button', { name: 'Preview full text' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Download PDF' })).toHaveCount(0);
   await page.getByRole('button', { name: 'Preview full text' }).click();
   await expect(page.getByRole('dialog').locator('iframe')).toHaveAttribute('src', /^blob:/);
 });
+test('entity mentions and remote Discovery selection beyond the first 100 nodes', async ({
+  page,
+}) => {
+  await login(page);
+  await page.evaluate(async () => {
+    const modulePath = '/src/mocks/state.ts';
+    const { mockState } = (await import(modulePath)) as {
+      mockState: { graph: { nodes: { id: string; label: string; paperMentions?: string[] }[] } };
+    };
+    const fixtureId = (value: number) =>
+      `00000000-0000-4000-8000-${String(value).padStart(12, '0')}`;
+    const template = mockState.graph.nodes[0];
+    template.paperMentions = [fixtureId(32)];
+    mockState.graph.nodes.push(
+      ...Array.from({ length: 96 }, (_, index) => ({
+        ...template,
+        id: fixtureId(1000 + index),
+        label: `Additional concept ${index}`,
+      })),
+      { ...template, id: fixtureId(2000), label: 'Outside source' },
+      { ...template, id: fixtureId(2001), label: 'Outside target' },
+    );
+  });
+  await route(page, `${project}/graph`);
+  await page.getByRole('button', { name: 'Method A', exact: true }).click();
+  const mentions = page.getByRole('region', { name: 'Paper mentions' });
+  await expect(mentions.getByRole('link', { name: 'Open mentioning paper 1' })).toHaveAttribute(
+    'href',
+    `${project}/papers/${id(32)}`,
+  );
+  await expect(mentions.getByText(/mention alone does not establish/)).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.getByRole('dialog', { name: 'Source inspector' })).toBeVisible();
+  await expect(mentions).toBeVisible();
+  await expect
+    .poll(() => page.evaluate(() => document.documentElement.scrollWidth - innerWidth))
+    .toBeLessThanOrEqual(0);
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await route(page, `${project}/discovery`);
+  await expect(page.getByText(/Showing a limited set of entities/)).toHaveCount(2);
+  for (const [field, name] of [
+    ['Source entity', 'Outside source'],
+    ['Target entity', 'Outside target'],
+  ]) {
+    const request = page.waitForRequest(
+      (item) => item.url().endsWith('/graph/query') && item.postDataJSON()?.text === name,
+    );
+    await page.getByRole('combobox', { name: field }).click();
+    await page.getByRole('combobox', { name: field }).fill(name);
+    await page.getByRole('option', { name, exact: true }).click();
+    expect((await request).postDataJSON()).toEqual({
+      queryType: 'SEARCH',
+      text: name,
+      maxNodes: 100,
+    });
+  }
+  const submitted = page.waitForRequest((item) => item.url().endsWith('/graph/hidden-paths'));
+  await page.getByRole('button', { name: 'Discover paths' }).click();
+  expect((await submitted).postDataJSON()).toEqual({
+    sourceEntityId: id(2000),
+    targetEntityId: id(2001),
+    maxHops: 3,
+  });
+  await expect(
+    page.getByText('No grounded path found in this scope', { exact: true }),
+  ).toBeVisible();
+});
+
 test('Q&A, discovery continuation and immutable Finding views', async ({ page }) => {
   await login(page);
   await route(page, `${project}/workspace`);

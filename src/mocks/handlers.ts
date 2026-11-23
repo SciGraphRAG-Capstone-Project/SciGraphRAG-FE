@@ -64,7 +64,7 @@ function challenge() {
     resendAvailableAt: new Date(Date.now() + 30000).toISOString(),
   };
 }
-const importedMethods = ['DOI', 'ARXIV_ID', 'PAPER_URL', 'SEARCH_CANDIDATE'];
+const importedMethods = ['DOI', 'ARXIV_ID', 'SEARCH_CANDIDATE'];
 const inputValid = (input: unknown): input is PaperImport =>
   typeof input === 'object' &&
   input !== null &&
@@ -590,11 +590,29 @@ export const handlers = [
     }
     if (suffix === '/paper-searches') {
       if (!permitted('PAPER_SEARCH') || !scientific) return fail(request, 403, 'PERMISSION_DENIED');
+      const { query, yearFrom, yearTo, sources } = body;
+      if (
+        typeof query !== 'string' ||
+        !query.trim() ||
+        query.length < 2 ||
+        query.length > 1000 ||
+        [yearFrom, yearTo].some(
+          (year) =>
+            year !== undefined &&
+            (typeof year !== 'number' || !Number.isInteger(year) || year < 1000 || year > 3000),
+        ) ||
+        (typeof yearFrom === 'number' && typeof yearTo === 'number' && yearFrom > yearTo) ||
+        (sources !== undefined &&
+          (!Array.isArray(sources) ||
+            sources.length > 1 ||
+            sources.some((source) => source !== 'SEMANTIC_SCHOLAR')))
+      )
+        return fail(request, 422, 'VALIDATION_ERROR');
       return ok([
         {
           candidateId: fixtureId(150),
           title: 'Synthetic candidate paper',
-          source: 'Synthetic provider',
+          source: 'SEMANTIC_SCHOLAR',
           sourceReference: 'fixture:paper',
           fullTextAvailability: 'AVAILABLE',
         },
@@ -774,11 +792,14 @@ export const handlers = [
         return fail(request, 403, 'PERMISSION_DENIED');
       if (suffix === '/graph/query') {
         const text = String(body.text ?? '').toLowerCase();
-        const selected = db.graph.nodes.filter(
+        const matching = db.graph.nodes.filter(
           (node) => !text || node.label.toLowerCase().includes(text),
         );
+        const limit = typeof body.maxNodes === 'number' ? body.maxNodes : 100;
+        const selected = matching.slice(0, limit);
         return ok({
           ...db.graph,
+          truncated: matching.length > selected.length,
           nodes: selected,
           edges: db.graph.edges.filter(
             (edge) =>

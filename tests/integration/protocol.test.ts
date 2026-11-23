@@ -331,15 +331,43 @@ describe('Contract-shaped Project and membership transport', () => {
   });
 });
 describe('Paper, job and scientific result transport', () => {
+  it.each([
+    { query: 'graph', sources: ['OPENALEX'] },
+    { query: 'graph', sources: ['SEMANTIC_SCHOLAR', 'SEMANTIC_SCHOLAR'] },
+    { query: 'graph', yearFrom: 2027, yearTo: 2020 },
+    { query: 'graph', yearFrom: 2020.5 },
+    { query: 'graph', yearTo: 3001 },
+    { query: 'x' },
+    { query: ' '.repeat(2) },
+  ])('rejects search inputs outside the current provider contract: %j', async (input) => {
+    await expect(api.post(`/api/v1/projects/${id}/paper-searches`, input)).rejects.toMatchObject({
+      status: 422,
+      code: 'VALIDATION_ERROR',
+    });
+  });
+  it('rejects the removed Paper URL method for single and batch ingestion', async () => {
+    const input = { method: 'PAPER_URL', reference: 'https://example.test/paper.pdf' };
+    for (const [path, body] of [
+      ['papers/import', input],
+      ['paper-ingestion-batches', { items: [input] }],
+    ] as const) {
+      await expect(
+        api.post(`/api/v1/projects/${id}/${path}`, body, {
+          headers: { 'Idempotency-Key': key() },
+        }),
+      ).rejects.toMatchObject({ status: 422, code: 'VALIDATION_ERROR' });
+    }
+  });
   it('keeps candidate search separate from ingestion and records source provenance', async () => {
     const before = (await paperApi.list(id)).page.totalElements;
     const candidates = await paperApi.search(id, {
       query: 'scientific methods',
       yearFrom: 2020,
       yearTo: 2026,
-      sources: ['example'],
+      sources: ['SEMANTIC_SCHOLAR'],
     });
     expect(candidates[0].fullTextAvailability).toBe('AVAILABLE');
+    expect(candidates[0].source).toBe('SEMANTIC_SCHOLAR');
     expect((await paperApi.list(id)).page.totalElements).toBe(before);
     const accepted = await paperApi.ingest(
       id,

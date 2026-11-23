@@ -2,7 +2,7 @@ const labels: Record<string, string> = {
   UPLOAD_PDF: 'Uploaded PDF',
   DOI: 'DOI',
   ARXIV_ID: 'arXiv',
-  PAPER_URL: 'Paper URL',
+  SEMANTIC_SCHOLAR: 'Semantic Scholar',
   SEARCH_CANDIDATE: 'Paper search',
   QA: 'Question answering',
   GRAPH_QA: 'Question answering',

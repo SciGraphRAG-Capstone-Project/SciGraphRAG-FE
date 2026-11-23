@@ -6,6 +6,7 @@ import type {
   ContentAccess,
   IngestionAccepted,
   PaperImport,
+  PaperSearchInput,
   ProcessingVersion,
   ProjectPaper,
 } from '@/entities/paper/types';
@@ -30,10 +31,7 @@ export const paperApi = {
       await api.get<Envelope<ProjectPaper>>(`${root(id)}/papers/${encodeURIComponent(paperId)}`)
     ).data.data;
   },
-  async search(
-    id: string,
-    input: { query: string; yearFrom?: number; yearTo?: number; sources?: string[] },
-  ) {
+  async search(id: string, input: PaperSearchInput) {
     return (await api.post<Envelope<Candidate[]>>(`${root(id)}/paper-searches`, input)).data.data;
   },
   async ingest(id: string, input: PaperImport, key: string) {

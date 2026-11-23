@@ -15,6 +15,7 @@ import { ProjectContext, type Project } from '@/entities/project';
 import { ProjectList, ProjectDetail } from '@/features/project/components/Projects';
 import { ProjectMembers, Invitations } from '@/features/project';
 import { PaperLibrary } from '@/features/paper/components/PaperLibrary';
+import { AddPapers } from '@/features/paper/components/AddPapers';
 import { PaperDetail } from '@/features/paper/components/PaperDetail';
 import { PaperContent } from '@/features/paper/components/PaperContent';
 import { GraphBuilds, BuildDetail } from '@/features/job/components/Builds';
@@ -233,7 +234,7 @@ describe('Project and membership UI', () => {
 });
 // Curation dialogs include several async Select/Form steps under V8/JSDOM.
 describe('Paper, job and graph UI', { timeout: 60000 }, () => {
-  it('renders optional metadata and all five ingestion methods', async () => {
+  it('renders optional metadata and the four supported ingestion methods', async () => {
     mount(<PaperLibrary />);
     expect(
       await screen.findByRole('link', { name: 'Synthetic scientific source 2' }),
@@ -242,24 +243,188 @@ describe('Paper, job and graph UI', { timeout: 60000 }, () => {
     fireEvent.click(screen.getByRole('button', { name: 'Add papers' }));
     await waitFor(() => expect(screen.getByText('Upload temporarily unavailable')).toBeVisible());
     fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Ingestion method' }));
-    for (const label of ['Upload PDF', 'DOI', 'arXiv ID', 'Paper URL', 'Search papers'])
+    for (const label of ['Upload PDF', 'DOI', 'arXiv ID', 'Search papers'])
       expect(screen.getAllByText(label).length).toBeGreaterThan(0);
+    expect(screen.queryByRole('option', { name: 'Paper URL' })).not.toBeInTheDocument();
   });
-  it('searches candidates then ingests selected results with progress', async () => {
+  it('searches candidates then imports one result without a batch', async () => {
+    const imports: unknown[] = [];
+    let batches = 0;
+    server.use(
+      http.get(`http://localhost:8080/api/v1/projects/${fixtureId(10)}/papers`, () =>
+        HttpResponse.json({ errorCode: 'RESOURCE_NOT_FOUND' }, { status: 404 }),
+      ),
+      http.post(
+        `http://localhost:8080/api/v1/projects/${fixtureId(10)}/paper-ingestion-batches`,
+        () => {
+          batches++;
+          return HttpResponse.json({ errorCode: 'RESOURCE_NOT_FOUND' }, { status: 404 });
+        },
+      ),
+      http.post(
+        `http://localhost:8080/api/v1/projects/${fixtureId(10)}/papers/import`,
+        async ({ request }) => {
+          imports.push(await request.json());
+          expect(request.headers.get('Idempotency-Key')).toMatch(/^[a-f0-9-]{36}$/);
+          return HttpResponse.json(
+            {
+              code: 202,
+              message: 'Accepted',
+              data: {
+                ingestionRunId: fixtureId(450),
+                method: 'SEARCH_CANDIDATE',
+                status: 'READY',
+              },
+            },
+            { status: 202 },
+          );
+        },
+      ),
+    );
     mount(<PaperLibrary />);
-    await screen.findByRole('link', { name: 'Synthetic scientific source 1' });
     fireEvent.click(screen.getByRole('button', { name: 'Add papers' }));
     fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Ingestion method' }));
     fireEvent.click(await screen.findByRole('option', { name: 'Search papers' }));
     await fill('Keywords', 'graph methods');
     await submit('Search candidates');
-    expect(await screen.findByText('Synthetic candidate paper')).toBeVisible();
+    await waitFor(() => expect(screen.getByText('Synthetic candidate paper')).toBeVisible());
     const checkboxes = screen.getAllByRole('checkbox');
     fireEvent.click(checkboxes[checkboxes.length - 1]);
     fireEvent.click(screen.getByRole('button', { name: 'Ingest selected candidates (1)' }));
+    expect(await screen.findByText(/Ingestion accepted/)).toBeVisible();
+    expect(imports).toEqual([{ method: 'SEARCH_CANDIDATE', reference: fixtureId(150) }]);
+    expect(batches).toBe(0);
+    expect(mockState.batches).toHaveLength(0);
+  });
+  it('hides ingestion methods and candidate selection from a search-only member', async () => {
+    let searchBody: unknown;
+    server.use(
+      http.post(
+        `http://localhost:8080/api/v1/projects/${fixtureId(10)}/paper-searches`,
+        async ({ request }) => {
+          searchBody = await request.json();
+          return HttpResponse.json({
+            code: 200,
+            message: 'Success',
+            data: [
+              {
+                candidateId: fixtureId(150),
+                title: 'Synthetic candidate paper',
+                source: 'SEMANTIC_SCHOLAR',
+                sourceReference: 'fixture:paper',
+                fullTextAvailability: 'UNKNOWN',
+              },
+            ],
+          });
+        },
+      ),
+    );
+    const project = fixtureProject();
+    project.currentMembership.role = 'RESEARCHER';
+    project.currentMembership.effectivePermissions = ['PROJECT_VIEW', 'PAPER_SEARCH'];
+    mount(<AddPapers onBatchAccepted={vi.fn()} />, { project });
+    fireEvent.click(screen.getByRole('button', { name: 'Add papers' }));
+    await fill('Keywords', 'graph methods');
+    await fill('Year from', '2020');
+    await fill('Year from', '');
+    await fill('Year to', '2026');
+    await fill('Year to', '');
+    await submit('Search candidates');
+    await waitFor(() => expect(screen.getByText('Synthetic candidate paper')).toBeVisible());
+    expect(searchBody).toEqual({ query: 'graph methods', sources: ['SEMANTIC_SCHOLAR'] });
+    expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Ingest/ })).not.toBeInTheDocument();
+    fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Ingestion method' }));
+    for (const name of ['Upload PDF', 'DOI', 'arXiv ID'])
+      expect(screen.queryByRole('option', { name })).not.toBeInTheDocument();
+  });
+  it('hides search from an ingestion-only member and all ingestion controls when archived', async () => {
+    const project = fixtureProject();
+    project.currentMembership.role = 'RESEARCHER';
+    project.currentMembership.effectivePermissions = ['PROJECT_VIEW', 'PAPER_INGEST'];
+    mount(<AddPapers onBatchAccepted={vi.fn()} />, { project });
+    fireEvent.click(screen.getByRole('button', { name: 'Add papers' }));
+    fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Ingestion method' }));
+    await waitFor(() => expect(screen.getByRole('option', { name: 'DOI' })).toBeVisible());
+    expect(screen.queryByRole('option', { name: 'Search papers' })).not.toBeInTheDocument();
+    cleanup();
+    project.status = 'ARCHIVED';
+    mount(<AddPapers onBatchAccepted={vi.fn()} />, { project });
+    expect(screen.queryByRole('button', { name: 'Add papers' })).not.toBeInTheDocument();
+  });
+  it('prevents duplicate submissions and keeps the same ingestion key when retrying a source outage', async () => {
+    let release!: () => void;
+    const pending = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const keys: string[] = [];
+    const payloads: unknown[] = [];
+    server.use(
+      http.post(
+        `http://localhost:8080/api/v1/projects/${fixtureId(10)}/papers/import`,
+        async ({ request }) => {
+          keys.push(request.headers.get('Idempotency-Key')!);
+          payloads.push(await request.json());
+          if (keys.length === 1) {
+            await pending;
+            return HttpResponse.json({ errorCode: 'SOURCE_RETRIEVAL_FAILED' }, { status: 503 });
+          }
+          return HttpResponse.json(
+            {
+              code: 202,
+              message: 'Accepted',
+              data: {
+                ingestionRunId: fixtureId(450),
+                method: 'DOI',
+                status: 'READY',
+              },
+            },
+            { status: 202 },
+          );
+        },
+      ),
+    );
+    mount(<AddPapers onBatchAccepted={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Add papers' }));
+    await choose('Ingestion method', 'DOI');
+    await fill('DOI references — one per line', ' 10.1234/retry ');
+    await submit('Ingest single paper');
+    await waitFor(() => expect(keys).toHaveLength(1));
+    expect(screen.getByRole('button', { name: /Ingest single paper/ })).toBeDisabled();
+    expect(screen.getByRole('combobox', { name: 'Ingestion method' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: /Ingest single paper/ }));
+    expect(keys).toHaveLength(1);
+    release();
+    expect(await screen.findByText(/paper source is temporarily unavailable/)).toBeVisible();
+    await fill('DOI references — one per line', '10.1234/retry');
+    await submit('Ingest single paper');
+    expect(await screen.findByText(/Ingestion accepted/)).toBeVisible();
+    expect(keys).toHaveLength(2);
+    expect(keys[1]).toBe(keys[0]);
+    expect(payloads).toEqual(Array(2).fill({ method: 'DOI', reference: '10.1234/retry' }));
+  });
+  it('explains missing batch support without reporting a successful batch', async () => {
+    server.use(
+      http.post(
+        `http://localhost:8080/api/v1/projects/${fixtureId(10)}/paper-ingestion-batches`,
+        () => HttpResponse.json({ errorCode: 'RESOURCE_NOT_FOUND' }, { status: 404 }),
+      ),
+    );
+    const accepted = vi.fn();
+    mount(<AddPapers onBatchAccepted={accepted} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Add papers' }));
+    await choose('Ingestion method', 'DOI');
+    await fill('DOI references — one per line', '10.1234/one\n10.1234/two');
+    fireEvent.click(screen.getByRole('button', { name: 'Start reference batch' }));
+    await waitFor(() =>
+      expect(
+        screen.getByText(/Batch ingestion is unavailable. Add one paper at a time/),
+      ).toBeVisible(),
+    );
+    expect(accepted).not.toHaveBeenCalled();
     expect(
-      await screen.findByText('Batch accepted. Progress is available in the Library.'),
-    ).toBeVisible();
+      screen.queryByText('Batch accepted. Progress is available in the Library.'),
+    ).not.toBeInTheDocument();
   });
   it('enforces metadata-only, preview-only and denied content states in the UI', () => {
     mount(<PaperContent item={fixturePaper(3, 'METADATA_ONLY')} />);
@@ -437,18 +602,26 @@ describe('Account and access UI', () => {
     );
   });
   it('registers and validates OTP without granting a Project role', async () => {
-    mount(<Register />);
+    await authApi.logout(false);
+    mount(<Register />, { user: null });
     await fill('Display name', 'New scientist');
     await fill('Email', 'new@example.test');
     await fill('Password', 'Research123!');
     await submit('Create account');
     await waitFor(() => expect(screen.getByLabelText('Email')).toHaveValue(''));
     cleanup();
-    mount(<VerifyEmail />);
+    mount(<VerifyEmail />, { user: null });
     await fill('Email', 'new@example.test');
     await fill('Verification code', '123456');
     await submit('Verify email');
     expect(await screen.findByText('Email verified. You can now sign in.')).toBeVisible();
+    const registered = mockState.users.find((user) => user.email === 'new@example.test')!;
+    expect(registered).toMatchObject({ status: 'ACTIVE', systemRole: 'RESEARCHER' });
+    expect(
+      mockState.projects.some(({ members }) =>
+        members.some((member) => member.userId === registered.id),
+      ),
+    ).toBe(false);
   });
   it('updates profile and distinguishes logout scopes', async () => {
     mount(<Profile />);

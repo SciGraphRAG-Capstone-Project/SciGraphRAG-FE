@@ -8,8 +8,9 @@ export const graphKeys = {
     ['project', id, 'graph', buildId, kind, targetId, 'evidence'] as const,
 };
 export const graphApi = {
-  async query(id: string, input: GraphQuery) {
-    return (await api.post<Envelope<GraphResult>>(`${root(id)}/query`, input)).data.data;
+  async query(id: string, input: GraphQuery, signal?: AbortSignal) {
+    return (await api.post<Envelope<GraphResult>>(`${root(id)}/query`, input, { signal })).data
+      .data;
   },
   async evidence(id: string, kind: 'entities' | 'relations', targetId: string) {
     return (

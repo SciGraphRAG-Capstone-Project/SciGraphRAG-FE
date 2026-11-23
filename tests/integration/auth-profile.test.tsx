@@ -4,7 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { App, ConfigProvider } from 'antd';
 import { Link, MemoryRouter, Route, Routes } from 'react-router-dom';
 import { http, HttpResponse } from 'msw';
-import { AuthProvider, Login, VerifyEmail, authApi } from '@/features/auth';
+import { AuthProvider, Login, Register, VerifyEmail, authApi } from '@/features/auth';
 import { Profile } from '@/features/profile';
 import { googleConnection } from '@/features/auth/model/google-connection';
 import { session } from '@/shared/api/client';
@@ -25,7 +25,7 @@ beforeEach(() => {
   initialized = 0;
   renderings = 0;
   vi.stubEnv('VITE_GOOGLE_CLIENT_ID', 'synthetic-public-client');
-  let receive: ((response: { credential: string }) => void) | undefined;
+  let receive: ((response: { credential: string; state: string }) => void) | undefined;
   window.google = {
     accounts: {
       id: {
@@ -33,11 +33,11 @@ beforeEach(() => {
           initialized++;
           receive = input.callback;
         },
-        renderButton(element) {
+        renderButton(element, options) {
           renderings++;
           const button = document.createElement('button');
           button.textContent = 'Continue with Google';
-          button.onclick = () => receive?.({ credential });
+          button.onclick = () => receive?.({ credential, state: options.state });
           element.replaceChildren(button);
         },
       },
@@ -54,7 +54,7 @@ afterEach(() => {
 });
 afterAll(() => server.close());
 
-function mount(path = '/profile') {
+function mount(path = '/profile', returnTo?: string) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, gcTime: 0 }, mutations: { retry: false } },
   });
@@ -64,10 +64,12 @@ function mount(path = '/profile') {
       <ConfigProvider virtual={false} theme={{ token: { motion: false } }}>
         <App>
           <AuthProvider>
-            <MemoryRouter initialEntries={[path]}>
+            <MemoryRouter initialEntries={[{ pathname: path, state: { returnTo } }]}>
               <Routes>
                 <Route path="/login" element={<Login />} />
+                <Route path="/register" element={<Register />} />
                 <Route path="/verify-email" element={<VerifyEmail />} />
+                <Route path="/project-invitations/:token" element={<h1>Project invitation</h1>} />
                 <Route path="/profile" element={<Profile />} />
                 <Route
                   path="/projects"
@@ -90,8 +92,11 @@ async function passwordAccount() {
   await authApi.login({ email: demoUsers[0].email, password: 'Research123!' });
 }
 async function continueWithGoogle() {
-  const button = await screen.findByRole('button', { name: 'Continue with Google' });
-  await waitFor(() => expect(button.closest('[inert]')).toBeNull());
+  const button = await waitFor(() => {
+    const current = screen.getByRole('button', { name: 'Continue with Google' });
+    expect(current.closest('[inert]')).toBeNull();
+    return current;
+  });
   fireEvent.click(button);
 }
 function rejectGoogle(path = '/api/v1/auth/google') {
@@ -106,6 +111,17 @@ function rejectGoogle(path = '/api/v1/auth/google') {
 }
 
 describe('Google connection knowledge and Profile UX', () => {
+  it.each(['/login', '/register'])(
+    'returns to the invitation after Google authentication from %s',
+    async (path) => {
+      mockState.googleLinks.set('synthetic-subject-0', demoUsers[0].id);
+      mount(path, '/project-invitations/synthetic-invitation');
+      await continueWithGoogle();
+      expect(await screen.findByRole('heading', { name: 'Project invitation' })).toBeVisible();
+      expect(googleConnection.connected()).toBe(true);
+    },
+  );
+
   it('shows connected after a successful Google login without offering linking again', async () => {
     mockState.googleLinks.set('synthetic-subject-0', demoUsers[0].id);
     mount('/login');

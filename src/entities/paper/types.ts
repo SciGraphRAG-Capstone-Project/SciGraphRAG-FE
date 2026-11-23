@@ -1,9 +1,16 @@
 export type ContentAccess = 'METADATA_ONLY' | 'PREVIEW_ONLY' | 'DOWNLOAD_ALLOWED';
+export type PaperDiscoverySource = 'SEMANTIC_SCHOLAR';
+export interface PaperSearchInput {
+  query: string;
+  yearFrom?: number;
+  yearTo?: number;
+  sources?: [] | [PaperDiscoverySource];
+}
 export type PaperStatus = 'STAGED' | 'VALIDATING' | 'READY' | 'PARTIAL' | 'FAILED' | 'CANCELLED';
 export interface Paper {
   id: string;
   projectId: string;
-  sourceType: 'UPLOAD' | 'ARXIV' | 'SEMANTIC_SCHOLAR' | 'OPENALEX';
+  sourceType: 'UPLOAD' | PaperDiscoverySource;
   title: string;
   contentSha256: string;
   doi?: string;
@@ -38,7 +45,7 @@ export interface ProjectPaper {
   };
   addedAt: string;
 }
-export type ImportMethod = 'DOI' | 'ARXIV_ID' | 'PAPER_URL' | 'SEARCH_CANDIDATE';
+export type ImportMethod = 'DOI' | 'ARXIV_ID' | 'SEARCH_CANDIDATE';
 export interface PaperImport {
   method: ImportMethod;
   reference: string;
@@ -46,7 +53,7 @@ export interface PaperImport {
 export interface Candidate {
   candidateId: string;
   title: string;
-  source: string;
+  source: PaperDiscoverySource;
   sourceReference: string;
   doi?: string;
   arxivId?: string;

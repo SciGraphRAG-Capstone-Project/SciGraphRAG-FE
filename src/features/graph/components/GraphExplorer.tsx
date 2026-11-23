@@ -1,4 +1,5 @@
 import { lazy, Suspense, useCallback, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { Alert, Button, Drawer, Empty, Form, Grid, Input, Space, Table } from 'antd';
 import { CloseOutlined, NodeIndexOutlined } from '@ant-design/icons';
@@ -117,6 +118,30 @@ export function GraphExplorer() {
                 {displayLabel(node.nodeType)} · Aliases:{' '}
                 {node.aliases?.join(', ') || 'None recorded'}
               </p>
+              <section aria-label="Paper mentions">
+                <h3>Paper mentions</h3>
+                {node.paperMentions?.length ? (
+                  <>
+                    <p className="muted small">
+                      A mention alone does not establish a scientific relation.
+                    </p>
+                    <ul>
+                      {[...new Set(node.paperMentions)].map((paperId, index) => (
+                        <li key={paperId}>
+                          <Link
+                            className="source-link"
+                            to={`/projects/${project.id}/papers/${encodeURIComponent(paperId)}`}
+                          >
+                            Open mentioning paper {index + 1}
+                          </Link>
+                        </li>
+                      ))}
+                    </ul>
+                  </>
+                ) : (
+                  <p className="muted small">No paper mentions recorded.</p>
+                )}
+              </section>
               <Button
                 block
                 onClick={() => {

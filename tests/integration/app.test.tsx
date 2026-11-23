@@ -149,6 +149,9 @@ describe('application wiring and session isolation', { timeout: 90000 }, () => {
       expect(await within(screen.getByRole('main')).findByText('Page not found')).toBeVisible();
       fireEvent.click(await screen.findByRole('link', { name: 'Back to projects' }));
       expect(await screen.findByRole('heading', { name: 'Research projects' })).toBeVisible();
+      await route('/profile', 'Your profile');
+      fireEvent.click(screen.getByRole('button', { name: 'Sign out here' }));
+      expect(await screen.findByRole('heading', { name: 'Sign in to SciGraph' })).toBeVisible();
       await route('/register', 'Create your account');
       await route('/verify-email', 'Verify your email');
     },
@@ -269,6 +272,31 @@ describe('application wiring and session isolation', { timeout: 90000 }, () => {
     );
   });
   it('ingests single/reference batches and cancels progress', async () => {
+    // Keep work in flight until cancellation, independently of JSDOM rendering speed.
+    server.use(
+      http.get(
+        `http://localhost:8080/api/v1/projects/${fixtureId(10)}/paper-ingestion-batches/:batchId`,
+        ({ params }) => {
+          const current = mockState.batches.find((batch) => batch.batchId === params.batchId);
+          if (!current)
+            return HttpResponse.json({ errorCode: 'RESOURCE_NOT_FOUND' }, { status: 404 });
+          const cancelled = current.status === 'CANCEL_REQUESTED';
+          return HttpResponse.json({
+            code: 200,
+            message: 'Success',
+            data: {
+              ...current,
+              status: cancelled ? 'PARTIALLY_CANCELLED' : 'RUNNING',
+              completedItems: cancelled ? current.totalItems : 1,
+              items: current.items.map((item, index) => ({
+                ...item,
+                status: index === 0 ? 'READY' : cancelled ? 'CANCELLED' : 'CANDIDATE',
+              })),
+            },
+          });
+        },
+      ),
+    );
     await mount();
     await route(`${project}/papers`, 'Project paper library');
     fireEvent.click(screen.getByRole('button', { name: 'Add papers' }));
