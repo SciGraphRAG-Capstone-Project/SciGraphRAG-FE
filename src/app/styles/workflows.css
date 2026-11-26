@@ -823,6 +823,11 @@ summary:focus-visible {
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
   gap: 16px;
 }
+.library-filter-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
+  column-gap: 16px;
+}
 .ontology-fields {
   margin-block: 24px;
 }

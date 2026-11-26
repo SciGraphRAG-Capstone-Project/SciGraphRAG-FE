@@ -210,7 +210,7 @@ test('single candidate import and reference batch cancellation stay separate', a
   });
   await route(page, `${project}/papers`);
   await page.getByRole('button', { name: 'Add papers' }).click();
-  await expect(page.getByText(/Demo only: I confirm/)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Choose PDF', exact: true })).toBeVisible();
   await page.getByRole('combobox', { name: 'Ingestion method' }).click();
   await page.getByRole('option', { name: 'Search papers', exact: true }).click();
   await page.getByLabel('Keywords').fill('graph methods');
@@ -346,9 +346,18 @@ test('Q&A, discovery continuation and immutable Finding views', async ({ page })
   await expect(page.getByText('No longer supported by the current graph')).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Original saved snapshot' })).toBeVisible();
 });
-test('uploads a PDF with explicit rights attestation', async ({ page }) => {
+test('uploads a PDF using only the file multipart field', async ({ page }) => {
   await login(page);
   await route(page, `${project}/papers`);
+  await page.evaluate(() => {
+    const fields: string[] = [];
+    const append = FormData.prototype.append;
+    FormData.prototype.append = function (name: string, value: string | Blob, filename?: string) {
+      fields.push(name);
+      Reflect.apply(append, this, filename === undefined ? [name, value] : [name, value, filename]);
+    };
+    Object.assign(window, { observedUploadFields: fields });
+  });
   await page.getByRole('button', { name: 'Add papers' }).click();
   await page
     .getByRole('dialog')
@@ -358,8 +367,13 @@ test('uploads a PDF with explicit rights attestation', async ({ page }) => {
       mimeType: 'application/pdf',
       buffer: Buffer.from('%PDF-1.4\nsynthetic frontend fixture'),
     });
-  await page.getByRole('checkbox', { name: /Demo only: I confirm/ }).check();
+  await expect(page.getByRole('dialog').getByRole('checkbox')).toHaveCount(0);
+  await expect(page.getByLabel('Requested content access')).toHaveCount(0);
+  const sent = page.waitForRequest((request) => request.url().endsWith('/papers/upload'));
   await page.getByRole('button', { name: 'Ingest single paper' }).click();
+  const request = await sent;
+  expect(request.headers()['idempotency-key']).toBeTruthy();
+  expect(await page.evaluate(() => Reflect.get(window, 'observedUploadFields'))).toEqual(['file']);
   await expect(page.getByText(/Ingestion accepted/)).toBeVisible();
 });
 test('Researcher and Curator get only their Project capabilities', async ({ page }) => {

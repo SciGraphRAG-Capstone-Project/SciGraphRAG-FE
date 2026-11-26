@@ -1,3 +1,7 @@
+export interface BuildInput {
+  paperIds: string[];
+  buildMode: 'BUILD' | 'REBUILD';
+}
 export interface Job {
   id: string;
   projectId: string;

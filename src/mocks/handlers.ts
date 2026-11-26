@@ -2,7 +2,7 @@ import { http, HttpResponse } from 'msw';
 import type { Envelope, Session, User } from '@/shared/api/types';
 import { flattenDomains } from '@/shared/api/types';
 import type { Invitation, PermissionCode, Project, ProjectRole } from '@/entities/project/types';
-import type { Batch, PaperImport } from '@/entities/paper/types';
+import type { Batch, PaperImport, ProjectPaper } from '@/entities/paper/types';
 import { batchTerminal } from '@/entities/paper/types';
 import {
   defaults,
@@ -74,10 +74,14 @@ const inputValid = (input: unknown): input is PaperImport =>
   typeof input.reference === 'string' &&
   input.reference.trim().length > 0 &&
   input.reference.length <= 2000;
-function savePaper(projectId: string) {
+function savePaper(projectId: string, ingestionMethod = 'UPLOAD_PDF') {
   const item = fixturePaper(db.papers.length + 1);
   item.paper.id = crypto.randomUUID();
   item.paper.projectId = projectId;
+  item.paper.sourceType = ingestionMethod === 'UPLOAD_PDF' ? 'UPLOAD' : 'SEMANTIC_SCHOLAR';
+  item.provenance.ingestionMethod = ingestionMethod;
+  item.provenance.metadataSource =
+    ingestionMethod === 'UPLOAD_PDF' ? 'User-provided fixture' : 'Synthetic provider metadata';
   db.papers.push(item);
   return item;
 }
@@ -574,7 +578,7 @@ export const handlers = [
                 item.outcomeCode = 'SOURCE_RETRIEVAL_FAILED';
               } else {
                 item.status = 'READY';
-                item.paperId = savePaper(projectId).paper.id;
+                item.paperId = savePaper(projectId, item.method).paper.id;
               }
             });
           batch.completedItems = batch.items.filter((item) => item.status !== 'CANDIDATE').length;
@@ -623,10 +627,13 @@ export const handlers = [
       if (suffix.endsWith('/upload')) {
         const multipart = await request.formData();
         const file = multipart.get('file');
-        const rights = multipart.get('rightsAttestation');
-        if (!file || !rights) return fail(request, 422, 'VALIDATION_ERROR');
+        if (!file || typeof file === 'string' || file.size === 0)
+          return fail(request, 422, 'VALIDATION_ERROR');
       } else if (!inputValid(body)) return fail(request, 422, 'VALIDATION_ERROR');
-      const item = savePaper(projectId);
+      const item = savePaper(
+        projectId,
+        suffix.endsWith('/upload') ? 'UPLOAD_PDF' : String(body.method),
+      );
       return command(
         {
           ingestionRunId: item.provenance.ingestionRunId,
@@ -636,14 +643,65 @@ export const handlers = [
         202,
       );
     }
-    if (suffix === '/papers')
-      return ok(
-        pageOf(
-          db.papers.filter((item) => item.paper.projectId === projectId && item.linked),
-          page,
-          size,
-        ),
+    if (suffix === '/papers') {
+      const query = url.searchParams.get('query')?.trim().toLowerCase();
+      const year = url.searchParams.get('publicationYear');
+      const source = url.searchParams.get('source');
+      const status = url.searchParams.get('status');
+      const warning = url.searchParams.get('hasWarning');
+      const sortBy = url.searchParams.get('sortBy') ?? 'ADDED_AT';
+      const direction = url.searchParams.get('sortDirection') ?? 'DESC';
+      if (
+        (query !== undefined && (!query || query.length > 200)) ||
+        (year !== null &&
+          (!Number.isInteger(Number(year)) || Number(year) < 1000 || Number(year) > 3000)) ||
+        (source !== null && !['UPLOAD', 'SEMANTIC_SCHOLAR'].includes(source)) ||
+        (status !== null && !['READY', 'PARTIAL', 'FAILED'].includes(status)) ||
+        (warning !== null && !['true', 'false'].includes(warning)) ||
+        !['ADDED_AT', 'TITLE', 'PUBLICATION_YEAR', 'SOURCE', 'STATUS'].includes(sortBy) ||
+        !['ASC', 'DESC'].includes(direction)
+      )
+        return fail(request, 422, 'VALIDATION_ERROR');
+      const items = db.papers.filter(
+        (item) =>
+          item.paper.projectId === projectId &&
+          item.linked &&
+          (!query ||
+            [item.paper.title, item.paper.doi, item.paper.arxivId, item.paper.externalId].some(
+              (value) => value?.toLowerCase().includes(query),
+            )) &&
+          (year === null || item.paper.publicationYear === Number(year)) &&
+          (source === null || item.paper.sourceType === source) &&
+          (status === null || item.status === status) &&
+          (warning === null || Boolean(item.domainSoftWarning) === (warning === 'true')),
       );
+      const sortValue = (item: ProjectPaper) => {
+        switch (sortBy) {
+          case 'TITLE':
+            return item.paper.title.toLowerCase();
+          case 'PUBLICATION_YEAR':
+            return item.paper.publicationYear;
+          case 'SOURCE':
+            return item.paper.sourceType;
+          case 'STATUS':
+            return item.status;
+          default:
+            return item.addedAt;
+        }
+      };
+      items.sort((a, b) => {
+        const left = sortValue(a),
+          right = sortValue(b);
+        if (left === undefined) return right === undefined ? 0 : 1;
+        if (right === undefined) return -1;
+        const compared =
+          typeof left === 'number' && typeof right === 'number'
+            ? left - right
+            : String(left).localeCompare(String(right));
+        return (direction === 'ASC' ? compared : -compared) || a.paper.id.localeCompare(b.paper.id);
+      });
+      return ok(pageOf(items, page, size));
+    }
     if (suffix.startsWith('/papers/')) {
       const paperId = suffix.split('/')[2];
       const item = db.papers.find(
@@ -683,9 +741,9 @@ export const handlers = [
       if (method === 'DELETE') {
         if (!scientific || !owner) return fail(request, 403, 'PERMISSION_DENIED');
         item.linked = false;
-        return ok({});
+        return ok(item.paper);
       }
-      return ok(item);
+      return ok(item.paper);
     }
     if (suffix.startsWith('/graph-builds')) {
       if (suffix === '/graph-builds' && method === 'GET')

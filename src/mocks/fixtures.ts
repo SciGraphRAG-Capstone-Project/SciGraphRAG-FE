@@ -24,6 +24,7 @@ export const demoUsers: User[] = ['Owner', 'Researcher', 'Curator', 'Admin'].map
 }));
 const protectedCodes: PermissionCode[] = [
   'PROJECT_VIEW',
+  'PAPER_CONTENT_DOWNLOAD',
   'PROJECT_LIFECYCLE_MANAGE',
   'MEMBER_MANAGE',
   'OWNERSHIP_TRANSFER',
@@ -48,6 +49,7 @@ const researcher: PermissionCode[] = [
 const curator: PermissionCode[] = [
   'PROJECT_VIEW',
   'PAPER_CONTENT_VIEW',
+  'PAPER_CONTENT_DOWNLOAD',
   'GRAPH_VIEW',
   'GRAPH_EVIDENCE_VIEW',
   'GRAPH_REVIEW',
@@ -116,7 +118,7 @@ export const fixturePaper = (
   paper: {
     id: fixtureId(30 + number),
     projectId: fixtureId(10),
-    sourceType: 'UPLOAD',
+    sourceType: access === 'DOWNLOAD_ALLOWED' ? 'UPLOAD' : 'SEMANTIC_SCHOLAR',
     title: `Synthetic scientific source ${number}`,
     contentSha256: 'a'.repeat(64),
     authors: number === 2 ? undefined : ['Example Researcher'],
@@ -127,8 +129,9 @@ export const fixturePaper = (
   status: 'READY',
   linked: true,
   provenance: {
-    ingestionMethod: 'UPLOAD_PDF',
-    metadataSource: 'User-provided fixture',
+    ingestionMethod: access === 'DOWNLOAD_ALLOWED' ? 'UPLOAD_PDF' : 'DOI',
+    metadataSource:
+      access === 'DOWNLOAD_ALLOWED' ? 'User-provided fixture' : 'Synthetic provider metadata',
     fullTextSource: 'Synthetic licensed test document',
     retrievedAt: fixtureTime,
     sha256: 'a'.repeat(64),

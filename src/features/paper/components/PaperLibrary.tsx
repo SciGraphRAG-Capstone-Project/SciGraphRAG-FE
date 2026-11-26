@@ -3,7 +3,12 @@ import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button, Grid, Space, Table, Tag } from 'antd';
 import { canResearch } from '@/entities/project/types';
-import { batchTerminal, type Batch, type ProjectPaper } from '@/entities/paper/types';
+import {
+  batchTerminal,
+  type Batch,
+  type PaperLibraryFilters,
+  type ProjectPaper,
+} from '@/entities/paper/types';
 import { useProject } from '@/entities/project';
 import { PageHeading } from '@/shared/components/PageHeading';
 import { RemoteState } from '@/shared/components/RemoteState';
@@ -12,16 +17,18 @@ import { paperApi, paperKeys } from '../api';
 import { StatusTag } from '@/shared/components/StatusTag';
 import { displayLabel } from '@/shared/lib/presentation';
 import { AddPapers } from './AddPapers';
+import { LibraryFilters } from './LibraryFilters';
 
 export function PaperLibrary() {
   const screens = Grid.useBreakpoint();
   const project = useProject();
   const client = useQueryClient();
   const [page, setPage] = useState(0);
+  const [filters, setFilters] = useState<PaperLibraryFilters>({});
   const [batchId, setBatchId] = useState<string>();
   const query = useQuery({
-    queryKey: paperKeys.list(project.id, page),
-    queryFn: () => paperApi.list(project.id, page),
+    queryKey: paperKeys.list(project.id, page, filters),
+    queryFn: ({ signal }) => paperApi.list(project.id, page, filters, signal),
   });
   const batchQuery = useQuery({
     queryKey: paperKeys.batch(project.id, batchId ?? ''),
@@ -50,13 +57,17 @@ export function PaperLibrary() {
         description="Validated full-text sources and provenance, directly within your Project."
         actions={<AddPapers onBatchAccepted={(batch) => setBatchId(batch.batchId)} />}
       />
+      <LibraryFilters
+        onApply={(next) => {
+          setFilters(next);
+          setPage(0);
+        }}
+      />
       <div className="collection-summary">
         <span>
           <strong>{query.data?.page.totalElements ?? '—'}</strong> source papers
         </span>
-        <p className="muted small">
-          Browse your sources by page. Advanced Library filters and sorting are not available yet.
-        </p>
+        <p className="muted small">Search and combine filters to find sources in this Project.</p>
       </div>
       <RemoteState
         pending={query.isPending}
@@ -94,6 +105,7 @@ export function PaperLibrary() {
                   </p>
                   <div className="mobile-row-meta">
                     <StatusTag value={item.status} />
+                    {item.domainSoftWarning && <Tag color="warning">Domain warning</Tag>}
                     <span>
                       {displayLabel(item.provenance.accessLevel ?? 'UNKNOWN')} ·{' '}
                       {displayLabel(item.provenance.ingestionMethod)}
@@ -106,7 +118,12 @@ export function PaperLibrary() {
               title: 'Status',
               responsive: ['md'],
               dataIndex: 'status',
-              render: (status) => <StatusTag value={status} />,
+              render: (_, item) => (
+                <>
+                  <StatusTag value={item.status} />
+                  {item.domainSoftWarning && <Tag color="warning">Domain warning</Tag>}
+                </>
+              ),
             },
             {
               title: 'Content access',

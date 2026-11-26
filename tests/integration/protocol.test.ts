@@ -269,8 +269,18 @@ describe('Contract-shaped Project and membership transport', () => {
   });
   it('uses exact role defaults and protected catalog boundaries', async () => {
     expect(permissionCodes).toHaveLength(21);
-    expect(permissionCatalog.filter((item) => item.protected)).toHaveLength(6);
+    expect(permissionCatalog.filter((item) => item.protected)).toHaveLength(7);
     const catalog = await projectApi.permissions(id);
+    expect(catalog.find((item) => item.code === 'PAPER_CONTENT_DOWNLOAD')).toMatchObject({
+      protected: true,
+      customizable: false,
+      roleDefaults: { OWNER: 'ALLOW', RESEARCHER: 'ALLOW', CURATOR: 'ALLOW' },
+    });
+    await expect(
+      projectApi.overrides(id, fixtureId(103), [
+        { permissionCode: 'PAPER_CONTENT_DOWNLOAD', effect: 'DENY', reason: 'Not customizable' },
+      ]),
+    ).rejects.toMatchObject({ code: 'PROTECTED_PERMISSION' });
     expect(catalog.find((item) => item.code === 'GRAPH_BUILD_INITIATE')?.roleDefaults).toEqual({
       OWNER: 'ALLOW',
       RESEARCHER: 'DENY',
@@ -375,11 +385,26 @@ describe('Paper, job and scientific result transport', () => {
       key(),
     );
     expect(accepted.ingestionRunId).toBeTruthy();
-    const source = await paperApi.detail(id, fixtureId(31));
-    expect(source.provenance.accessLevel).toBe('DOWNLOAD_ALLOWED');
-    expect(source.provenance.sha256).toMatch(/^[a-f0-9]{64}$/);
-    expect((await paperApi.versions(id, source.paper.id))[0].status).toBe('READY');
-    await paperApi.reprocess(id, source.paper.id, key());
+    const imported = await paperApi.list(id, 0, {
+      source: 'SEMANTIC_SCHOLAR',
+      hasWarning: false,
+      status: 'READY',
+      sortBy: 'TITLE',
+      sortDirection: 'ASC',
+    });
+    const importedSource = imported.items.find(
+      (item) => item.provenance.ingestionRunId === accepted.ingestionRunId,
+    );
+    expect(importedSource?.paper.sourceType).toBe('SEMANTIC_SCHOLAR');
+    expect(importedSource?.provenance.ingestionMethod).toBe('DOI');
+    const paper = await paperApi.detail(id, fixtureId(31));
+    expect(paper).toMatchObject({ id: fixtureId(31), title: 'Synthetic scientific source 1' });
+    expect(paper).not.toHaveProperty('paper');
+    const source = await paperApi.libraryEntry(id, paper);
+    expect(source?.provenance.accessLevel).toBe('DOWNLOAD_ALLOWED');
+    expect(source?.provenance.sha256).toMatch(/^[a-f0-9]{64}$/);
+    expect((await paperApi.versions(id, paper.id))[0].status).toBe('READY');
+    await paperApi.reprocess(id, paper.id, key());
   });
   it('keeps bulk limits, one active batch, independent outcomes and partial cancellation', async () => {
     await expect(paperApi.startBatch(id, [], key())).rejects.toMatchObject({ status: 422 });
@@ -417,10 +442,19 @@ describe('Paper, job and scientific result transport', () => {
     expect((await paperApi.batch(id, batch.batchId)).status).toBe('CANCELLED');
   });
   it('requires content rights as well as member permission, and unlink preserves builds', async () => {
+    expect(
+      mockState.papers
+        .filter((item) => item.paper.sourceType === 'UPLOAD')
+        .every((item) => item.provenance.accessLevel === 'DOWNLOAD_ALLOWED'),
+    ).toBe(true);
     const denied = paperApi.content(id, fixtureId(33), false);
     await expect(denied).rejects.toMatchObject({ status: 403 });
     await expect(paperApi.content(id, fixtureId(32), true)).rejects.toMatchObject({ status: 403 });
     expect((await paperApi.content(id, fixtureId(31), true)).type).toContain('application/pdf');
+    await authApi.login({ email: demoUsers[2].email, password: 'Research123!' });
+    expect((await paperApi.content(id, fixtureId(31), true)).type).toContain('application/pdf');
+    await expect(paperApi.content(id, fixtureId(32), true)).rejects.toMatchObject({ status: 403 });
+    await authApi.login({ email: demoUsers[0].email, password: 'Research123!' });
     await paperApi.unlink(id, fixtureId(31));
     await expect(paperApi.detail(id, fixtureId(31))).rejects.toMatchObject({ status: 404 });
     expect((await jobApi.builds(id)).items[0].paperIds).toContain(fixtureId(31));

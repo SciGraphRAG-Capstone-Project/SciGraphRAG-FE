@@ -11,6 +11,8 @@ export interface Paper {
   id: string;
   projectId: string;
   sourceType: 'UPLOAD' | PaperDiscoverySource;
+  externalSource?: string;
+  externalId?: string;
   title: string;
   contentSha256: string;
   doi?: string;
@@ -20,6 +22,18 @@ export interface Paper {
   venue?: string;
   abstract?: string;
   createdAt: string;
+}
+export interface PaperLibraryFilters {
+  query?: string;
+  publicationYear?: number;
+  source?: Paper['sourceType'];
+  status?: Extract<PaperStatus, 'READY' | 'PARTIAL' | 'FAILED'>;
+  hasWarning?: boolean;
+  sortBy?: 'ADDED_AT' | 'TITLE' | 'PUBLICATION_YEAR' | 'SOURCE' | 'STATUS';
+  sortDirection?: 'ASC' | 'DESC';
+}
+export interface PaperListOptions extends PaperLibraryFilters {
+  size?: number;
 }
 export interface ProjectPaper {
   paper: Paper;

@@ -11,7 +11,7 @@ import { RemoteState } from '@/shared/components/RemoteState';
 import { MutationFeedback } from '@/shared/components/MutationFeedback';
 import { useCommand } from '@/shared/hooks/useCommand';
 import { jobApi, jobKeys } from '../api';
-import { buildTerminal, type GraphBuild } from '../types';
+import { buildTerminal, type BuildInput, type GraphBuild } from '../types';
 import { StatusTag } from '@/shared/components/StatusTag';
 import { displayDate } from '@/shared/lib/presentation';
 export function GraphBuilds() {
@@ -21,6 +21,15 @@ export function GraphBuilds() {
   const [page, setPage] = useState(0);
   const [paperPage, setPaperPage] = useState(0);
   const [selected, setSelected] = useState<string[]>([]);
+  const allowed =
+    project.currentMembership.role === 'OWNER' && canResearch(project, 'GRAPH_BUILD_INITIATE');
+  const active = useQuery({
+    queryKey: jobKeys.active(project.id),
+    queryFn: () => jobApi.active(project.id),
+    enabled: allowed,
+    staleTime: 0,
+    refetchOnWindowFocus: true,
+  });
   const builds = useQuery({
     queryKey: jobKeys.builds(project.id, page),
     queryFn: () => jobApi.builds(project.id, page),
@@ -34,25 +43,15 @@ export function GraphBuilds() {
   const papers = useQuery({
     queryKey: paperKeys.list(project.id, paperPage),
     queryFn: () => paperApi.list(project.id, paperPage),
-    enabled: project.currentMembership.role === 'OWNER',
+    enabled: allowed,
   });
   const start = useCommand(
-    (paperIds: string[], key) =>
-      jobApi.start(
-        project.id,
-        {
-          paperIds,
-          buildMode: builds.data?.items.some((build) => build.active) ? 'REBUILD' : 'BUILD',
-        },
-        key,
-      ),
+    (input: BuildInput, key) => jobApi.start(project.id, input, key),
     async (result) => {
       await client.invalidateQueries({ queryKey: ['project', project.id, 'builds'] });
       navigate(`/projects/${project.id}/builds/${result.graphBuild.id}`);
     },
   );
-  const allowed =
-    project.currentMembership.role === 'OWNER' && canResearch(project, 'GRAPH_BUILD_INITIATE');
   return (
     <div className="page-stack">
       <PageHeading
@@ -103,7 +102,14 @@ export function GraphBuilds() {
       {allowed && (
         <section className="surface panel">
           <h2>Select Papers for a Full Build</h2>
-          <RemoteState pending={papers.isPending} error={papers.error}>
+          <RemoteState
+            pending={active.isPending || papers.isPending}
+            error={active.error ?? papers.error}
+            retry={() => {
+              void active.refetch();
+              void papers.refetch();
+            }}
+          >
             <Table<ProjectPaper>
               rowKey={(item) => item.paper.id}
               dataSource={papers.data?.items ?? []}
@@ -111,7 +117,9 @@ export function GraphBuilds() {
                 preserveSelectedRowKeys: true,
                 selectedRowKeys: selected,
                 onChange: (keys) => setSelected(keys.map(String)),
-                getCheckboxProps: (item) => ({ disabled: item.status !== 'READY' || !item.linked }),
+                getCheckboxProps: (item) => ({
+                  disabled: start.isPending || item.status !== 'READY' || !item.linked,
+                }),
               }}
               pagination={{
                 current: paperPage + 1,
@@ -136,9 +144,20 @@ export function GraphBuilds() {
               loading={start.isPending}
               disabled={
                 !selected.length ||
+                !active.isSuccess ||
+                active.isFetching ||
+                !builds.isSuccess ||
+                builds.isFetching ||
+                !papers.isSuccess ||
+                papers.isFetching ||
                 Boolean(builds.data?.items.some((build) => !buildTerminal(build.status)))
               }
-              onClick={() => start.mutate(selected)}
+              onClick={() =>
+                start.mutate({
+                  paperIds: selected,
+                  buildMode: active.data ? 'REBUILD' : 'BUILD',
+                })
+              }
             >
               Start Full Build ({selected.length} Papers)
             </Button>

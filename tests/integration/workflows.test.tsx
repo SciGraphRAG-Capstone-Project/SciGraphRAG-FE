@@ -241,7 +241,8 @@ describe('Paper, job and graph UI', { timeout: 60000 }, () => {
     ).toBeVisible();
     expect(screen.getAllByText(/Authors not provided/).length).toBeGreaterThan(0);
     fireEvent.click(screen.getByRole('button', { name: 'Add papers' }));
-    await waitFor(() => expect(screen.getByText('Upload temporarily unavailable')).toBeVisible());
+    expect(screen.getByRole('button', { name: 'Ingest single paper' })).toBeEnabled();
+    expect(screen.queryByText('Upload temporarily unavailable')).not.toBeInTheDocument();
     fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Ingestion method' }));
     for (const label of ['Upload PDF', 'DOI', 'arXiv ID', 'Search papers'])
       expect(screen.getAllByText(label).length).toBeGreaterThan(0);
@@ -439,7 +440,7 @@ describe('Paper, job and graph UI', { timeout: 60000 }, () => {
     expect(
       await screen.findByRole('heading', { name: 'Synthetic scientific source 1' }),
     ).toBeVisible();
-    expect(screen.getByText('Synthetic test fixture sharing permission')).toBeVisible();
+    expect(await screen.findByText('Synthetic test fixture sharing permission')).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: 'Reprocess paper' }));
     expect(await screen.findByText('Reprocessing accepted.')).toBeVisible();
   });

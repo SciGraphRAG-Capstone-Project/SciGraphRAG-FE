@@ -3,33 +3,54 @@ import type { Envelope, Page } from '@/shared/api/types';
 import type {
   Batch,
   Candidate,
-  ContentAccess,
   IngestionAccepted,
   PaperImport,
   PaperSearchInput,
   ProcessingVersion,
+  Paper,
+  PaperListOptions,
   ProjectPaper,
 } from '@/entities/paper/types';
 const root = (id: string) => `/api/v1/projects/${encodeURIComponent(id)}`;
 export const paperKeys = {
-  list: (id: string, page = 0) => ['project', id, 'papers', { page }] as const,
+  list: (id: string, page = 0, options: PaperListOptions = {}) =>
+    ['project', id, 'papers', { page, size: 20, ...options }] as const,
   detail: (id: string, paperId: string) => ['project', id, 'papers', paperId] as const,
+  libraryEntry: (id: string, paperId: string) =>
+    ['project', id, 'papers', paperId, 'library-entry'] as const,
   batch: (id: string, batchId: string) => ['project', id, 'ingestion', batchId] as const,
   versions: (id: string, paperId: string) =>
     ['project', id, 'papers', paperId, 'versions'] as const,
 };
 export const paperApi = {
-  async list(id: string, page = 0) {
+  async list(id: string, page = 0, options: PaperListOptions = {}, signal?: AbortSignal) {
     return (
       await api.get<Envelope<Page<ProjectPaper>>>(`${root(id)}/papers`, {
-        params: { page, size: 20 },
+        params: { page, size: 20, ...options },
+        signal,
       })
     ).data.data;
   },
   async detail(id: string, paperId: string) {
-    return (
-      await api.get<Envelope<ProjectPaper>>(`${root(id)}/papers/${encodeURIComponent(paperId)}`)
-    ).data.data;
+    return (await api.get<Envelope<Paper>>(`${root(id)}/papers/${encodeURIComponent(paperId)}`))
+      .data.data;
+  },
+  async libraryEntry(id: string, paper: Paper, signal?: AbortSignal) {
+    // Detail exposes canonical metadata; provenance belongs to the paginated Library contract.
+    const query = (paper.doi || paper.arxivId || paper.externalId || paper.title).slice(0, 200);
+    const options = { query, size: 100 };
+    const first = await paperApi.list(id, 0, options, signal);
+    const match = (items: ProjectPaper[]) =>
+      items.find((item) => item.paper.id === paper.id && item.linked);
+    const item = match(first.items);
+    if (item) return item;
+    for (let page = 1; page < first.page.totalPages; page++) {
+      const next = await paperApi.list(id, page, options, signal);
+      const found = match(next.items);
+      if (found) return found;
+      if (next.page.last) break;
+    }
+    return null;
   },
   async search(id: string, input: PaperSearchInput) {
     return (await api.post<Envelope<Candidate[]>>(`${root(id)}/paper-searches`, input)).data.data;
@@ -43,22 +64,9 @@ export const paperApi = {
       )
     ).data.data;
   },
-  async upload(
-    id: string,
-    file: File,
-    attestation: {
-      statementVersion: string;
-      accepted: true;
-      requestedAccessLevel: Exclude<ContentAccess, 'METADATA_ONLY'>;
-    },
-    key: string,
-  ) {
+  async upload(id: string, file: File, key: string) {
     const body = new FormData();
     body.append('file', file);
-    body.append(
-      'rightsAttestation',
-      new Blob([JSON.stringify(attestation)], { type: 'application/json' }),
-    );
     return (
       await api.post<Envelope<IngestionAccepted>>(
         `${root(id)}/papers/upload`,

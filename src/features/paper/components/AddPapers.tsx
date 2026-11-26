@@ -1,18 +1,6 @@
 import { useRef, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import {
-  Alert,
-  Button,
-  Checkbox,
-  Form,
-  Input,
-  InputNumber,
-  Modal,
-  Select,
-  Space,
-  Table,
-  Upload,
-} from 'antd';
+import { Alert, Button, Form, Input, InputNumber, Modal, Select, Space, Table, Upload } from 'antd';
 import { canResearch } from '@/entities/project/types';
 import { useProject } from '@/entities/project';
 import type { Batch, Candidate, ImportMethod } from '@/entities/paper/types';
@@ -20,11 +8,7 @@ import { ApiError } from '@/shared/api/client';
 import { MutationFeedback } from '@/shared/components/MutationFeedback';
 import { useCommand } from '@/shared/hooks/useCommand';
 import { useServerValidation } from '@/shared/hooks/useServerValidation';
-import {
-  uploadLimitBytes,
-  uploadStatement,
-  uploadStatementVersion,
-} from '@/shared/lib/client-config';
+import { uploadLimitBytes } from '@/shared/lib/client-config';
 import { displayLabel } from '@/shared/lib/presentation';
 import { paperApi } from '../api';
 import { paperErrorTitle } from '../model/ingestion-feedback';
@@ -35,8 +19,6 @@ type ImportValues = {
   query?: string;
   yearFrom?: number;
   yearTo?: number;
-  accepted?: boolean;
-  requestedAccessLevel?: 'PREVIEW_ONLY' | 'DOWNLOAD_ALLOWED';
 };
 export function AddPapers({ onBatchAccepted }: { onBatchAccepted: (batch: Batch) => void }) {
   const project = useProject();
@@ -78,18 +60,8 @@ export function AddPapers({ onBatchAccepted }: { onBatchAccepted: (batch: Batch)
     async (input: ImportValues & { method: 'UPLOAD_PDF' | ImportMethod; attempt: string }, key) => {
       if (!canIngest) throw new ApiError('PERMISSION_DENIED', 403);
       if (input.method === 'UPLOAD_PDF') {
-        if (!file || !uploadStatement || !uploadStatementVersion || input.accepted !== true)
-          throw new Error('Upload rights configuration or confirmation is unavailable');
-        return paperApi.upload(
-          project.id,
-          file,
-          {
-            statementVersion: uploadStatementVersion,
-            accepted: true,
-            requestedAccessLevel: input.requestedAccessLevel ?? 'PREVIEW_ONLY',
-          },
-          key,
-        );
+        if (!file) throw new Error('Choose a machine-readable PDF file.');
+        return paperApi.upload(project.id, file, key);
       }
       return paperApi.ingest(
         project.id,
@@ -121,7 +93,6 @@ export function AddPapers({ onBatchAccepted }: { onBatchAccepted: (batch: Batch)
     'query',
     'yearFrom',
     'yearTo',
-    'requestedAccessLevel',
   ]);
   function submit(values: ImportValues) {
     if (busy) return;
@@ -208,10 +179,10 @@ export function AddPapers({ onBatchAccepted }: { onBatchAccepted: (batch: Batch)
             options={methods}
           />
           <Form
+            name="paper-ingestion"
             form={form}
             layout="vertical"
             disabled={busy}
-            initialValues={{ requestedAccessLevel: 'PREVIEW_ONLY' }}
             onFinish={submit}
           >
             {method === 'UPLOAD_PDF' ? (
@@ -253,43 +224,9 @@ export function AddPapers({ onBatchAccepted }: { onBatchAccepted: (batch: Batch)
                   Machine-readable text is required. Scanned-only PDFs cannot be processed; OCR is
                   unavailable.
                 </p>
-                {uploadStatement && uploadStatementVersion ? (
-                  <>
-                    <Form.Item
-                      name="accepted"
-                      valuePropName="checked"
-                      rules={[
-                        {
-                          validator: (_, value) =>
-                            value === true
-                              ? Promise.resolve()
-                              : Promise.reject(
-                                  new Error('Confirm your rights to share this source.'),
-                                ),
-                        },
-                      ]}
-                    >
-                      <Checkbox>{uploadStatement}</Checkbox>
-                    </Form.Item>
-                    <Form.Item label="Requested content access" name="requestedAccessLevel">
-                      <Select
-                        options={[
-                          { value: 'PREVIEW_ONLY', label: 'Preview within this Project' },
-                          {
-                            value: 'DOWNLOAD_ALLOWED',
-                            label: 'Preview and download — I have redistribution rights',
-                          },
-                        ]}
-                      />
-                    </Form.Item>
-                  </>
-                ) : (
-                  <Alert
-                    type="info"
-                    title="Upload temporarily unavailable"
-                    description="The approved sharing-rights statement and version must be configured before upload."
-                  />
-                )}
+                <p className="muted small">
+                  Uploaded papers can be downloaded by all active members of this Project.
+                </p>
               </>
             ) : method === 'SEARCH' ? (
               <>
@@ -356,11 +293,7 @@ export function AddPapers({ onBatchAccepted }: { onBatchAccepted: (batch: Batch)
                 type="primary"
                 htmlType="submit"
                 loading={search.isPending || ingest.isPending}
-                disabled={
-                  busy ||
-                  (method === 'SEARCH' ? !canSearch : !canIngest) ||
-                  (method === 'UPLOAD_PDF' && (!uploadStatement || !uploadStatementVersion))
-                }
+                disabled={busy || (method === 'SEARCH' ? !canSearch : !canIngest)}
               >
                 {method === 'SEARCH' ? 'Search candidates' : 'Ingest single paper'}
               </Button>

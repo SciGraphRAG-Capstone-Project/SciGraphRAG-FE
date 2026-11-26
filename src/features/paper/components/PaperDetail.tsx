@@ -22,6 +22,11 @@ export function PaperDetail() {
     queryKey: paperKeys.detail(project.id, paperId),
     queryFn: () => paperApi.detail(project.id, paperId),
   });
+  const entry = useQuery({
+    queryKey: paperKeys.libraryEntry(project.id, paperId),
+    queryFn: ({ signal }) => paperApi.libraryEntry(project.id, paper.data!, signal),
+    enabled: Boolean(paper.data),
+  });
   const versions = useQuery({
     queryKey: paperKeys.versions(project.id, paperId),
     queryFn: () => paperApi.versions(project.id, paperId),
@@ -42,6 +47,7 @@ export function PaperDetail() {
     },
   });
   const item = paper.data;
+  const source = entry.data;
   return (
     <RemoteState
       pending={paper.isPending}
@@ -53,73 +59,105 @@ export function PaperDetail() {
       {item && (
         <div className="page-stack">
           <PageHeading
-            title={item.paper.title}
-            description={`${item.paper.authors?.join(', ') || 'Authors not provided'} · ${item.paper.publicationYear ?? 'Year not provided'}`}
+            title={item.title}
+            description={`${item.authors?.join(', ') || 'Authors not provided'} · ${item.publicationYear ?? 'Year not provided'}`}
             actions={<Link to={`/projects/${project.id}/papers`}>Back to Library</Link>}
           />
-          <StatusTag value={item.status} />
-          {item.domainSoftWarning && (
-            <Alert
-              type="warning"
-              title="Domain relevance warning"
-              description={item.domainSoftWarning}
-            />
-          )}
           <section className="surface panel">
-            <h2>Source and provenance</h2>
+            <h2>Paper metadata</h2>
             <Descriptions
               column={{ xs: 1, md: 2 }}
               items={[
-                {
-                  key: 'method',
-                  label: 'Ingestion method',
-                  children: displayLabel(item.provenance.ingestionMethod),
-                },
-                {
-                  key: 'source',
-                  label: 'Full-text source',
-                  children: item.provenance.fullTextSource,
-                },
-                {
-                  key: 'metadata',
-                  label: 'Metadata source',
-                  children: item.provenance.metadataSource,
-                },
-                {
-                  key: 'retrieved',
-                  label: 'Retrieved',
-                  children: displayDate(item.provenance.retrievedAt),
-                },
-                {
-                  key: 'sha',
-                  label: 'SHA-256',
-                  children: (
-                    <details>
-                      <summary>View checksum</summary>
-                      <code className="break-text">{item.provenance.sha256}</code>
-                    </details>
-                  ),
-                },
-                {
-                  key: 'rights',
-                  label: 'Access level',
-                  children: <Tag>{displayLabel(item.provenance.accessLevel ?? 'UNKNOWN')}</Tag>,
-                },
-                { key: 'basis', label: 'Rights basis', children: item.provenance.rightsBasis },
-                {
-                  key: 'terms',
-                  label: 'Policy checked',
-                  children: displayDate(item.provenance.termsCheckedAt),
-                },
+                { key: 'doi', label: 'DOI', children: item.doi || 'Not provided' },
+                { key: 'arxiv', label: 'arXiv ID', children: item.arxivId || 'Not provided' },
+                { key: 'venue', label: 'Venue', children: item.venue || 'Not provided' },
+                { key: 'created', label: 'Created', children: displayDate(item.createdAt) },
                 {
                   key: 'abstract',
                   label: 'Abstract',
                   span: 'filled',
-                  children: item.paper.abstract || 'Not provided',
+                  children: item.abstract || 'Not provided',
                 },
               ]}
             />
-            <PaperContent item={item} />
+          </section>
+          <section className="surface panel">
+            <h2>Source and provenance</h2>
+            <RemoteState
+              pending={entry.isPending}
+              error={entry.error}
+              retry={() => {
+                void entry.refetch();
+              }}
+            >
+              {source ? (
+                <>
+                  <StatusTag value={source.status} />
+                  {source.domainSoftWarning && (
+                    <Alert
+                      type="warning"
+                      title="Domain relevance warning"
+                      description={source.domainSoftWarning}
+                    />
+                  )}
+                  <Descriptions
+                    column={{ xs: 1, md: 2 }}
+                    items={[
+                      {
+                        key: 'method',
+                        label: 'Ingestion method',
+                        children: displayLabel(source.provenance.ingestionMethod),
+                      },
+                      {
+                        key: 'source',
+                        label: 'Full-text source',
+                        children: source.provenance.fullTextSource,
+                      },
+                      {
+                        key: 'metadata',
+                        label: 'Metadata source',
+                        children: source.provenance.metadataSource,
+                      },
+                      {
+                        key: 'retrieved',
+                        label: 'Retrieved',
+                        children: displayDate(source.provenance.retrievedAt),
+                      },
+                      {
+                        key: 'sha',
+                        label: 'SHA-256',
+                        children: (
+                          <details>
+                            <summary>View checksum</summary>
+                            <code className="break-text">{source.provenance.sha256}</code>
+                          </details>
+                        ),
+                      },
+                      {
+                        key: 'rights',
+                        label: 'Access level',
+                        children: (
+                          <Tag>{displayLabel(source.provenance.accessLevel ?? 'UNKNOWN')}</Tag>
+                        ),
+                      },
+                      {
+                        key: 'basis',
+                        label: 'Rights basis',
+                        children: source.provenance.rightsBasis,
+                      },
+                      {
+                        key: 'terms',
+                        label: 'Policy checked',
+                        children: displayDate(source.provenance.termsCheckedAt),
+                      },
+                    ]}
+                  />
+                  <PaperContent item={source} />
+                </>
+              ) : (
+                <Alert type="info" title="This Paper is not linked in the current Library." />
+              )}
+            </RemoteState>
           </section>
           <section className="surface panel">
             <h2>Processing history</h2>

@@ -21,8 +21,6 @@ import { fixtureId, fixtureTime, demoUsers } from '@/mocks/fixtures';
 import { session } from '@/shared/api/client';
 import { paperApi } from '@/features/paper/api';
 vi.mock('@/shared/lib/client-config', () => ({
-  uploadStatement: 'Synthetic rights statement',
-  uploadStatementVersion: 'fixture-v1',
   uploadLimitBytes: 1000,
 }));
 vi.mock('cytoscape', () => ({
@@ -245,7 +243,7 @@ describe('application wiring and session isolation', { timeout: 90000 }, () => {
       mockState.projects[1].members.find((member) => member.userId === demoUsers[1].id)?.status,
     ).toBe('LEFT');
   });
-  it('uses configured rights for PDF upload', async () => {
+  it('uploads a PDF without attestation or access-level selection', async () => {
     // Chromium verifies real multipart serialization. This test verifies the form-to-client boundary.
     const upload = vi.spyOn(paperApi, 'upload').mockResolvedValueOnce({
       ingestionRunId: fixtureId(400),
@@ -261,13 +259,13 @@ describe('application wiring and session isolation', { timeout: 90000 }, () => {
       target: { files: [new File(['%PDF fake'], 'sample.pdf', { type: 'application/pdf' })] },
     });
     await screen.findByText('sample.pdf');
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Synthetic rights statement' }));
+    expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Requested content access')).not.toBeInTheDocument();
     await submit('Ingest single paper');
     expect(await screen.findByText(/Ingestion accepted/)).toBeVisible();
     expect(upload).toHaveBeenCalledWith(
       fixtureId(10),
       expect.objectContaining({ name: 'sample.pdf' }),
-      { statementVersion: 'fixture-v1', accepted: true, requestedAccessLevel: 'PREVIEW_ONLY' },
       expect.any(String),
     );
   });
@@ -325,7 +323,7 @@ describe('application wiring and session isolation', { timeout: 90000 }, () => {
     vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
     await mount();
     await route(`${project}/papers/${fixtureId(31)}`, 'Synthetic scientific source 1');
-    fireEvent.click(screen.getByRole('button', { name: 'Preview full text' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Preview full text' }));
     await waitFor(() =>
       expect(screen.getByTitle('Paper PDF preview')).toHaveAttribute('src', 'blob:synthetic'),
     );

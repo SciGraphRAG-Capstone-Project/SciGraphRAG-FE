@@ -8,8 +8,6 @@ COPY . .
 # Vite embeds public configuration at build time. Never pass backend credentials.
 ARG VITE_API_BASE_URL
 ARG VITE_GOOGLE_CLIENT_ID
-ARG VITE_UPLOAD_RIGHTS_STATEMENT
-ARG VITE_UPLOAD_RIGHTS_VERSION
 ARG VITE_UPLOAD_MAX_BYTES
 RUN test -n "$VITE_API_BASE_URL" || (echo "VITE_API_BASE_URL must specify the public Gateway origin" >&2; exit 1)
 # MSW's dependency-install hook can recreate this file after context filtering.

@@ -44,6 +44,7 @@ const check = (name, passed, detail) =>
   report.checks.push({ name, passed, ...(detail && { detail }) });
 
 async function call(method, path, template, expected, { body, headers = {}, bearer = true } = {}) {
+  const multipart = body instanceof globalThis.FormData;
   const response = await globalThis.fetch(new URL(path, origin), {
     method,
     redirect: 'error',
@@ -51,7 +52,7 @@ async function call(method, path, template, expected, { body, headers = {}, bear
     headers: {
       Origin: 'http://localhost:5173',
       'X-Correlation-ID': randomUUID(),
-      ...(body && { 'Content-Type': 'application/json' }),
+      ...(body && !multipart && { 'Content-Type': 'application/json' }),
       ...(bearer && token && { Authorization: `Bearer ${token}` }),
       ...(path.startsWith('/api/v1/auth/') &&
         cookies.size && {
@@ -59,7 +60,7 @@ async function call(method, path, template, expected, { body, headers = {}, bear
         }),
       ...headers,
     },
-    ...(body && { body: JSON.stringify(body) }),
+    ...(body && { body: multipart ? body : JSON.stringify(body) }),
   });
   for (const cookie of response.headers.getSetCookie()) {
     const pair = cookie.split(';')[0];
@@ -73,6 +74,7 @@ async function call(method, path, template, expected, { body, headers = {}, bear
     // 204 and CORS preflight responses intentionally have no JSON body.
   }
   const passed = expected.includes(response.status);
+  const correlationId = json?.correlationId ?? response.headers.get('x-correlation-id');
   report.operations.push({
     method,
     path: template,
@@ -83,12 +85,15 @@ async function call(method, path, template, expected, { body, headers = {}, bear
     ...(typeof json?.errorCode === 'string' && /^[A-Z_]+$/.test(json.errorCode)
       ? { errorCode: json.errorCode }
       : {}),
+    ...(typeof correlationId === 'string' && /^[0-9a-f-]{36}$/i.test(correlationId)
+      ? { correlationId }
+      : {}),
   });
   return { response, json, passed };
 }
 
 try {
-  const schemaResponse = await globalThis.fetch(new URL('/v3/api-docs', origin), {
+  const schemaResponse = await globalThis.fetch(new URL('/v3/api-docs/core', origin), {
     signal: globalThis.AbortSignal.timeout(10000),
   });
   if (!schemaResponse.ok) throw new Error('Local API documentation is unavailable.');
@@ -98,6 +103,7 @@ try {
       .filter((method) => ['get', 'post', 'put', 'patch', 'delete'].includes(method))
       .map((method) => `${method.toUpperCase()} ${path}`),
   );
+  if (!available.length) throw new Error('The Gateway published no Core API operations.');
   report.availableOperations = available.length;
   check(
     'Registration constraints match the approved HTTP contract',
@@ -131,6 +137,12 @@ try {
       body: { idToken: 'invalid-live-probe' },
       bearer: action.endsWith('/link'),
     });
+  // Invalid bodies exercise validation without sending email or changing credentials.
+  for (const action of ['password-reset/request', 'password-reset/confirm', 'password/change'])
+    await call('POST', `/api/v1/auth/${action}`, `/api/v1/auth/${action}`, [422], {
+      body: {},
+      bearer: action === 'password/change',
+    });
 
   const domains = await call('GET', '/api/v1/research-domains', '/api/v1/research-domains', [200]);
   const flatten = (values) => values.flatMap((value) => [value, ...flatten(value.children ?? [])]);
@@ -141,6 +153,7 @@ try {
     body: { displayName: login.json.data.user.displayName },
   });
   await call('GET', '/api/v1/admin/users', '/api/v1/admin/users', [403]);
+  await call('GET', '/api/v1/admin/users/deleted', '/api/v1/admin/users/deleted', [403]);
   const absentUser = randomUUID();
   await call(
     'PATCH',
@@ -171,6 +184,7 @@ try {
     ['PATCH', domainRoot, domainTemplate, domainInput],
     ['PATCH', `${domainRoot}/status`, `${domainTemplate}/status`, { status: 'INACTIVE' }],
     ['GET', `${domainRoot}/ontology`, `${domainTemplate}/ontology`],
+    ['GET', `${domainRoot}/ontology/releases`, `${domainTemplate}/ontology/releases`],
     [
       'POST',
       `${domainRoot}/ontology/releases`,
@@ -258,6 +272,15 @@ try {
   });
   for (const child of ['members', 'permissions', 'invitations'])
     await call('GET', `${root}/${child}`, `${template}/${child}`, [200]);
+  for (const child of ['papers/import', 'paper-searches'])
+    await call('POST', `${root}/${child}`, `${template}/${child}`, [422], {
+      body: {},
+      headers: { 'Idempotency-Key': randomUUID() },
+    });
+  await call('POST', `${root}/papers/upload`, `${template}/papers/upload`, [400], {
+    body: new globalThis.FormData(),
+    headers: { 'Idempotency-Key': randomUUID() },
+  });
   const memberId = created.json.data.currentMembership.id;
   await call('PATCH', `${root}/members/${memberId}`, `${template}/members/{memberId}`, [409], {
     body: { role: 'CURATOR' },

@@ -4,6 +4,9 @@ test('password reset and change return to sign-in and end protected access', asy
   await page.goto('/login');
   await page.getByRole('link', { name: 'Forgot password?' }).click();
   await expect(page).toHaveURL(/\/forgot-password$/);
+  await expect(
+    page.getByRole('heading', { name: 'Reset your password', exact: true }),
+  ).toBeVisible();
   await page.getByLabel('Email', { exact: true }).fill('owner@demo.scigraph.test');
   await page.getByRole('button', { name: 'Send reset code' }).click();
   await expect(page.getByText('Check your email', { exact: true })).toBeVisible();
