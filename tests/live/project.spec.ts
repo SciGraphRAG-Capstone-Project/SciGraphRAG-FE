@@ -55,8 +55,9 @@ test('real browser creates, edits, inspects members, recycles and restores its o
       'Backend CORS must allow Idempotency-Key for browser Project creation',
     ).toContain('idempotency-key');
 
-    const [created] = await Promise.all([
+    const [created, refreshedList] = await Promise.all([
       responseFor('POST', 'projects'),
+      responseFor('GET', 'projects'),
       page.getByRole('button', { name: 'Create draft', exact: true }).click(),
     ]);
     expect(created.status()).toBe(201);
@@ -64,7 +65,24 @@ test('real browser creates, edits, inspects members, recycles and restores its o
     projectId = draft.id;
     expect(draft.status).toBe('DRAFT');
     expect(draft.currentMembership.role).toBe('OWNER');
-    await page.getByRole('main').getByRole('link', { name, exact: true }).click();
+    expect(refreshedList.status()).toBe(200);
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    const totalPages = (await refreshedList.json()).data.page.totalPages as number;
+    const projectLink = page.getByRole('main').getByRole('link', { name, exact: true });
+    // The public list does not promise that a newly created Project is on page one.
+    for (let index = 0; index < totalPages; index++) {
+      if ((await projectLink.count()) || index === totalPages - 1) break;
+      const [nextPage] = await Promise.all([
+        responseFor('GET', 'projects'),
+        page.locator('.ant-pagination-next button').click(),
+      ]);
+      expect(nextPage.status()).toBe(200);
+      await expect(page.locator('.ant-pagination-item-active')).toHaveAttribute(
+        'title',
+        String(index + 2),
+      );
+    }
+    await projectLink.click();
     await page.getByRole('button', { name: 'Edit project', exact: true }).click();
     await page.getByLabel('Description', { exact: true }).fill('Disposable frontend verification');
     const [updated] = await Promise.all([
