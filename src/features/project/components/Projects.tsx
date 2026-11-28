@@ -13,6 +13,7 @@ import { useCommand } from '@/shared/hooks/useCommand';
 import { useServerValidation } from '@/shared/hooks/useServerValidation';
 import { projectApi, projectKeys } from '../api';
 import { useProject } from '@/entities/project';
+import { useResearchDomains } from '../hooks/useResearchDomains';
 import {
   ArrowRightOutlined,
   BookOutlined,
@@ -22,6 +23,7 @@ import {
   ExperimentOutlined,
   LockOutlined,
   NodeIndexOutlined,
+  ReloadOutlined,
   SettingOutlined,
 } from '@ant-design/icons';
 import { StatusTag } from '@/shared/components/StatusTag';
@@ -34,7 +36,7 @@ function ProjectFields({
   draft?: boolean;
   domainSelected?: boolean;
 }) {
-  const domains = useQuery({ queryKey: ['domains'], queryFn: projectApi.domains });
+  const domains = useResearchDomains();
   const activeDomains = flattenDomains(domains.data ?? []).filter(
     (domain) => domain.status === 'ACTIVE',
   );
@@ -63,17 +65,36 @@ function ProjectFields({
           >
             <Select
               allowClear={!domainSelected}
-              loading={domains.isPending}
-              notFoundContent="No active research domains available"
+              showSearch
+              optionFilterProp="label"
+              loading={domains.isFetching}
+              placeholder="Choose an active research domain"
+              notFoundContent={
+                domains.isFetching
+                  ? 'Loading research domains…'
+                  : domains.error
+                    ? 'Research domains could not be loaded'
+                    : 'No active research domains available'
+              }
               options={activeDomains.map((domain) => ({ value: domain.id, label: domain.name }))}
             />
           </Form.Item>
+          <Button
+            size="small"
+            icon={<ReloadOutlined aria-hidden="true" />}
+            loading={domains.isFetching}
+            onClick={() => {
+              void domains.refetch();
+            }}
+          >
+            Refresh domains
+          </Button>
           {domains.isSuccess && activeDomains.length === 0 && (
             <Alert
               type="info"
               showIcon
               title="No active research domains available"
-              description="You can save a Draft now. An administrator must publish an active domain before you can activate the Project."
+              description="You can save a Draft now. An administrator must publish an active domain before you can activate the Project. Ask your administrator to set one up, then refresh the domains here. This catalog is shared by all accounts."
             />
           )}
           <RemoteState
@@ -220,7 +241,7 @@ export function ProjectDetail() {
   const confirmMutation = useConfirmMutation();
   const [editing, setEditing] = useState(false);
   const [form] = Form.useForm<ProjectInput>();
-  const domains = useQuery({ queryKey: ['domains'], queryFn: projectApi.domains });
+  const domains = useResearchDomains();
   const changed = async () => {
     await client.invalidateQueries({ queryKey: projectKeys.detail(project.id) });
     await client.invalidateQueries({ queryKey: projectKeys.all });
@@ -264,6 +285,13 @@ export function ProjectDetail() {
     project.name.trim().length >= 3 &&
     project.name.length <= 150 &&
     selectedDomain?.status === 'ACTIVE';
+  const activeDomains = flattenDomains(domains.data ?? []).filter(
+    (domain) => domain.status === 'ACTIVE',
+  );
+  function editProject() {
+    form.setFieldsValue(project);
+    setEditing(true);
+  }
   function confirm(action: Parameters<typeof lifecycle.mutate>[0]) {
     void confirmMutation({
       title:
@@ -289,14 +317,7 @@ export function ProjectDetail() {
             <StatusTag value={project.status} />
             <Tag>{displayLabel(project.currentMembership.role)}</Tag>
             {can(project, 'PROJECT_METADATA_EDIT') && writable(project) && (
-              <Button
-                onClick={() => {
-                  form.setFieldsValue(project);
-                  setEditing(true);
-                }}
-              >
-                Edit project
-              </Button>
+              <Button onClick={editProject}>Edit project</Button>
             )}
           </Space>
         }
@@ -333,6 +354,79 @@ export function ProjectDetail() {
           <span>Insights</span>
         </div>
       </section>
+      {project.status === 'DRAFT' && (
+        <section className="surface panel page-stack" aria-label="Project activation">
+          <div>
+            <h2>Finish Project setup</h2>
+            <p>
+              Save an active research domain, then activate this Project. You do not need to add
+              papers or invite members first.
+            </p>
+            <p>
+              Research domain:{' '}
+              {selectedDomain?.name ??
+                (project.researchDomainId ? 'Selected domain is unavailable' : 'Not selected')}
+            </p>
+          </div>
+          {domains.isSuccess && activeDomains.length === 0 ? (
+            <Alert
+              type="info"
+              showIcon
+              title="Waiting for an active research domain"
+              description="The shared catalog has no active domains. Ask a system administrator to activate an approved research domain. Your Draft is saved; refresh the domains after setup, then choose one using Edit project."
+            />
+          ) : domains.isSuccess && !readyToActivate ? (
+            <Alert
+              type="info"
+              showIcon
+              title="Choose an active research domain"
+              description="Use Edit project to select a domain and save your changes before activating. The selected domain is locked after activation."
+            />
+          ) : null}
+          <RemoteState
+            pending={domains.isPending}
+            error={domains.error}
+            retry={() => {
+              void domains.refetch();
+            }}
+          />
+          {owner ? (
+            <Space wrap>
+              {can(project, 'PROJECT_METADATA_EDIT') && (
+                <Button onClick={editProject}>Choose research domain</Button>
+              )}
+              <Button
+                icon={<ReloadOutlined aria-hidden="true" />}
+                loading={domains.isFetching}
+                onClick={() => {
+                  void domains.refetch();
+                }}
+              >
+                Refresh domains
+              </Button>
+              <Button
+                type="primary"
+                loading={lifecycle.isPending}
+                disabled={!readyToActivate || domains.isFetching || Boolean(domains.error)}
+                onClick={() => {
+                  void confirmMutation({
+                    title: 'Activate this Project?',
+                    content: `The research domain (${selectedDomain?.name}) will be locked. You can then add papers and start research.`,
+                    okText: 'Activate project',
+                    onOk: () => lifecycle.mutateAsync('activate'),
+                  });
+                }}
+              >
+                Activate project
+              </Button>
+            </Space>
+          ) : (
+            <p className="muted">
+              Ask your Project Owner to complete setup and activate this Project.
+            </p>
+          )}
+        </section>
+      )}
       <div className="section-heading">
         <div>
           <h2>Continue your research</h2>
@@ -433,23 +527,6 @@ export function ProjectDetail() {
               <SettingOutlined /> Project settings
             </summary>
             <Space wrap>
-              {owner && project.status === 'DRAFT' && (
-                <Button
-                  type="primary"
-                  loading={lifecycle.isPending}
-                  disabled={!readyToActivate || domains.isFetching || Boolean(domains.error)}
-                  onClick={() => {
-                    void confirmMutation({
-                      title: 'Activate this Project?',
-                      content: `The research domain (${selectedDomain?.name}) will be locked. You can then add papers and start research.`,
-                      okText: 'Activate project',
-                      onOk: () => lifecycle.mutateAsync('activate'),
-                    });
-                  }}
-                >
-                  Activate project
-                </Button>
-              )}
               {owner && project.status === 'ACTIVE' && (
                 <Button loading={lifecycle.isPending} onClick={() => lifecycle.mutate('archive')}>
                   Archive project
@@ -485,20 +562,6 @@ export function ProjectDetail() {
                 </>
               )}
             </Space>
-            {project.status === 'DRAFT' && (
-              <>
-                <p className="muted">
-                  Activation requires a valid Project name and an active research domain. The domain
-                  is locked after activation. Use Edit project to complete the setup.
-                </p>
-                <RemoteState
-                  error={domains.error}
-                  retry={() => {
-                    void domains.refetch();
-                  }}
-                />
-              </>
-            )}
             {project.status === 'RECYCLE_BIN' && (
               <p className="muted">
                 Restore returns the Project to its state before deletion. Restoring an Active

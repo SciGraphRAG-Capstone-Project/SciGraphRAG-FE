@@ -324,6 +324,69 @@ test('entity mentions and remote Discovery selection beyond the first 100 nodes'
   ).toBeVisible();
 });
 
+test('Hidden connections offers explored graph entities before typing', async ({ page }) => {
+  await login(page);
+  await route(page, `${project}/graph`);
+  await page.getByLabel('Find entity').fill('Method');
+  await page.getByRole('button', { name: 'Search graph' }).click();
+  await expect(page.getByRole('button', { name: 'Method A', exact: true })).toBeVisible();
+  await route(page, `${project}/discovery`);
+  await expect(page.getByText('Active build 1', { exact: true })).toBeVisible();
+  const source = page.getByRole('combobox', { name: 'Source entity' });
+  await source.click();
+  await expect(source).toHaveValue('');
+  await page.getByRole('option', { name: 'Method A', exact: true }).click();
+  const target = page.getByRole('combobox', { name: 'Target entity' });
+  await target.click();
+  const targetList = page.locator(`#${await target.getAttribute('aria-controls')}`);
+  await targetList.getByRole('option', { name: 'Observation B', exact: true }).click();
+  const request = page.waitForRequest((item) => item.url().endsWith('/graph/hidden-paths'));
+  await page.getByRole('button', { name: 'Discover paths' }).click();
+  expect((await request).postDataJSON()).toEqual({
+    sourceEntityId: id(80),
+    targetEntityId: id(81),
+    maxHops: 3,
+  });
+  await expect(
+    page.getByText('No grounded path found in this scope', { exact: true }),
+  ).toBeVisible();
+});
+
+test('a Draft recovers when Admin makes a shared Domain available', async ({ page }) => {
+  await login(page);
+  await page.evaluate(async () => {
+    const modulePath = '/src/mocks/state.ts';
+    const { mockState } = await import(modulePath);
+    mockState.domains = [];
+  });
+  await page.getByRole('button', { name: 'New project' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByText('No active research domains available')).toBeVisible();
+  await dialog.getByLabel('Project name').fill('Domain setup recovery');
+  await dialog.getByRole('button', { name: 'Create draft' }).click();
+  await page.getByRole('link', { name: 'Domain setup recovery' }).click();
+  const setup = page.getByRole('region', { name: 'Project activation' });
+  await expect(setup.getByText('Waiting for an active research domain')).toBeVisible();
+  await expect(setup.getByRole('button', { name: 'Activate project' })).toBeDisabled();
+  await page.evaluate(async () => {
+    const statePath = '/src/mocks/state.ts';
+    const fixturePath = '/src/mocks/fixtures.ts';
+    const { mockState } = await import(statePath);
+    const { domain } = await import(fixturePath);
+    mockState.domains.push(structuredClone(domain));
+  });
+  await setup.getByRole('button', { name: 'Refresh domains' }).click();
+  await expect(setup.getByText('Choose an active research domain')).toBeVisible();
+  await setup.getByRole('button', { name: 'Choose research domain' }).click();
+  await dialog.getByLabel('Research domain', { exact: true }).click();
+  await page.getByRole('option', { name: 'Computer Science', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Save changes' }).click();
+  await expect(dialog).toHaveCount(0);
+  await setup.getByRole('button', { name: 'Activate project' }).click();
+  await dialog.getByRole('button', { name: 'Activate project' }).click();
+  await expect(page.getByRole('region', { name: 'Project activation' })).toHaveCount(0);
+});
+
 test('Q&A, discovery continuation and immutable Finding views', async ({ page }) => {
   await login(page);
   await route(page, `${project}/workspace`);

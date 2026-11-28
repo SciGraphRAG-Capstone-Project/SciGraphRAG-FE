@@ -149,6 +149,52 @@ describe('Project and membership UI', () => {
     expect(await screen.findByRole('link', { name: 'My new research' })).toBeVisible();
     expect(screen.queryByLabelText(/topic/i)).not.toBeInTheDocument();
   });
+  it('refreshes an empty shared Domain catalog without reloading or losing Draft inputs', async () => {
+    mockState.domains = [];
+    mount(<ProjectList />);
+    fireEvent.click(screen.getByRole('button', { name: 'New project' }));
+    await waitFor(() =>
+      expect(screen.getByText('No active research domains available')).toBeVisible(),
+    );
+    await fill('Project name', 'Keep my draft inputs');
+    mockState.domains.push(domain);
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh domains' }));
+    await choose('Research domain', domain.name);
+    expect(screen.getByLabelText('Project name')).toHaveValue('Keep my draft inputs');
+    expect(screen.queryByText('No active research domains available')).not.toBeInTheDocument();
+    await submit('Create draft');
+    expect(await screen.findByRole('link', { name: 'Keep my draft inputs' })).toBeVisible();
+  });
+  it('shows activation setup immediately and explains when Admin setup is required', async () => {
+    mockState.domains = [];
+    mount(<ProjectDetail />, {
+      project: fixtureProject(demoUsers[0], 'OWNER', 'DRAFT', fixtureId(11)),
+    });
+    const setup = screen.getByRole('region', { name: 'Project activation' });
+    expect(await within(setup).findByText('Waiting for an active research domain')).toBeVisible();
+    expect(within(setup).getByText(/Ask a system administrator/)).toBeVisible();
+    expect(within(setup).getByRole('button', { name: 'Activate project' })).toBeDisabled();
+    mockState.domains.push(domain);
+    fireEvent.click(within(setup).getByRole('button', { name: 'Refresh domains' }));
+    expect(await within(setup).findByText('Choose an active research domain')).toBeVisible();
+    fireEvent.click(within(setup).getByRole('button', { name: 'Choose research domain' }));
+    await choose('Research domain', domain.name);
+    expect(screen.getByRole('button', { name: 'Save changes' })).toBeEnabled();
+  });
+  it('does not offer activation or Owner setup controls to a Draft Researcher', async () => {
+    mockState.domains = [];
+    mount(<ProjectDetail />, { project: fixtureProject(demoUsers[1], 'RESEARCHER', 'DRAFT') });
+    const setup = screen.getByRole('region', { name: 'Project activation' });
+    expect(
+      await within(setup).findByText(/Ask your Project Owner to complete setup/),
+    ).toBeVisible();
+    expect(
+      within(setup).queryByRole('button', { name: 'Activate project' }),
+    ).not.toBeInTheDocument();
+    expect(
+      within(setup).queryByRole('button', { name: 'Choose research domain' }),
+    ).not.toBeInTheDocument();
+  });
   it('edits Draft metadata while activation requires a research domain', async () => {
     mount(<ProjectDetail />, {
       project: fixtureProject(demoUsers[0], 'OWNER', 'DRAFT', fixtureId(11)),

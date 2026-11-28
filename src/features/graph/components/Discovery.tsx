@@ -1,5 +1,6 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import { Link } from 'react-router-dom';
 import { Alert, Button, Form, InputNumber, Tag } from 'antd';
 import { can, canResearch } from '@/entities/project/types';
 import { useProject } from '@/entities/project';
@@ -15,13 +16,62 @@ import { SourceEvidence } from './SourceEvidence';
 import { ResearchState } from './ResearchState';
 import { ArrowRightOutlined, CompassOutlined } from '@ant-design/icons';
 import { displayLabel } from '@/shared/lib/presentation';
+import { useActiveGraph } from '../hooks/useActiveGraph';
 type PathInput = { sourceEntityId: string; targetEntityId: string; maxHops: number };
 export function Discovery() {
   const project = useProject();
-  return <ProjectDiscovery key={project.id} />;
+  const allowed = canResearch(project, 'GRAPH_HIDDEN_PATH_DISCOVER') && can(project, 'GRAPH_VIEW');
+  const active = useActiveGraph(allowed);
+  let content: ReactNode;
+  if (!canResearch(project, 'GRAPH_HIDDEN_PATH_DISCOVER')) {
+    content = (
+      <Unavailable
+        title="Discovery unavailable"
+        detail="An Active Project and hidden-path permission are required."
+      />
+    );
+  } else if (!can(project, 'GRAPH_VIEW')) {
+    content = (
+      <Unavailable
+        title="Entity selection unavailable"
+        detail="Ask your Project Owner for graph viewing permission to select the source and target entities."
+      />
+    );
+  } else if (active.isPending || active.error || !active.data) {
+    content = (
+      <ResearchState
+        pending={active.isPending}
+        error={
+          active.error ??
+          (active.isSuccess && !active.data
+            ? new ApiError('ACTIVE_BUILD_NOT_FOUND', 404)
+            : undefined)
+        }
+        retry={() => {
+          void active.refetch();
+        }}
+      />
+    );
+  } else {
+    content = (
+      <ProjectDiscovery
+        key={`${project.id}:${active.data.id}`}
+        buildNumber={active.data.buildNumber}
+      />
+    );
+  }
+  return (
+    <div className="page-stack">
+      <PageHeading
+        title="Hidden connections"
+        description="Ranked candidate paths with source evidence for every hop."
+      />
+      {content}
+    </div>
+  );
 }
 
-function ProjectDiscovery() {
+function ProjectDiscovery({ buildNumber }: { buildNumber: number }) {
   const project = useProject();
   const [selectedLabels, setSelectedLabels] = useState<Record<string, string>>({});
   const [scope, setScope] = useState<PathInput>();
@@ -84,35 +134,23 @@ function ProjectDiscovery() {
       setHasMore(Boolean(result.hasMore && result.nextCursor));
     },
   );
-  if (!canResearch(project, 'GRAPH_HIDDEN_PATH_DISCOVER'))
-    return (
-      <Unavailable
-        title="Discovery unavailable"
-        detail="An Active Project and hidden-path permission are required."
-      />
-    );
-  if (!can(project, 'GRAPH_VIEW'))
-    return (
-      <Unavailable
-        title="Entity selection unavailable"
-        detail="Ask your Project Owner for graph viewing permission to select the source and target entities."
-      />
-    );
   const rememberSelection = (entity: GraphNode) =>
     setSelectedLabels((previous) => ({ ...previous, [entity.id]: entity.label }));
   const label = (id: string) =>
     selectedLabels[id] || names.data?.find((node) => node.id === id)?.label || id;
   return (
     <div className="page-stack">
-      <PageHeading
-        title="Hidden connections"
-        description="Ranked candidate paths with source evidence for every hop."
-      />
       <p className="inline-note">
         <CompassOutlined /> A candidate connection is a hypothesis. Ranking scores are not
         probabilities or scientific proof. No path means none was found within this search scope.
       </p>
       <section className="surface panel">
+        <p className="muted">
+          Choose from entities already explored in this graph, or type part of a name to search.{' '}
+          <Link to={`/projects/${project.id}/graph`}>Explore graph entities</Link> to find a
+          starting point.
+        </p>
+        <Tag>Active build {buildNumber}</Tag>
         <Form
           className="discovery-form"
           disabled={find.isPending}
@@ -150,10 +188,18 @@ function ProjectDiscovery() {
           <Form.Item
             label="Maximum hops"
             name="maxHops"
-            rules={[{ required: true, type: 'integer', min: 1 }]}
-            extra="Number of steps between the two concepts."
+            rules={[
+              {
+                required: true,
+                type: 'integer',
+                min: 1,
+                max: 4,
+                message: 'Choose between 1 and 4 hops.',
+              },
+            ]}
+            extra="Number of steps between the two concepts, from 1 to 4."
           >
-            <InputNumber min={1} precision={0} />
+            <InputNumber min={1} max={4} precision={0} />
           </Form.Item>
           <Button type="primary" htmlType="submit" loading={find.isPending}>
             Discover paths

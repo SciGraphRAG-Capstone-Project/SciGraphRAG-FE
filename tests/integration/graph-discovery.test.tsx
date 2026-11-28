@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { App, ConfigProvider } from 'antd';
@@ -10,7 +10,9 @@ import { authApi } from '@/features/auth/api';
 import { Discovery } from '@/features/graph/components/Discovery';
 import { GraphExplorer } from '@/features/graph/components/GraphExplorer';
 import type { GraphNode, GraphQuery, GraphResult } from '@/features/graph/types';
-import { demoUsers, fixtureId, fixtureProject, graphFixture } from '@/mocks/fixtures';
+import { buildFixture, demoUsers, fixtureId, fixtureProject, graphFixture } from '@/mocks/fixtures';
+import { graphKeys } from '@/features/graph/api';
+import { jobKeys } from '@/features/job/api';
 import { server } from '@/mocks/server';
 import { mockState, resetMockState } from '@/mocks/state';
 import { session } from '@/shared/api/client';
@@ -48,7 +50,11 @@ afterEach(() => {
 });
 afterAll(() => server.close());
 
-function mount(content: ReactNode, project = fixtureProject()) {
+function mount(
+  content: ReactNode,
+  project = fixtureProject(),
+  prepare?: (client: QueryClient) => void,
+) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, gcTime: 0 }, mutations: { retry: false } },
   });
@@ -63,8 +69,9 @@ function mount(content: ReactNode, project = fixtureProject()) {
       </ConfigProvider>
     </QueryClientProvider>
   );
+  prepare?.(client);
   const view = render(tree(project));
-  return { ...view, changeProject: (next: Project) => view.rerender(tree(next)) };
+  return { ...view, client, changeProject: (next: Project) => view.rerender(tree(next)) };
 }
 
 async function search(label: string, text: string) {
@@ -136,6 +143,90 @@ describe('F14/F15 entity paper mentions', () => {
 });
 
 describe('F18 remote entity selection', () => {
+  it('offers known entities without typing and excludes other Projects and builds', async () => {
+    const project = fixtureProject();
+    const query = vi.fn(() => ok(initial));
+    server.use(http.post(queryUrl, query));
+    mount(<Discovery />, project, (client) => {
+      client.setQueryDefaults(['project', project.id, 'graph'], { gcTime: 60_000 });
+      client.setQueryData(graphKeys.query(project.id, { queryType: 'SEARCH', text: 'known' }), {
+        ...initial,
+        nodes: [source, target],
+      });
+      client.setQueryData(
+        graphKeys.query(fixtureId(999), { queryType: 'SEARCH', text: 'foreign' }),
+        { ...initial, nodes: [node(3001, 'Foreign entity')] },
+      );
+      client.setQueryData(graphKeys.query(project.id, { queryType: 'SEARCH', text: 'old' }), {
+        ...initial,
+        buildId: fixtureId(555),
+        nodes: [{ ...node(3002, 'Old build entity'), buildId: fixtureId(555) }],
+      });
+    });
+    const input = await screen.findByRole('combobox', { name: 'Source entity' });
+    fireEvent.mouseDown(input);
+    fireEvent.click(await screen.findByRole('option', { name: source.label }));
+    expect(screen.getByText(source.label, { selector: '.ant-select-content' })).toBeVisible();
+    fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Target entity' }));
+    expect(await screen.findByRole('option', { name: target.label })).toBeVisible();
+    expect(screen.queryByRole('option', { name: 'Foreign entity' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: 'Old build entity' })).not.toBeInTheDocument();
+    expect(query).not.toHaveBeenCalled();
+  });
+
+  it('explains a fresh selector and never sends an unsupported blank search', async () => {
+    const query = vi.fn(() => ok(initial));
+    server.use(http.post(queryUrl, query));
+    mount(<Discovery />);
+    fireEvent.mouseDown(await screen.findByRole('combobox', { name: 'Source entity' }));
+    await waitFor(() =>
+      expect(
+        screen.getByText('No entities loaded yet. Search by name or explore the graph first.'),
+      ).toBeVisible(),
+    );
+    expect(screen.getByRole('link', { name: 'Explore graph entities' })).toHaveAttribute(
+      'href',
+      `/projects/${fixtureId(10)}/graph`,
+    );
+    expect(query).not.toHaveBeenCalled();
+  });
+
+  it.each(['OWNER', 'RESEARCHER'] as const)(
+    'explains a missing graph before entity selection for %s',
+    async (role) => {
+      mockState.builds = [];
+      const query = vi.fn(() => ok(initial));
+      server.use(http.post(queryUrl, query));
+      mount(<Discovery />, fixtureProject(demoUsers[role === 'OWNER' ? 0 : 1], role));
+      expect(await screen.findByText('No active graph yet')).toBeVisible();
+      expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
+      expect(query).not.toHaveBeenCalled();
+      if (role === 'OWNER')
+        expect(screen.getByRole('link', { name: 'Open graph builds' })).toBeVisible();
+      else {
+        expect(screen.queryByRole('link', { name: 'Open graph builds' })).not.toBeInTheDocument();
+        expect(screen.getByText(/Ask your Project Owner to prepare an active graph/)).toBeVisible();
+      }
+    },
+  );
+
+  it('clears the entity selections when the active build changes', async () => {
+    const { client } = mount(<Discovery />);
+    await select('Source entity', 'Method A');
+    server.use(
+      http.get('http://localhost:8080/api/v1/projects/:projectId/graph-builds/active', () =>
+        ok({ ...buildFixture, id: fixtureId(999), buildNumber: 2 }),
+      ),
+    );
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: jobKeys.active(fixtureId(10)) });
+    });
+    expect(await screen.findByText('Active build 2')).toBeVisible();
+    expect(screen.getByRole('combobox', { name: 'Source entity' })).toHaveValue('');
+    fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Source entity' }));
+    expect(screen.queryByRole('option', { name: 'Method A' })).not.toBeInTheDocument();
+  });
+
   it('finds entities beyond the initial 100 and preserves IDs and labels through continuation', async () => {
     const queries: GraphQuery[] = [];
     const paths: Record<string, unknown>[] = [];
@@ -187,7 +278,7 @@ describe('F18 remote entity selection', () => {
     expect(queries).toHaveLength(0);
     await select('Source entity', source.label);
     await search('Source entity', 'No matching entity');
-    expect(await screen.findByText('No matching entities')).toBeVisible();
+    await waitFor(() => expect(screen.getByText('No matching entities')).toBeVisible());
     expect(screen.getByText(source.label, { selector: '.ant-select-content' })).toBeVisible();
     await select('Target entity', target.label);
     const submit = screen.getByRole('button', { name: 'Discover paths' });
@@ -263,6 +354,37 @@ describe('F18 remote entity selection', () => {
       await screen.findByText('Choose a target different from the source entity.'),
     ).toBeVisible();
     expect(request).not.toHaveBeenCalled();
+  });
+
+  it('enforces the research-v1 hop limit before calling discovery', async () => {
+    const paths: Record<string, unknown>[] = [];
+    server.use(
+      http.post(
+        'http://localhost:8080/api/v1/projects/:projectId/graph/hidden-paths',
+        async ({ request }) => {
+          paths.push((await request.json()) as Record<string, unknown>);
+          return ok({
+            resultId: fixtureId(3100),
+            buildId: graphFixture.buildId,
+            outcome: 'NO_GROUNDED_PATH',
+            paths: [],
+            hasMore: false,
+          });
+        },
+      ),
+    );
+    mount(<Discovery />);
+    await select('Source entity', 'Method A');
+    await select('Target entity', 'Hypothesis C');
+    const hops = screen.getByRole('spinbutton', { name: 'Maximum hops' });
+    fireEvent.change(hops, {
+      target: { value: '5' },
+    });
+    fireEvent.blur(hops);
+    expect(hops).toHaveDisplayValue('4');
+    fireEvent.submit(screen.getByRole('button', { name: 'Discover paths' }).closest('form')!);
+    await waitFor(() => expect(paths).toHaveLength(1));
+    expect(paths[0].maxHops).toBe(4);
   });
 
   it('keeps pages on one build and stops loading or saving after the active graph changes', async () => {
@@ -342,8 +464,7 @@ describe('F18 remote entity selection', () => {
       screen.queryByText(source.label, { selector: '.ant-select-content' }),
     ).not.toBeInTheDocument();
     fireEvent.keyDown(input, { key: 'ArrowDown', code: 'ArrowDown', keyCode: 40 });
-    expect(screen.queryByRole('option', { name: source.label })).not.toBeInTheDocument();
-    expect(await screen.findByText('Type an entity name to search')).toBeVisible();
+    expect(await screen.findByRole('option', { name: source.label })).toBeVisible();
   });
 
   it.each(['GRAPH_VIEW', 'GRAPH_HIDDEN_PATH_DISCOVER'] as const)(
@@ -363,6 +484,9 @@ describe('F18 remote entity selection', () => {
   it('clears selected entities and searches when switching Project', async () => {
     const queries: string[] = [];
     server.use(
+      http.get(`http://localhost:8080/api/v1/projects/${fixtureId(500)}/graph-builds/active`, () =>
+        ok({ ...buildFixture, projectId: fixtureId(500) }),
+      ),
       http.post(queryUrl, async ({ request, params }) => {
         queries.push(String(params.projectId));
         const input = (await request.json()) as GraphQuery;
