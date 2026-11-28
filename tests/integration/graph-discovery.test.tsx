@@ -102,6 +102,8 @@ describe('F14/F15 entity paper mentions', () => {
       ),
     );
     mount(<GraphExplorer />, project);
+    fireEvent.change(screen.getByLabelText('Find entity'), { target: { value: 'Method' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Search graph' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Method A' }));
     const mentions = screen.getByRole('region', { name: 'Paper mentions' });
     expect(within(mentions).getAllByRole('link')).toHaveLength(1);
@@ -121,6 +123,8 @@ describe('F14/F15 entity paper mentions', () => {
     async ({ mentions }) => {
       mockState.graph.nodes[0].paperMentions = mentions;
       mount(<GraphExplorer />);
+      fireEvent.change(screen.getByLabelText('Find entity'), { target: { value: 'Method' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Search graph' }));
       fireEvent.click(await screen.findByRole('button', { name: 'Method A' }));
       expect(
         within(screen.getByRole('region', { name: 'Paper mentions' })).getByText(
@@ -155,6 +159,7 @@ describe('F18 remote entity selection', () => {
           const input = (await request.json()) as Record<string, unknown>;
           paths.push(input);
           return ok({
+            resultId: fixtureId(3000 + paths.length),
             buildId: initial.buildId,
             outcome: 'PATHS_FOUND',
             paths: [
@@ -179,7 +184,7 @@ describe('F18 remote entity selection', () => {
       ),
     );
     mount(<Discovery />);
-    expect((await screen.findAllByText(/Showing a limited set/)).length).toBe(2);
+    expect(queries).toHaveLength(0);
     await select('Source entity', source.label);
     await search('Source entity', 'No matching entity');
     expect(await screen.findByText('No matching entities')).toBeVisible();
@@ -203,6 +208,7 @@ describe('F18 remote entity selection', () => {
     ]);
     expect(queries).toContainEqual({ queryType: 'SEARCH', text: source.label, maxNodes: 100 });
     expect(queries).toContainEqual({ queryType: 'SEARCH', text: target.label, maxNodes: 100 });
+    expect(queries.every((query) => Boolean(query.text?.trim()))).toBe(true);
   });
 
   it('debounces typing, trims searches and ignores an older response', async () => {
@@ -241,6 +247,66 @@ describe('F18 remote entity selection', () => {
     }
   });
 
+  it('requires different endpoints before submitting a discovery request', async () => {
+    const request = vi.fn();
+    server.use(
+      http.post('http://localhost:8080/api/v1/projects/:projectId/graph/hidden-paths', () => {
+        request();
+        return ok({});
+      }),
+    );
+    mount(<Discovery />);
+    await select('Source entity', 'Method A');
+    await select('Target entity', 'Method A');
+    fireEvent.submit(screen.getByRole('button', { name: 'Discover paths' }).closest('form')!);
+    expect(
+      await screen.findByText('Choose a target different from the source entity.'),
+    ).toBeVisible();
+    expect(request).not.toHaveBeenCalled();
+  });
+
+  it('keeps pages on one build and stops loading or saving after the active graph changes', async () => {
+    let requests = 0;
+    server.use(
+      http.post('http://localhost:8080/api/v1/projects/:projectId/graph/hidden-paths', () => {
+        requests++;
+        return ok({
+          resultId: fixtureId(4000 + requests),
+          buildId: requests === 1 ? graphFixture.buildId : fixtureId(999),
+          outcome: 'PATHS_FOUND',
+          paths: [
+            {
+              rank: requests,
+              score: 0.7,
+              hops: [
+                {
+                  fromEntityId: fixtureId(80),
+                  toEntityId: fixtureId(82),
+                  relationType: 'supports',
+                  assertionId: fixtureId(110),
+                  evidence: [],
+                },
+              ],
+            },
+          ],
+          hasMore: true,
+          nextCursor: 'next-build-page',
+        });
+      }),
+    );
+    mount(<Discovery />);
+    await select('Source entity', 'Method A');
+    await select('Target entity', 'Hypothesis C');
+    fireEvent.submit(screen.getByRole('button', { name: 'Discover paths' }).closest('form')!);
+    await screen.findByRole('heading', { name: '1 evidence-backed hops' });
+    expect(screen.getByRole('button', { name: 'Save research finding' })).toBeEnabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Show more paths' }));
+    expect(await screen.findByText('The active graph has changed')).toBeVisible();
+    expect(screen.getAllByRole('heading', { name: '1 evidence-backed hops' })).toHaveLength(1);
+    expect(screen.queryByRole('button', { name: 'Save research finding' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Show more paths' })).not.toBeInTheDocument();
+  });
+
   it('exposes a safe error and retry, then allows clearing a remote selection', async () => {
     let failed = false;
     server.use(
@@ -264,7 +330,7 @@ describe('F18 remote entity selection', () => {
     );
     mount(<Discovery />);
     const input = await search('Source entity', source.label);
-    expect(await screen.findByRole('alert')).toHaveTextContent('Unable to search entities.');
+    expect(await screen.findByRole('alert')).toHaveTextContent('SERVICE_UNAVAILABLE');
     expect(screen.getByRole('alert')).toHaveTextContent(fixtureId(999));
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
@@ -276,7 +342,8 @@ describe('F18 remote entity selection', () => {
       screen.queryByText(source.label, { selector: '.ant-select-content' }),
     ).not.toBeInTheDocument();
     fireEvent.keyDown(input, { key: 'ArrowDown', code: 'ArrowDown', keyCode: 40 });
-    expect(await screen.findByRole('option', { name: 'Initial entity 0' })).toBeVisible();
+    expect(screen.queryByRole('option', { name: source.label })).not.toBeInTheDocument();
+    expect(await screen.findByText('Type an entity name to search')).toBeVisible();
   });
 
   it.each(['GRAPH_VIEW', 'GRAPH_HIDDEN_PATH_DISCOVER'] as const)(
@@ -306,10 +373,12 @@ describe('F18 remote entity selection', () => {
     await select('Source entity', source.label);
     expect(screen.getByText(source.label, { selector: '.ant-select-content' })).toBeVisible();
     view.changeProject(fixtureProject(demoUsers[0], 'OWNER', 'ACTIVE', fixtureId(500)));
-    await waitFor(() => expect(queries).toContain(fixtureId(500)));
     expect(
       screen.queryByText(source.label, { selector: '.ant-select-content' }),
     ).not.toBeInTheDocument();
     expect(await screen.findByRole('combobox', { name: 'Source entity' })).toHaveValue('');
+    expect(queries).not.toContain(fixtureId(500));
+    await select('Source entity', source.label);
+    expect(queries).toContain(fixtureId(500));
   });
 });

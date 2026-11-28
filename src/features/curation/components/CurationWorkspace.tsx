@@ -3,10 +3,15 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Alert, Button, Form, Grid, Input, Modal, Select, Space, Table } from 'antd';
 import { can, canResearch } from '@/entities/project/types';
 import { useProject } from '@/entities/project';
-import { graphApi, graphKeys, SourceEvidence } from '@/features/graph';
+import {
+  graphApi,
+  graphKeys,
+  GraphEntitySelect,
+  ResearchState,
+  SourceEvidence,
+} from '@/features/graph';
 import { PageHeading } from '@/shared/components/PageHeading';
-import { RemoteState, Unavailable } from '@/shared/components/RemoteState';
-import { MutationFeedback } from '@/shared/components/MutationFeedback';
+import { Unavailable } from '@/shared/components/RemoteState';
 import { useCommand } from '@/shared/hooks/useCommand';
 import { StatusTag } from '@/shared/components/StatusTag';
 import { RecordedValue } from '@/shared/components/RecordedValue';
@@ -27,6 +32,10 @@ const actionLabels: Record<CurationAction, string> = {
   WITHDRAW_ACCEPTED_ASSERTION: 'Withdraw accepted assertion',
 };
 export function CurationWorkspace() {
+  const project = useProject();
+  return <ProjectCurationWorkspace key={project.id} />;
+}
+function ProjectCurationWorkspace() {
   const screens = Grid.useBreakpoint();
   const project = useProject();
   const client = useQueryClient();
@@ -35,6 +44,7 @@ export function CurationWorkspace() {
   const [page, setPage] = useState(0);
   const [selected, setSelected] = useState<ReviewAssertion>();
   const [open, setOpen] = useState(false);
+  const [relationSearch, setRelationSearch] = useState('');
   const [form] = Form.useForm<CurationInput>();
   const actionType = Form.useWatch('actionType', form) as CurationAction | undefined;
   const assertionAction =
@@ -45,7 +55,7 @@ export function CurationWorkspace() {
     queryFn: () => curationApi.list(project.id, status, search, page),
     enabled: can(project, 'GRAPH_REVIEW'),
   });
-  const graphInput = { queryType: 'SEARCH' as const, maxNodes: 100 };
+  const graphInput = { queryType: 'SEARCH' as const, text: relationSearch, maxNodes: 100 };
   const targetAssertions = useQuery({
     queryKey: curationKeys.list(project.id, targetStatus, '', 0),
     queryFn: () => curationApi.list(project.id, targetStatus, '', 0),
@@ -53,8 +63,12 @@ export function CurationWorkspace() {
   });
   const graph = useQuery({
     queryKey: graphKeys.query(project.id, graphInput),
-    queryFn: () => graphApi.query(project.id, graphInput),
-    enabled: open && !assertionAction && Boolean(actionType) && can(project, 'GRAPH_VIEW'),
+    queryFn: ({ signal }) => graphApi.query(project.id, graphInput, signal),
+    enabled:
+      open &&
+      actionType === 'DELETE_EXISTING_RELATION' &&
+      Boolean(relationSearch) &&
+      can(project, 'GRAPH_VIEW'),
   });
   const action = useCommand(
     (input: CurationInput, key) => curationApi.apply(project.id, input, key),
@@ -74,31 +88,31 @@ export function CurationWorkspace() {
         detail="Your Project membership does not include review permission."
       />
     );
-  const nodes = graph.data?.nodes ?? [];
   const targets =
     actionType === 'DELETE_EXISTING_RELATION'
-      ? graph.data?.edges.map((item) => ({ value: item.id, label: item.relationType }))
-      : actionType === 'MERGE_EXISTING_ENTITIES' || actionType === 'DELETE_EXISTING_ENTITY'
-        ? nodes.map((item) => ({ value: item.id, label: item.label }))
-        : [
-            ...new Map(
-              [...(targetAssertions.data?.items ?? []), ...(selected ? [selected] : [])].map(
-                (item) => [item.assertionId, item],
-              ),
-            ).values(),
-          ]
-            .filter(
-              (item) =>
-                item.active &&
-                item.valid &&
-                (actionType === 'ACCEPT_EXISTING_ASSERTION'
-                  ? item.status === 'NEEDS_REVIEW'
-                  : item.status === 'ACCEPTED'),
-            )
-            .map((item) => ({
-              value: item.assertionId,
-              label: `${item.predicate} · ${item.assertionId}`,
-            }));
+      ? graph.data?.edges.map((item) => ({
+          value: item.id,
+          label: `${graph.data.nodes.find((node) => node.id === item.sourceId)?.label ?? 'Source'} → ${displayLabel(item.relationType)} → ${graph.data.nodes.find((node) => node.id === item.targetId)?.label ?? 'Target'}`,
+        }))
+      : [
+          ...new Map(
+            [...(targetAssertions.data?.items ?? []), ...(selected ? [selected] : [])].map(
+              (item) => [item.assertionId, item],
+            ),
+          ).values(),
+        ]
+          .filter(
+            (item) =>
+              item.active &&
+              item.valid &&
+              (actionType === 'ACCEPT_EXISTING_ASSERTION'
+                ? item.status === 'NEEDS_REVIEW'
+                : item.status === 'ACCEPTED'),
+          )
+          .map((item) => ({
+            value: item.assertionId,
+            label: `${item.predicate} · ${item.assertionId}`,
+          }));
   return (
     <div className="page-stack">
       <PageHeading
@@ -111,6 +125,7 @@ export function CurationWorkspace() {
               onClick={() => {
                 action.reset();
                 form.resetFields();
+                setRelationSearch('');
                 setOpen(true);
               }}
             >
@@ -149,7 +164,7 @@ export function CurationWorkspace() {
         />
       </Space>
       <div className={`review-workbench ${selected ? 'has-selection' : ''}`}>
-        <RemoteState
+        <ResearchState
           pending={assertions.isPending}
           error={assertions.error}
           retry={() => {
@@ -204,7 +219,7 @@ export function CurationWorkspace() {
               },
             ]}
           />
-        </RemoteState>
+        </ResearchState>
         {selected && (
           <section className="surface panel review-inspector" aria-label="Assertion evidence">
             <h2>Assertion evidence</h2>
@@ -242,14 +257,18 @@ export function CurationWorkspace() {
       </div>
       <Modal
         title="Apply restricted curation"
-        open={open}
+        open={open && canResearch(project, 'GRAPH_CURATE')}
         destroyOnHidden
         footer={null}
+        closable={!action.isPending}
+        mask={{ closable: !action.isPending }}
+        keyboard={!action.isPending}
         onCancel={() => setOpen(false)}
       >
         <Form
           form={form}
           layout="vertical"
+          disabled={action.isPending}
           onFinish={(input) =>
             action.mutate({
               actionType: input.actionType,
@@ -263,7 +282,10 @@ export function CurationWorkspace() {
         >
           <Form.Item label="Action" name="actionType" rules={[{ required: true }]}>
             <Select
-              onChange={() => form.resetFields(['targetId', 'mergeTargetEntityId'])}
+              onChange={() => {
+                form.resetFields(['targetId', 'mergeTargetEntityId']);
+                setRelationSearch('');
+              }}
               options={curationActions.map((value) => ({
                 value,
                 label: actionLabels[value],
@@ -273,13 +295,35 @@ export function CurationWorkspace() {
               }))}
             />
           </Form.Item>
+          {actionType === 'DELETE_EXISTING_RELATION' && (
+            <Form.Item label="Find relations by entity name" htmlFor="curation-relation-search">
+              <Input.Search
+                id="curation-relation-search"
+                enterButton="Find relations"
+                maxLength={2000}
+                placeholder="Search an existing entity"
+                onSearch={(text) => {
+                  form.resetFields(['targetId']);
+                  setRelationSearch(text.trim());
+                }}
+              />
+            </Form.Item>
+          )}
           <Form.Item label="Existing target" name="targetId" rules={[{ required: true }]}>
-            <Select
-              showSearch
-              optionFilterProp="label"
-              options={targets}
-              loading={assertionAction ? targetAssertions.isFetching : graph.isFetching}
-            />
+            {assertionAction || actionType === 'DELETE_EXISTING_RELATION' ? (
+              <Select
+                showSearch
+                optionFilterProp="label"
+                options={targets}
+                loading={assertionAction ? targetAssertions.isFetching : graph.isFetching}
+                disabled={!assertionAction && (!graph.isSuccess || graph.isFetching)}
+              />
+            ) : (
+              <GraphEntitySelect
+                key={actionType}
+                disabled={!actionType || !can(project, 'GRAPH_VIEW')}
+              />
+            )}
           </Form.Item>
           {actionType === 'MERGE_EXISTING_ENTITIES' && (
             <Form.Item
@@ -296,7 +340,7 @@ export function CurationWorkspace() {
                 },
               ]}
             >
-              <Select options={nodes.map((item) => ({ value: item.id, label: item.label }))} />
+              <GraphEntitySelect />
             </Form.Item>
           )}
           <Form.Item
@@ -310,9 +354,11 @@ export function CurationWorkspace() {
             Apply action
           </Button>
         </Form>
-        <RemoteState error={graph.error} />
-        <RemoteState error={assertionAction ? targetAssertions.error : undefined} />
-        <MutationFeedback error={action.error} />
+        <ResearchState
+          error={actionType === 'DELETE_EXISTING_RELATION' ? graph.error : undefined}
+        />
+        <ResearchState error={assertionAction ? targetAssertions.error : undefined} />
+        <ResearchState error={action.error} />
         {action.isSuccess && action.data.status !== 'APPLIED' && (
           <Alert
             role="alert"

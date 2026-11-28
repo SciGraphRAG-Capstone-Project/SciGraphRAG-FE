@@ -10,28 +10,28 @@ import { RemoteState, Unavailable } from '@/shared/components/RemoteState';
 import { graphApi, graphKeys } from '../api';
 import type { GraphQuery } from '../types';
 import { SourceEvidence } from './SourceEvidence';
+import { ResearchState } from './ResearchState';
 import { StatusTag } from '@/shared/components/StatusTag';
 import { RecordedValue } from '@/shared/components/RecordedValue';
 import { displayLabel } from '@/shared/lib/presentation';
 const GraphCanvas = lazy(() => import('./GraphCanvas').then((m) => ({ default: m.GraphCanvas })));
 export function GraphExplorer() {
   const project = useProject();
+  return <ProjectGraphExplorer key={project.id} />;
+}
+function ProjectGraphExplorer() {
+  const project = useProject();
   const screens = Grid.useBreakpoint();
   const compact = screens.lg === false;
   const workbench = useRef<HTMLDivElement>(null);
   const inspectorTrigger = useRef<HTMLElement | null>(null);
   const [form] = Form.useForm<{ text?: string }>();
-  const [input, setInput] = useState<GraphQuery>({
-    queryType: 'SEARCH',
-    text: '',
-    maxDepth: 1,
-    maxNodes: 100,
-  });
+  const [input, setInput] = useState<GraphQuery>();
   const [selection, setSelection] = useState<{ kind: 'entities' | 'relations'; id: string }>();
   const query = useQuery({
     queryKey: graphKeys.query(project.id, input),
-    queryFn: () => graphApi.query(project.id, input),
-    enabled: can(project, 'GRAPH_VIEW'),
+    queryFn: ({ signal }) => graphApi.query(project.id, input!, signal),
+    enabled: Boolean(input) && can(project, 'GRAPH_VIEW'),
   });
   const choose = useCallback((kind: 'entities' | 'relations', id: string) => {
     inspectorTrigger.current = null;
@@ -161,7 +161,7 @@ export function GraphExplorer() {
           {can(project, 'GRAPH_EVIDENCE_VIEW') ? (
             <section className="inspector-evidence">
               <h3>Evidence and independent assertions</h3>
-              <RemoteState
+              <ResearchState
                 pending={evidence.isPending}
                 error={evidence.error}
                 retry={() => {
@@ -208,7 +208,7 @@ export function GraphExplorer() {
                       )}
                   </>
                 )}
-              </RemoteState>
+              </ResearchState>
             </section>
           ) : (
             <p className="inline-note">
@@ -231,10 +231,14 @@ export function GraphExplorer() {
         layout="inline"
         onFinish={(values: { text?: string }) => {
           setSelection(undefined);
-          setInput({ queryType: 'SEARCH', text: values.text, maxDepth: 1, maxNodes: 100 });
+          setInput({ queryType: 'SEARCH', text: values.text!.trim(), maxDepth: 1, maxNodes: 100 });
         }}
       >
-        <Form.Item label="Find entity" name="text" rules={[{ max: 2000 }]}>
+        <Form.Item
+          label="Find entity"
+          name="text"
+          rules={[{ required: true, whitespace: true, max: 2000 }]}
+        >
           <Input allowClear />
         </Form.Item>
         <Button htmlType="submit">Search graph</Button>
@@ -242,14 +246,17 @@ export function GraphExplorer() {
           onClick={() => {
             form.resetFields();
             setSelection(undefined);
-            setInput({ queryType: 'SEARCH', text: '', maxDepth: 1, maxNodes: 100 });
+            setInput(undefined);
           }}
         >
           Reset view
         </Button>
       </Form>
-      <RemoteState
-        pending={query.isPending}
+      {!input && (
+        <Empty description="Search for an entity by name to explore its graph and sources." />
+      )}
+      <ResearchState
+        pending={Boolean(input) && query.isPending}
         error={query.error}
         retry={() => {
           void query.refetch();
@@ -334,7 +341,7 @@ export function GraphExplorer() {
             </section>
           </>
         )}
-      </RemoteState>
+      </ResearchState>
     </div>
   );
 }

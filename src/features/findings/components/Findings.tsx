@@ -1,21 +1,13 @@
 import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { Alert, Button, Table } from 'antd';
+import { Alert, Table } from 'antd';
 import { useProject } from '@/entities/project';
 import { PageHeading } from '@/shared/components/PageHeading';
 import { RemoteState } from '@/shared/components/RemoteState';
 import { findingApi, findingKeys } from '../api';
 import { RecordedValue } from '@/shared/components/RecordedValue';
 import { displayDate, displayLabel } from '@/shared/lib/presentation';
-export function SaveFindingButton() {
-  return (
-    <div className="save-finding-state">
-      <Button disabled>Save research finding</Button>
-      <span className="muted small">Saving new findings is not available yet.</span>
-    </div>
-  );
-}
 export function FindingList() {
   const project = useProject();
   const [page, setPage] = useState(0);
@@ -107,6 +99,9 @@ export function FindingDetail() {
             }
             description="This indicator describes current support. The original snapshot below has not been rerun or overwritten."
           />
+          {item.validityCheckedAt && (
+            <p className="muted small">Support checked {displayDate(item.validityCheckedAt)}</p>
+          )}
           <section className="surface panel">
             <h2>Original saved snapshot</h2>
             <RecordedValue value={item.snapshot} />

@@ -99,8 +99,27 @@ async function submit(name: string) {
   fireEvent.submit(button.closest('form')!);
 }
 async function choose(label: string, name: string | RegExp) {
-  const input = await screen.findByLabelText(label, { exact: true });
+  const input = await waitFor(() => {
+    const current = screen.getByLabelText(label, { exact: true });
+    expect(current).toBeEnabled();
+    return current;
+  });
   fireEvent.mouseDown(input);
+  const item = await waitFor(() => {
+    const list = document.getElementById(input.getAttribute('aria-controls')!);
+    expect(list).not.toBeNull();
+    return within(list!).getByRole('option', { name });
+  });
+  fireEvent.click(item);
+}
+async function chooseEntity(label: string, name: string) {
+  const input = await waitFor(() => {
+    const current = screen.getByRole('combobox', { name: label });
+    expect(current).toBeEnabled();
+    return current;
+  });
+  fireEvent.mouseDown(input);
+  fireEvent.change(input, { target: { value: name } });
   const item = await waitFor(() => {
     const list = document.getElementById(input.getAttribute('aria-controls')!);
     expect(list).not.toBeNull();
@@ -469,11 +488,12 @@ describe('Paper, job and graph UI', { timeout: 60000 }, () => {
     await fill('Research question', 'What supports observation B?');
     await submit('Ask the graph');
     expect(await screen.findByText(/The fictional sources support/)).toBeVisible();
-    expect(screen.getByRole('button', { name: 'Save research finding' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Save research finding' })).toBeEnabled();
     expect(screen.getByRole('link', { name: /Open source paper/ })).toBeVisible();
     await fill('Research question', 'unknown evidence');
     await submit('Ask the graph');
     expect(await screen.findByText('Insufficient evidence')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Save research finding' })).toBeEnabled();
   });
   it('inspects graph sources and one-hop neighbors without changing evidence', async () => {
     mount(<GraphExplorer />);
@@ -488,6 +508,9 @@ describe('Paper, job and graph UI', { timeout: 60000 }, () => {
     expect(await screen.findByRole('heading', { name: 'Entities' })).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: 'Reset view' }));
     expect(screen.getByLabelText('Find entity')).toHaveValue('');
+    expect(screen.getByText(/Search for an entity by name/)).toBeVisible();
+    await fill('Find entity', 'Hypothesis');
+    await submit('Search graph');
     fireEvent.click(await screen.findByRole('button', { name: 'Requires review' }));
     expect(
       await screen.findByRole('heading', { name: 'Evidence and independent assertions' }),
@@ -495,14 +518,12 @@ describe('Paper, job and graph UI', { timeout: 60000 }, () => {
   });
   it('keeps discovery inputs restricted and uses server continuation', async () => {
     mount(<Discovery />);
-    await screen.findByLabelText('Source entity');
-    fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Source entity' }));
-    fireEvent.click(await screen.findByRole('option', { name: 'Method A' }));
-    fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Target entity' }));
-    fireEvent.click(await screen.findByRole('option', { name: 'Hypothesis C' }));
+    await chooseEntity('Source entity', 'Method A');
+    await chooseEntity('Target entity', 'Hypothesis C');
     expect(screen.queryByLabelText('Relation filter')).not.toBeInTheDocument();
     await submit('Discover paths');
     expect(await screen.findByRole('heading', { name: '2 evidence-backed hops' })).toBeVisible();
+    expect(await screen.findAllByText('Observation B')).not.toHaveLength(0);
     fireEvent.click(screen.getByRole('button', { name: 'Show more paths' }));
     await waitFor(() =>
       expect(screen.getAllByRole('heading', { name: '2 evidence-backed hops' })).toHaveLength(2),
@@ -544,12 +565,12 @@ describe('Paper, job and graph UI', { timeout: 60000 }, () => {
       mount(<CurationWorkspace />);
       fireEvent.click(screen.getByRole('button', { name: 'Apply curation action' }));
       await choose('Action', 'Merge existing entities');
-      await choose('Existing target', 'Method A');
-      await choose('Merge into existing entity', 'Method A');
+      await chooseEntity('Existing target', 'Method A');
+      await chooseEntity('Merge into existing entity', 'Method A');
       await fill('Reason', 'Resolve duplicate canonical entity');
       await submit('Apply action');
       expect(await screen.findByText('Choose a different existing entity.')).toBeVisible();
-      await choose('Merge into existing entity', 'Unresolved concept');
+      await chooseEntity('Merge into existing entity', 'Unresolved concept');
       await submit('Apply action');
       await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     },
@@ -561,7 +582,12 @@ describe('Paper, job and graph UI', { timeout: 60000 }, () => {
     mount(<CurationWorkspace />);
     fireEvent.click(screen.getByRole('button', { name: 'Apply curation action' }));
     await choose('Action', action);
-    await choose('Existing target', target);
+    if (action === 'Delete existing relation') {
+      const search = await screen.findByLabelText('Find relations by entity name');
+      fireEvent.change(search, { target: { value: 'Unresolved' } });
+      fireEvent.click(search.closest('.ant-input-search')!.querySelector('button')!);
+      await choose('Existing target', /Requires review/);
+    } else await chooseEntity('Existing target', target);
     await fill('Reason', 'Correct a source-supported graph inconsistency');
     await submit('Apply action');
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());

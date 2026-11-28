@@ -68,6 +68,7 @@ export interface GraphQuery {
   maxNodes?: number;
 }
 export interface QaResult {
+  resultId: string;
   buildId: string;
   outcome: 'ANSWERED' | 'INSUFFICIENT_EVIDENCE';
   answer?: string;
@@ -76,6 +77,7 @@ export interface QaResult {
   experimentalConditions?: string[];
   qualifiers?: string[];
   uncertainty?: string;
+  retrievalSummary?: Record<string, unknown>;
   citations: {
     claimId: string;
     evidenceUnitId: string;
@@ -96,6 +98,7 @@ export interface HiddenPath {
   }[];
 }
 export interface HiddenResult {
+  resultId: string;
   buildId: string;
   outcome: 'PATHS_FOUND' | 'NO_GROUNDED_PATH';
   paths: HiddenPath[];

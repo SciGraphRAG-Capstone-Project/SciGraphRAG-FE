@@ -4,10 +4,10 @@ import { flattenDomains } from '@/shared/api/types';
 import type { Invitation, PermissionCode, Project, ProjectRole } from '@/entities/project/types';
 import type { Batch, PaperImport, ProjectPaper } from '@/entities/paper/types';
 import { batchTerminal } from '@/entities/paper/types';
+import type { Finding, FindingResultType } from '@/features/findings/types';
 import {
   defaults,
   evidence,
-  findingFixtures,
   fixtureId,
   fixturePaper,
   fixtureTime,
@@ -361,6 +361,15 @@ export const handlers = [
     const owner = membership.role === 'OWNER';
     const mutable = ['DRAFT', 'ACTIVE'].includes(project.status);
     const scientific = project.status === 'ACTIVE';
+    function researchResult(resultType: FindingResultType, payload: Record<string, unknown>) {
+      const snapshot = { ...payload, resultId: crypto.randomUUID() };
+      db.researchResults.set(snapshot.resultId, {
+        projectId,
+        resultType,
+        snapshot: structuredClone(snapshot),
+      });
+      return snapshot;
+    }
     if (suffix === '' && method === 'GET') return ok(project);
     if (suffix === '' && method === 'PATCH') {
       if (!mutable || !permitted('PROJECT_METADATA_EDIT'))
@@ -832,7 +841,7 @@ export const handlers = [
     }
     if (suffix.startsWith('/graph/')) {
       if (!db.builds.some((item) => item.projectId === projectId && item.active))
-        return fail(request, 409, 'ACTIVE_BUILD_NOT_FOUND');
+        return fail(request, 404, 'ACTIVE_BUILD_NOT_FOUND');
       const required: PermissionCode =
         suffix === '/graph/qa'
           ? 'GRAPH_QA'
@@ -849,10 +858,25 @@ export const handlers = [
       if (method === 'POST' && suffix !== '/graph/query' && !scientific)
         return fail(request, 403, 'PERMISSION_DENIED');
       if (suffix === '/graph/query') {
+        if (body.queryType === 'SEARCH' && (typeof body.text !== 'string' || !body.text.trim()))
+          return fail(request, 422, 'VALIDATION_ERROR');
         const text = String(body.text ?? '').toLowerCase();
-        const matching = db.graph.nodes.filter(
-          (node) => !text || node.label.toLowerCase().includes(text),
+        const seeds = db.graph.nodes.filter((node) =>
+          body.queryType === 'NEIGHBORHOOD'
+            ? Array.isArray(body.entityIds) && body.entityIds.includes(node.id)
+            : node.label.toLowerCase().includes(text),
         );
+        const ids = new Set(seeds.map((node) => node.id));
+        const depth = typeof body.maxDepth === 'number' ? Math.min(body.maxDepth, 5) : 2;
+        for (let hop = 0; hop < depth; hop++) {
+          const previous = new Set(ids);
+          for (const edge of db.graph.edges)
+            if (previous.has(edge.sourceId) || previous.has(edge.targetId)) {
+              ids.add(edge.sourceId);
+              ids.add(edge.targetId);
+            }
+        }
+        const matching = db.graph.nodes.filter((node) => ids.has(node.id));
         const limit = typeof body.maxNodes === 'number' ? body.maxNodes : 100;
         const selected = matching.slice(0, limit);
         return ok({
@@ -888,32 +912,39 @@ export const handlers = [
         );
         const answered =
           supported.length > 0 && !String(body.question).toLowerCase().includes('unknown');
-        return command({
-          buildId: db.graph.buildId,
-          outcome: answered ? 'ANSWERED' : 'INSUFFICIENT_EVIDENCE',
-          ...(answered
-            ? {
-                answer:
-                  'The fictional sources support a conditional connection between Method A and Observation B.',
-                qualifiers: ['Synthetic evaluation only'],
-                uncertainty:
-                  'This result is fictional and must not be used as scientific evidence.',
-              }
-            : {}),
-          citations: answered
-            ? [
-                {
-                  claimId: supported[0].id,
-                  evidenceUnitId: evidence.id,
-                  paperId: evidence.paperId,
-                  sourceLocation: evidence.sourceLocation,
-                },
-              ]
-            : [],
-        });
+        return command(
+          researchResult('SCIENTIFIC_QA', {
+            buildId: db.graph.buildId,
+            outcome: answered ? 'ANSWERED' : 'INSUFFICIENT_EVIDENCE',
+            ...(answered
+              ? {
+                  answer:
+                    'The fictional sources support a conditional connection between Method A and Observation B.',
+                  qualifiers: ['Synthetic evaluation only'],
+                  uncertainty:
+                    'This result is fictional and must not be used as scientific evidence.',
+                }
+              : {}),
+            citations: answered
+              ? [
+                  {
+                    claimId: supported[0].id,
+                    evidenceUnitId: evidence.id,
+                    paperId: evidence.paperId,
+                    sourceLocation: evidence.sourceLocation,
+                  },
+                ]
+              : [],
+          }),
+        );
       }
       if (suffix === '/graph/hidden-paths') {
-        if (typeof body.maxHops !== 'number' || body.maxHops < 1)
+        if (
+          typeof body.maxHops !== 'number' ||
+          !Number.isInteger(body.maxHops) ||
+          body.maxHops < 1 ||
+          body.sourceEntityId === body.targetEntityId
+        )
           return fail(request, 422, 'VALIDATION_ERROR');
         const eligible = db.assertions.filter(
           (item) => item.status === 'ACCEPTED' && item.active && item.valid,
@@ -923,28 +954,31 @@ export const handlers = [
           body.sourceEntityId === fixtureId(80) &&
           body.targetEntityId === fixtureId(82) &&
           body.maxHops >= 2;
-        return command({
-          buildId: db.graph.buildId,
-          outcome: found ? 'PATHS_FOUND' : 'NO_GROUNDED_PATH',
-          paths: found
-            ? [
-                {
-                  rank: body.cursor ? 2 : 1,
-                  score: body.cursor ? 0.61 : 0.74,
-                  explanation: 'A synthetic two-hop candidate with independent source evidence.',
-                  hops: eligible.slice(0, 2).map((item) => ({
-                    fromEntityId: item.subjectEntityId,
-                    toEntityId: item.objectEntityId,
-                    relationType: item.relationType,
-                    assertionId: item.id,
-                    evidence: item.evidence,
-                  })),
-                },
-              ]
-            : [],
-          hasMore: found && !body.cursor,
-          nextCursor: found && !body.cursor ? 'synthetic-next' : undefined,
-        });
+        return command(
+          researchResult('HIDDEN_PATH', {
+            buildId: db.graph.buildId,
+            outcome: found ? 'PATHS_FOUND' : 'NO_GROUNDED_PATH',
+            paths: found
+              ? [
+                  {
+                    rank: body.cursor ? 2 : 1,
+                    score: body.cursor ? 0.61 : 0.74,
+                    explanation: 'A synthetic two-hop candidate with independent source evidence.',
+                    hops: eligible.slice(0, 2).map((item) => ({
+                      fromEntityId: item.subjectEntityId,
+                      toEntityId: item.objectEntityId,
+                      relationType: item.relationType,
+                      assertionId: item.id,
+                      evidence: item.evidence,
+                    })),
+                  },
+                ]
+              : [],
+            hasMore: found && !body.cursor,
+            nextCursor: found && !body.cursor ? 'synthetic-next' : undefined,
+            methodId: 'synthetic-fixture-v1',
+          }),
+        );
       }
       if (suffix === '/graph/assertions') {
         const status = url.searchParams.get('status');
@@ -1043,11 +1077,72 @@ export const handlers = [
       }
     }
     if (suffix.startsWith('/findings')) {
+      if (suffix === '/findings' && method === 'POST') {
+        if (!scientific || !permitted('FINDING_MANAGE'))
+          return fail(request, 403, 'PERMISSION_DENIED');
+        if (
+          !commandKey ||
+          !['SCIENTIFIC_QA', 'HIDDEN_PATH'].includes(String(body.resultType)) ||
+          typeof body.resultReferenceId !== 'string' ||
+          (body.title !== undefined &&
+            (typeof body.title !== 'string' || body.title.length > 300)) ||
+          Object.keys(body).some(
+            (key) => !['resultType', 'resultReferenceId', 'title'].includes(key),
+          )
+        )
+          return fail(request, 422, 'VALIDATION_ERROR');
+        const result = db.researchResults.get(body.resultReferenceId);
+        const activeBuild = db.builds.find((item) => item.projectId === projectId && item.active);
+        if (
+          !result ||
+          result.projectId !== projectId ||
+          result.resultType !== body.resultType ||
+          result.snapshot.buildId !== activeBuild?.id
+        )
+          return fail(request, 404, 'RESOURCE_NOT_FOUND');
+        const previousFinding = db.findings.find(
+          (item) =>
+            item.projectId === projectId && item.snapshot.resultId === body.resultReferenceId,
+        );
+        if (previousFinding)
+          return previousFinding.title === body.title
+            ? command(previousFinding, 201)
+            : fail(request, 409, 'IDEMPOTENCY_CONFLICT');
+        const finding: Finding = {
+          findingId: crypto.randomUUID(),
+          projectId,
+          resultType: result.resultType,
+          ...(typeof body.title === 'string' ? { title: body.title } : {}),
+          snapshot: structuredClone(result.snapshot),
+          currentValidity: 'UNABLE_TO_VERIFY',
+          createdAt: new Date().toISOString(),
+        };
+        db.findings.unshift(finding);
+        return command(finding, 201);
+      }
       if (!permitted('FINDING_VIEW')) return fail(request, 403, 'PERMISSION_DENIED');
-      const items = structuredClone(findingFixtures).filter((item) => item.projectId === projectId);
+      const items = structuredClone(db.findings).filter((item) => item.projectId === projectId);
       const support = db.assertions.find((item) => item.id === fixtureId(110));
-      if (items[0] && (!support?.active || !support.valid || support.status !== 'ACCEPTED'))
-        items[0].currentValidity = 'NO_LONGER_SUPPORTED';
+      const originalFinding = items.find((item) => item.findingId === fixtureId(130));
+      if (originalFinding && (!support?.active || !support.valid || support.status !== 'ACCEPTED'))
+        originalFinding.currentValidity = 'NO_LONGER_SUPPORTED';
+      for (const finding of items.filter((item) => typeof item.snapshot.resultId === 'string')) {
+        const references = [
+          ...JSON.stringify(finding.snapshot).matchAll(/"(?:claimId|assertionId)":"([^"]+)"/g),
+        ].map((match) => match[1]);
+        finding.currentValidity =
+          finding.snapshot.buildId !== db.graph.buildId
+            ? 'UNABLE_TO_VERIFY'
+            : references.every((id) =>
+                  db.assertions.some(
+                    (item) =>
+                      item.id === id && item.active && item.valid && item.status === 'ACCEPTED',
+                  ),
+                )
+              ? 'STILL_SUPPORTED'
+              : 'NO_LONGER_SUPPORTED';
+        finding.validityCheckedAt = new Date().toISOString();
+      }
       if (suffix === '/findings') return ok(pageOf(items, page, size));
       const finding = items.find((item) => item.findingId === suffix.split('/')[2]);
       return finding ? ok(finding) : fail(request, 404, 'RESOURCE_NOT_FOUND');

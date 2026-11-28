@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Select, Spin } from 'antd';
 import { can } from '@/entities/project/types';
 import { useProject } from '@/entities/project';
-import { RemoteState } from '@/shared/components/RemoteState';
+import { ResearchState } from './ResearchState';
 import { graphApi, graphKeys } from '../api';
 import type { GraphNode, GraphResult } from '../types';
 
@@ -12,8 +12,8 @@ interface GraphEntitySelectProps {
   value?: string;
   onChange?: (value: string | undefined) => void;
   disabled?: boolean;
-  initial: GraphResult;
-  onEntitySelect: (entity: GraphNode) => void;
+  initial?: GraphResult;
+  onEntitySelect?: (entity: GraphNode) => void;
 }
 
 export function GraphEntitySelect({
@@ -49,7 +49,7 @@ export function GraphEntitySelect({
   const nodes = searching || error ? [] : (result?.nodes ?? []);
   const current =
     nodes.find((node) => node.id === value) ??
-    (selected?.id === value ? selected : initial.nodes.find((node) => node.id === value));
+    (selected?.id === value ? selected : initial?.nodes.find((node) => node.id === value));
   return (
     <>
       <Select
@@ -69,7 +69,7 @@ export function GraphEntitySelect({
         onChange={(next: { value: string; label?: string } | undefined) => {
           const entity = nodes.find((node) => node.id === next?.value);
           setSelected(entity);
-          if (entity) onEntitySelect(entity);
+          if (entity) onEntitySelect?.(entity);
           onChange?.(next?.value);
           setText('');
         }}
@@ -80,14 +80,15 @@ export function GraphEntitySelect({
             </span>
           ) : error ? (
             'Entity search unavailable'
+          ) : !searchText && !initial ? (
+            'Type an entity name to search'
           ) : (
             'No matching entities'
           )
         }
       />
-      <RemoteState
+      <ResearchState
         error={error}
-        errorTitle="Unable to search entities."
         retry={() => {
           void query.refetch();
         }}

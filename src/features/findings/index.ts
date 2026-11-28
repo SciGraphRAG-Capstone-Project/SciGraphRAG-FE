@@ -1,1 +1,2 @@
-export { FindingList, FindingDetail, SaveFindingButton } from './components/Findings';
+export { FindingList, FindingDetail } from './components/Findings';
+export { SaveFindingButton } from './components/SaveFindingButton';

@@ -3,7 +3,7 @@ import type { Envelope } from '@/shared/api/types';
 import type { EvidenceResult, GraphQuery, GraphResult, HiddenResult, QaResult } from './types';
 const root = (id: string) => `/api/v1/projects/${encodeURIComponent(id)}/graph`;
 export const graphKeys = {
-  query: (id: string, input: GraphQuery) => ['project', id, 'graph', input] as const,
+  query: (id: string, input?: GraphQuery) => ['project', id, 'graph', input ?? null] as const,
   evidence: (id: string, kind: 'entities' | 'relations', targetId: string, buildId: string) =>
     ['project', id, 'graph', buildId, kind, targetId, 'evidence'] as const,
 };

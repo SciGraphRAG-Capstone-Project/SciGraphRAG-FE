@@ -2,6 +2,7 @@ import type { Batch, ProjectPaper } from '@/entities/paper/types';
 import type { Invitation, Membership, Project } from '@/entities/project/types';
 import type { User } from '@/shared/api/types';
 import type { GraphBuild } from '@/features/job/types';
+import type { FindingResultType } from '@/features/findings/types';
 import type { AuditEvent, DomainOntologyData } from '@/features/admin';
 import {
   assertionFixtures,
@@ -11,6 +12,7 @@ import {
   fixtureId,
   fixtureProject,
   graphFixture,
+  findingFixtures,
   member,
   paperFixtures,
 } from './fixtures';
@@ -58,6 +60,15 @@ function initial() {
     papers: structuredClone(paperFixtures) as ProjectPaper[],
     graph: structuredClone(graphFixture),
     assertions: structuredClone(assertionFixtures),
+    findings: structuredClone(findingFixtures),
+    researchResults: new Map<
+      string,
+      {
+        projectId: string;
+        resultType: FindingResultType;
+        snapshot: Record<string, unknown>;
+      }
+    >(),
     builds: [structuredClone(buildFixture)] as GraphBuild[],
     invitations: [] as (Invitation & { token: string })[],
     batches: [] as Batch[],

@@ -103,6 +103,8 @@ test('keyboard users can dismiss a dialog and inspect graph evidence without the
 
   await route(page, `${project}/graph`);
   const entity = page.getByRole('button', { name: 'Method A', exact: true });
+  await page.getByLabel('Find entity').fill('Method');
+  await page.getByRole('button', { name: 'Search graph' }).click();
   await entity.focus();
   await page.keyboard.press('Enter');
   await expect(entity).toHaveAttribute('aria-pressed', 'true');
@@ -126,6 +128,11 @@ test('empty graph search and insufficient evidence have recoverable states', asy
   await page.getByRole('button', { name: 'Search graph' }).click();
   await expect(page.getByText('No entities in this view. Try another search.')).toBeVisible();
   await page.getByRole('button', { name: 'Reset view' }).click();
+  await expect(
+    page.getByText('Search for an entity by name to explore its graph and sources.'),
+  ).toBeVisible();
+  await page.getByLabel('Find entity').fill('Method');
+  await page.getByRole('button', { name: 'Search graph' }).click();
   await expect(page.getByRole('button', { name: 'Method A', exact: true })).toBeVisible();
   await route(page, `${project}/workspace`);
   await page.getByLabel('Research question').fill('What supports this unknown hypothesis?');
@@ -271,6 +278,8 @@ test('entity mentions and remote Discovery selection beyond the first 100 nodes'
     );
   });
   await route(page, `${project}/graph`);
+  await page.getByLabel('Find entity').fill('Method');
+  await page.getByRole('button', { name: 'Search graph' }).click();
   await page.getByRole('button', { name: 'Method A', exact: true }).click();
   const mentions = page.getByRole('region', { name: 'Paper mentions' });
   await expect(mentions.getByRole('link', { name: 'Open mentioning paper 1' })).toHaveAttribute(
@@ -286,7 +295,7 @@ test('entity mentions and remote Discovery selection beyond the first 100 nodes'
     .toBeLessThanOrEqual(0);
   await page.setViewportSize({ width: 1440, height: 1000 });
   await route(page, `${project}/discovery`);
-  await expect(page.getByText(/Showing a limited set of entities/)).toHaveCount(2);
+  await expect(page.getByRole('combobox', { name: 'Source entity' })).toBeVisible();
   for (const [field, name] of [
     ['Source entity', 'Outside source'],
     ['Target entity', 'Outside target'],
@@ -321,8 +330,24 @@ test('Q&A, discovery continuation and immutable Finding views', async ({ page })
   await page.getByLabel('Research question').fill('What supports observation B?');
   await page.getByRole('button', { name: 'Ask the graph' }).click();
   await expect(page.getByText(/The fictional sources support/)).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Save research finding' })).toBeDisabled();
+  await page.getByRole('button', { name: 'Save research finding' }).click();
+  await page.getByLabel('Finding title (optional)').fill('Saved Q&A evidence');
+  const saveQuestion = page.waitForRequest(
+    (item) => item.method() === 'POST' && item.url().endsWith('/findings'),
+  );
+  await page.getByRole('button', { name: 'Save finding', exact: true }).click();
+  const questionInput = (await saveQuestion).postDataJSON();
+  expect(questionInput).toEqual({
+    resultType: 'SCIENTIFIC_QA',
+    resultReferenceId: expect.any(String),
+    title: 'Saved Q&A evidence',
+  });
+  await page.getByRole('link', { name: 'Open saved finding' }).click();
+  await expect(page.getByRole('heading', { name: 'Saved Q&A evidence' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Original saved snapshot' })).toBeVisible();
   await page.getByRole('link', { name: 'Graph explorer', exact: true }).click();
+  await page.getByLabel('Find entity').fill('Method');
+  await page.getByRole('button', { name: 'Search graph' }).click();
   await page.getByRole('button', { name: 'Method A', exact: true }).click();
   await expect(
     page.getByRole('heading', { name: 'Evidence and independent assertions' }),
@@ -330,8 +355,10 @@ test('Q&A, discovery continuation and immutable Finding views', async ({ page })
   await expect(page.locator('canvas').first()).toBeVisible();
   await page.getByRole('link', { name: 'Hidden connections', exact: true }).click();
   await page.getByRole('combobox', { name: 'Source entity' }).click();
+  await page.getByRole('combobox', { name: 'Source entity' }).fill('Method A');
   await page.getByRole('option', { name: 'Method A', exact: true }).click();
   await page.getByRole('combobox', { name: 'Target entity' }).click();
+  await page.getByRole('combobox', { name: 'Target entity' }).fill('Hypothesis C');
   await page
     .locator('#targetEntityId_list')
     .getByRole('option', { name: 'Hypothesis C', exact: true })
@@ -341,11 +368,66 @@ test('Q&A, discovery continuation and immutable Finding views', async ({ page })
   await page.getByRole('button', { name: 'Show more paths' }).click();
   await expect(page.getByRole('heading', { name: '2 evidence-backed hops' })).toHaveCount(2);
   await expect(page.getByRole('button', { name: 'Show more paths' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Save research finding' })).toHaveCount(2);
+  await page.getByRole('button', { name: 'Save research finding' }).nth(1).click();
+  await page.getByLabel('Finding title (optional)').fill('Saved path evidence');
+  await page.getByRole('button', { name: 'Save finding', exact: true }).click();
+  await page.getByRole('link', { name: 'Open saved finding' }).click();
+  await expect(page.getByRole('heading', { name: 'Saved path evidence' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Original saved snapshot' })).toBeVisible();
   await page.getByRole('link', { name: 'Research findings', exact: true }).click();
   await page.getByRole('link', { name: 'Historical candidate path' }).click();
   await expect(page.getByText('No longer supported by the current graph')).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Original saved snapshot' })).toBeVisible();
 });
+for (const [action, type, targetId] of [
+  ['Merge existing entities', 'MERGE_EXISTING_ENTITIES', id(80)],
+  ['Delete existing entity', 'DELETE_EXISTING_ENTITY', id(83)],
+  ['Delete existing relation', 'DELETE_EXISTING_RELATION', id(92)],
+]) {
+  test(`curation searches existing targets for ${action}`, async ({ page }) => {
+    await login(page);
+    await route(page, `${project}/curation`);
+    await page.getByRole('button', { name: 'Apply curation action' }).click();
+    const dialog = page.getByRole('dialog');
+    await dialog.getByRole('combobox', { name: 'Action' }).click();
+    await page.getByRole('option', { name: action, exact: true }).click();
+    if (type === 'DELETE_EXISTING_RELATION') {
+      await dialog.getByLabel('Find relations by entity name').fill('Unresolved');
+      await dialog.getByRole('button', { name: 'Find relations', exact: true }).click();
+      await dialog.getByRole('combobox', { name: 'Existing target' }).click();
+      await page.getByRole('option', { name: /Requires review/ }).click();
+    } else {
+      const input = dialog.getByRole('combobox', { name: 'Existing target' });
+      const name = type === 'MERGE_EXISTING_ENTITIES' ? 'Method A' : 'Unresolved concept';
+      await input.click();
+      await input.fill(name);
+      await page.locator('#targetId_list').getByRole('option', { name, exact: true }).click();
+      if (type === 'MERGE_EXISTING_ENTITIES') {
+        const merge = dialog.getByRole('combobox', { name: 'Merge into existing entity' });
+        await merge.click();
+        await merge.fill('Unresolved concept');
+        await page
+          .locator('#mergeTargetEntityId_list')
+          .getByRole('option', { name: 'Unresolved concept', exact: true })
+          .click();
+      }
+    }
+    await dialog.getByLabel('Reason').fill('Verified correction against source evidence');
+    const command = page.waitForRequest((item) => item.url().endsWith('/graph/curation-actions'));
+    await dialog.getByRole('button', { name: 'Apply action', exact: true }).click();
+    const request = await command;
+    expect(request.postDataJSON()).toEqual({
+      actionType: type,
+      targetId,
+      reason: 'Verified correction against source evidence',
+      ...(type === 'MERGE_EXISTING_ENTITIES' ? { mergeTargetEntityId: id(83) } : {}),
+    });
+    expect(request.headers()['idempotency-key']).toBeTruthy();
+    await expect(dialog).toHaveCount(0);
+  });
+}
+
 test('uploads a PDF using only the file multipart field', async ({ page }) => {
   await login(page);
   await route(page, `${project}/papers`);

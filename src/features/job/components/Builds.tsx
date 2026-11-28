@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Alert, Button, Descriptions, Space, Steps, Table } from 'antd';
@@ -9,11 +9,12 @@ import { paperApi, paperKeys } from '@/features/paper';
 import { PageHeading } from '@/shared/components/PageHeading';
 import { RemoteState } from '@/shared/components/RemoteState';
 import { MutationFeedback } from '@/shared/components/MutationFeedback';
+import { RecordedValue } from '@/shared/components/RecordedValue';
 import { useCommand } from '@/shared/hooks/useCommand';
 import { jobApi, jobKeys } from '../api';
 import { buildTerminal, type BuildInput, type GraphBuild } from '../types';
 import { StatusTag } from '@/shared/components/StatusTag';
-import { displayDate } from '@/shared/lib/presentation';
+import { displayDate, displayLabel } from '@/shared/lib/presentation';
 export function GraphBuilds() {
   const project = useProject();
   const navigate = useNavigate();
@@ -170,6 +171,7 @@ export function GraphBuilds() {
 }
 export function BuildDetail() {
   const project = useProject();
+  const client = useQueryClient();
   const { buildId = '' } = useParams();
   const build = useQuery({
     queryKey: jobKeys.build(project.id, buildId),
@@ -180,6 +182,12 @@ export function BuildDetail() {
         : false,
     refetchIntervalInBackground: false,
   });
+  useEffect(() => {
+    if (!build.data?.active) return;
+    for (const resource of ['graph', 'assertions', 'findings'])
+      void client.invalidateQueries({ queryKey: ['project', project.id, resource] });
+    void client.invalidateQueries({ queryKey: jobKeys.active(project.id) });
+  }, [build.data?.active, buildId, client, project.id]);
   return (
     <RemoteState
       pending={build.isPending}
@@ -252,6 +260,28 @@ export function BuildDetail() {
               )}
             </Space>
           </section>
+          {build.data.qualitySummary && Object.keys(build.data.qualitySummary).length > 0 && (
+            <section className="surface panel" aria-label="Build quality">
+              <h2>Build quality</h2>
+              <Descriptions
+                column={1}
+                items={Object.entries(build.data.qualitySummary).map(([key, value]) => ({
+                  key,
+                  label:
+                    (
+                      {
+                        entities: 'Entities',
+                        claims: 'Scientific claims',
+                        eligibleClaims: 'Eligible claims',
+                        tripleContextEmbeddings: 'Triple Context embeddings',
+                        pipelineConfigId: 'Pipeline configuration',
+                      } as Record<string, string>
+                    )[key] ?? displayLabel(key.replace(/([a-z0-9])([A-Z])/g, '$1_$2')),
+                  children: <RecordedValue value={value} />,
+                }))}
+              />
+            </section>
+          )}
           {build.data.status === 'FAILED' && (
             <Alert
               type="error"

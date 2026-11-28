@@ -5,13 +5,14 @@ import { can, canResearch } from '@/entities/project/types';
 import { useProject } from '@/entities/project';
 import { SaveFindingButton } from '@/features/findings';
 import { PageHeading } from '@/shared/components/PageHeading';
-import { RemoteState, Unavailable } from '@/shared/components/RemoteState';
-import { MutationFeedback } from '@/shared/components/MutationFeedback';
+import { Unavailable } from '@/shared/components/RemoteState';
 import { useCommand } from '@/shared/hooks/useCommand';
-import { graphApi, graphKeys } from '../api';
-import type { GraphNode, HiddenPath } from '../types';
+import { ApiError } from '@/shared/api/client';
+import { graphApi } from '../api';
+import type { GraphNode, HiddenResult } from '../types';
 import { GraphEntitySelect } from './GraphEntitySelect';
 import { SourceEvidence } from './SourceEvidence';
+import { ResearchState } from './ResearchState';
 import { ArrowRightOutlined, CompassOutlined } from '@ant-design/icons';
 import { displayLabel } from '@/shared/lib/presentation';
 type PathInput = { sourceEntityId: string; targetEntityId: string; maxHops: number };
@@ -24,19 +25,61 @@ function ProjectDiscovery() {
   const project = useProject();
   const [selectedLabels, setSelectedLabels] = useState<Record<string, string>>({});
   const [scope, setScope] = useState<PathInput>();
-  const [paths, setPaths] = useState<HiddenPath[]>([]);
+  const [pages, setPages] = useState<HiddenResult[]>([]);
+  const [buildChanged, setBuildChanged] = useState(false);
   const [cursor, setCursor] = useState<string>();
   const [hasMore, setHasMore] = useState(false);
-  const input = { queryType: 'SEARCH' as const, maxNodes: 100 };
-  const nodes = useQuery({
-    queryKey: graphKeys.query(project.id, input),
-    queryFn: ({ signal }) => graphApi.query(project.id, input, signal),
-    enabled: canResearch(project, 'GRAPH_HIDDEN_PATH_DISCOVER') && can(project, 'GRAPH_VIEW'),
+  const resultBuildId = pages[0]?.buildId;
+  const entityIds = [
+    ...new Set(
+      pages.flatMap((page) =>
+        page.paths.flatMap((path) =>
+          path.hops.flatMap((hop) => [hop.fromEntityId, hop.toEntityId]),
+        ),
+      ),
+    ),
+  ]
+    .filter((id) => !selectedLabels[id])
+    .sort();
+  const names = useQuery({
+    queryKey: ['project', project.id, 'graph', resultBuildId, 'path-labels', entityIds],
+    enabled:
+      Boolean(entityIds.length) &&
+      !buildChanged &&
+      canResearch(project, 'GRAPH_HIDDEN_PATH_DISCOVER') &&
+      can(project, 'GRAPH_VIEW'),
+    queryFn: async ({ signal }) => {
+      const nodes: GraphNode[] = [];
+      for (let offset = 0; offset < entityIds.length; offset += 20) {
+        const result = await graphApi.query(
+          project.id,
+          {
+            queryType: 'NEIGHBORHOOD',
+            entityIds: entityIds.slice(offset, offset + 20),
+            maxDepth: 1,
+            maxNodes: 100,
+          },
+          signal,
+        );
+        if (result.buildId !== resultBuildId) throw new ApiError('BUILD_VERSION_CONFLICT', 409);
+        nodes.push(...result.nodes);
+      }
+      return nodes;
+    },
   });
+  const outdated =
+    buildChanged ||
+    (names.error instanceof ApiError && names.error.code === 'BUILD_VERSION_CONFLICT');
   const find = useCommand(
     (request: PathInput & { cursor?: string }, key) => graphApi.paths(project.id, request, key),
     (result, request) => {
-      setPaths((previous) => (request.cursor ? [...previous, ...result.paths] : result.paths));
+      if (request.cursor && pages[0] && pages[0].buildId !== result.buildId) {
+        setBuildChanged(true);
+        setHasMore(false);
+        setCursor(undefined);
+        return;
+      }
+      setPages((previous) => (request.cursor ? [...previous, result] : [result]));
       setCursor(result.nextCursor);
       setHasMore(Boolean(result.hasMore && result.nextCursor));
     },
@@ -58,7 +101,7 @@ function ProjectDiscovery() {
   const rememberSelection = (entity: GraphNode) =>
     setSelectedLabels((previous) => ({ ...previous, [entity.id]: entity.label }));
   const label = (id: string) =>
-    selectedLabels[id] || nodes.data?.nodes.find((node) => node.id === id)?.label || id;
+    selectedLabels[id] || names.data?.find((node) => node.id === id)?.label || id;
   return (
     <div className="page-stack">
       <PageHeading
@@ -69,92 +112,116 @@ function ProjectDiscovery() {
         <CompassOutlined /> A candidate connection is a hypothesis. Ranking scores are not
         probabilities or scientific proof. No path means none was found within this search scope.
       </p>
-      <RemoteState
-        pending={nodes.isPending}
-        error={nodes.error}
-        retry={() => {
-          void nodes.refetch();
-        }}
-      >
-        <section className="surface panel">
-          <Form
-            className="discovery-form"
-            disabled={find.isPending}
-            layout="vertical"
-            initialValues={{ maxHops: 3 }}
-            onFinish={(values: PathInput) => {
-              setScope(values);
-              setCursor(undefined);
-              setHasMore(false);
-              setPaths([]);
-              find.reset();
-              find.mutate(values);
-            }}
+      <section className="surface panel">
+        <Form
+          className="discovery-form"
+          disabled={find.isPending}
+          layout="vertical"
+          initialValues={{ maxHops: 3 }}
+          onFinish={(values: PathInput) => {
+            setScope(values);
+            setCursor(undefined);
+            setHasMore(false);
+            setPages([]);
+            setBuildChanged(false);
+            find.reset();
+            find.mutate(values);
+          }}
+        >
+          <Form.Item label="Source entity" name="sourceEntityId" rules={[{ required: true }]}>
+            <GraphEntitySelect disabled={find.isPending} onEntitySelect={rememberSelection} />
+          </Form.Item>
+          <Form.Item
+            label="Target entity"
+            name="targetEntityId"
+            dependencies={['sourceEntityId']}
+            rules={[
+              { required: true },
+              ({ getFieldValue }) => ({
+                validator: (_, value: string) =>
+                  value && value === getFieldValue('sourceEntityId')
+                    ? Promise.reject(new Error('Choose a target different from the source entity.'))
+                    : Promise.resolve(),
+              }),
+            ]}
           >
-            <Form.Item label="Source entity" name="sourceEntityId" rules={[{ required: true }]}>
-              {nodes.data && (
-                <GraphEntitySelect
-                  initial={nodes.data}
-                  disabled={find.isPending}
-                  onEntitySelect={rememberSelection}
-                />
-              )}
-            </Form.Item>
-            <Form.Item label="Target entity" name="targetEntityId" rules={[{ required: true }]}>
-              {nodes.data && (
-                <GraphEntitySelect
-                  initial={nodes.data}
-                  disabled={find.isPending}
-                  onEntitySelect={rememberSelection}
-                />
-              )}
-            </Form.Item>
-            <Form.Item
-              label="Maximum hops"
-              name="maxHops"
-              rules={[{ required: true, type: 'integer', min: 1 }]}
-              extra="Number of steps between the two concepts."
-            >
-              <InputNumber min={1} precision={0} />
-            </Form.Item>
-            <Button type="primary" htmlType="submit" loading={find.isPending}>
-              Discover paths
-            </Button>
-          </Form>
-        </section>
-      </RemoteState>
-      <MutationFeedback error={find.error} />
-      {find.isSuccess && find.data.outcome === 'NO_GROUNDED_PATH' && (
-        <Alert type="info" title="No grounded path found in this scope" />
+            <GraphEntitySelect disabled={find.isPending} onEntitySelect={rememberSelection} />
+          </Form.Item>
+          <Form.Item
+            label="Maximum hops"
+            name="maxHops"
+            rules={[{ required: true, type: 'integer', min: 1 }]}
+            extra="Number of steps between the two concepts."
+          >
+            <InputNumber min={1} precision={0} />
+          </Form.Item>
+          <Button type="primary" htmlType="submit" loading={find.isPending}>
+            Discover paths
+          </Button>
+        </Form>
+      </section>
+      <ResearchState error={find.error} />
+      <ResearchState
+        error={names.error}
+        retry={() => {
+          void names.refetch();
+        }}
+      />
+      {buildChanged && (
+        <Alert
+          role="alert"
+          type="warning"
+          title="The active graph has changed"
+          description="Run a new discovery search before loading or saving more paths."
+        />
       )}
-      {paths.map((path, index) => (
-        <section className="surface panel path-result" key={`${path.rank}-${index}`}>
-          <Tag>Rank {path.rank}</Tag>
-          <Tag>Score {path.score.toFixed(3)}</Tag>
-          <h2>{path.hops.length} evidence-backed hops</h2>
-          <div className="path-chain" aria-label="Candidate path">
-            {path.hops.map((hop, i) => (
-              <span className="path-chain-segment" key={`${hop.assertionId}-${i}`}>
-                {i === 0 && <span className="path-node">{label(hop.fromEntityId)}</span>}
-                <ArrowRightOutlined />
-                <span className="path-node">{label(hop.toEntityId)}</span>
-              </span>
-            ))}
-          </div>
-          {path.explanation && <p>{path.explanation}</p>}
-          {path.hops.map((hop, number) => (
-            <article key={`${hop.assertionId}-${number}`}>
-              <h3>
-                Hop {number + 1}: {label(hop.fromEntityId)} → {displayLabel(hop.relationType)} →{' '}
-                {label(hop.toEntityId)}
-              </h3>
-              <SourceEvidence items={hop.evidence} />
-            </article>
+      {find.isSuccess && !outdated && find.data.outcome === 'NO_GROUNDED_PATH' && (
+        <Alert
+          type="info"
+          title={
+            pages.some((page) => page.paths.length)
+              ? 'No additional grounded paths found in this scope'
+              : 'No grounded path found in this scope'
+          }
+        />
+      )}
+      {pages.map((page) => (
+        <div className="page-stack" key={page.resultId}>
+          {page.paths.map((path, index) => (
+            <section className="surface panel path-result" key={`${path.rank}-${index}`}>
+              <Tag>Rank {path.rank}</Tag>
+              <Tag>Score {path.score.toFixed(3)}</Tag>
+              <h2>{path.hops.length} evidence-backed hops</h2>
+              <div className="path-chain" aria-label="Candidate path">
+                {path.hops.map((hop, i) => (
+                  <span className="path-chain-segment" key={`${hop.assertionId}-${i}`}>
+                    {i === 0 && <span className="path-node">{label(hop.fromEntityId)}</span>}
+                    <ArrowRightOutlined />
+                    <span className="path-node">{label(hop.toEntityId)}</span>
+                  </span>
+                ))}
+              </div>
+              {path.explanation && <p>{path.explanation}</p>}
+              {path.hops.map((hop, number) => (
+                <article key={`${hop.assertionId}-${number}`}>
+                  <h3>
+                    Hop {number + 1}: {label(hop.fromEntityId)} → {displayLabel(hop.relationType)} →{' '}
+                    {label(hop.toEntityId)}
+                  </h3>
+                  <SourceEvidence items={hop.evidence} />
+                </article>
+              ))}
+            </section>
           ))}
-          {can(project, 'FINDING_MANAGE') && <SaveFindingButton />}
-        </section>
+          {page.paths.length > 0 && !outdated && (
+            <div>
+              <p className="muted small">Save this page of paths with its original evidence.</p>
+              <SaveFindingButton resultType="HIDDEN_PATH" resultReferenceId={page.resultId} />
+            </div>
+          )}
+        </div>
       ))}
-      {hasMore && scope && (
+      {hasMore && scope && !outdated && (
         <Button loading={find.isPending} onClick={() => find.mutate({ ...scope, cursor })}>
           Show more paths
         </Button>

@@ -6,11 +6,15 @@ import { useProject } from '@/entities/project';
 import { SaveFindingButton } from '@/features/findings';
 import { PageHeading } from '@/shared/components/PageHeading';
 import { Unavailable } from '@/shared/components/RemoteState';
-import { MutationFeedback } from '@/shared/components/MutationFeedback';
 import { useCommand } from '@/shared/hooks/useCommand';
 import { graphApi } from '../api';
+import { ResearchState } from './ResearchState';
 import { ExperimentOutlined, FileTextOutlined } from '@ant-design/icons';
 export function ResearchWorkspace() {
+  const project = useProject();
+  return <ProjectResearchWorkspace key={project.id} />;
+}
+function ProjectResearchWorkspace() {
   const project = useProject();
   const [submitted, setSubmitted] = useState('');
   const qa = useCommand((question: string, key) => graphApi.qa(project.id, question, key));
@@ -33,9 +37,11 @@ export function ResearchWorkspace() {
             </div>
             <Form
               layout="vertical"
+              disabled={qa.isPending}
               onFinish={(values: { question: string }) => {
-                setSubmitted(values.question);
-                qa.mutate(values.question);
+                const question = values.question.trim();
+                setSubmitted(question);
+                qa.mutate(question);
               }}
             >
               <Form.Item
@@ -54,7 +60,7 @@ export function ResearchWorkspace() {
               </Button>
             </Form>
           </section>
-          <MutationFeedback error={qa.error} />
+          <ResearchState error={qa.error} />
           {qa.isSuccess && (
             <section className="surface panel answer-panel" aria-label="Research answer">
               <span className="eyebrow">RESEARCH ANSWER</span>
@@ -104,8 +110,13 @@ export function ResearchWorkspace() {
                       </li>
                     ))}
                   </ol>
-                  {can(project, 'FINDING_MANAGE') && <SaveFindingButton />}
                 </>
+              )}
+              {can(project, 'FINDING_MANAGE') && (
+                <SaveFindingButton
+                  resultType="SCIENTIFIC_QA"
+                  resultReferenceId={qa.data.resultId}
+                />
               )}
             </section>
           )}

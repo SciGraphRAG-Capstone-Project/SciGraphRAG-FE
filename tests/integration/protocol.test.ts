@@ -505,7 +505,11 @@ describe('Paper, job and scientific result transport', () => {
     expect((await apply('MERGE_EXISTING_ENTITIES', fixtureId(80), fixtureId(83))).status).toBe(
       'APPLIED',
     );
-    const merged = await graphApi.query(id, { queryType: 'SEARCH' });
+    const merged = await graphApi.query(id, {
+      queryType: 'NEIGHBORHOOD',
+      entityIds: [fixtureId(83)],
+    });
+    expect(merged.nodes.some((node) => node.id === fixtureId(83))).toBe(true);
     expect(merged.nodes.some((node) => node.id === fixtureId(80))).toBe(false);
     expect(
       merged.edges.every(
@@ -514,19 +518,22 @@ describe('Paper, job and scientific result transport', () => {
     ).toBe(true);
     expect((await apply('DELETE_EXISTING_RELATION', fixtureId(90))).status).toBe('APPLIED');
     expect(
-      (await graphApi.query(id, { queryType: 'SEARCH' })).edges.some(
-        (edge) => edge.id === fixtureId(90),
-      ),
+      (
+        await graphApi.query(id, { queryType: 'NEIGHBORHOOD', entityIds: [fixtureId(83)] })
+      ).edges.some((edge) => edge.id === fixtureId(90)),
     ).toBe(false);
     expect((await apply('DELETE_EXISTING_ENTITY', fixtureId(82))).status).toBe('APPLIED');
     expect(
-      (await graphApi.query(id, { queryType: 'SEARCH' })).nodes.some(
-        (node) => node.id === fixtureId(82),
-      ),
+      (
+        await graphApi.query(id, { queryType: 'NEIGHBORHOOD', entityIds: [fixtureId(83)] })
+      ).nodes.some((node) => node.id === fixtureId(82)),
     ).toBe(false);
   });
   it('reads graph/evidence, insufficient evidence and score-first continuation from the API', async () => {
-    const graph = await graphApi.query(id, { queryType: 'SEARCH' });
+    const graph = await graphApi.query(id, {
+      queryType: 'NEIGHBORHOOD',
+      entityIds: [fixtureId(81)],
+    });
     expect(graph.edges.some((edge) => edge.status === 'NEEDS_REVIEW')).toBe(true);
     expect((await graphApi.evidence(id, 'entities', fixtureId(80))).evidence[0].text).toContain(
       'Synthetic evidence',
