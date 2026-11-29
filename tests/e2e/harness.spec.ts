@@ -121,6 +121,90 @@ test('keyboard users can dismiss a dialog and inspect graph evidence without the
   await expect(entity).toHaveAttribute('aria-pressed', 'false');
 });
 
+test('graph filters, layout and source inspection stay synchronized without extra API queries', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1720, height: 1080 });
+  const errors: string[] = [];
+  const queries: unknown[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  page.on('request', (request) => {
+    if (request.url().endsWith('/graph/query')) queries.push(request.postDataJSON());
+  });
+  await login(page);
+  await route(page, `${project}/graph`);
+  await page.getByLabel('Find entity').fill('Hypothesis');
+  await page.getByRole('button', { name: 'Search graph' }).click();
+  await expect(page.locator('.live-graph-canvas')).toBeVisible();
+  await expect(page.getByRole('complementary', { name: 'Source inspector' })).toHaveCount(0);
+  const initialCanvas = await page.locator('.live-graph-canvas').boundingBox();
+  expect(initialCanvas?.width).toBeGreaterThan(700);
+  await page.getByRole('button', { name: 'Hypothesis C', exact: true }).click();
+  await expect(
+    page.getByRole('heading', { name: 'Evidence and independent assertions' }),
+  ).toBeVisible();
+  const graph = page.getByRole('region', { name: 'Graph visualization' });
+  await expect(graph.locator('canvas').first()).toBeVisible();
+  await page.getByRole('combobox', { name: 'Relation status', exact: true }).click();
+  await page.getByRole('option', { name: 'Needs review relations', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Close inspector' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Observation B', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Unresolved concept', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Requires review', exact: true }).click();
+  await expect(
+    page.getByRole('heading', { name: 'Evidence and independent assertions' }),
+  ).toBeVisible();
+  await page.getByRole('button', { name: 'Focus selection', exact: true }).click();
+  await page.getByRole('button', { name: 'Clear filters' }).click();
+  await page.getByRole('textbox', { name: 'Filter graph items' }).fill('Unresolved');
+  await expect(page.getByRole('button', { name: 'Hypothesis C', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Unresolved concept', exact: true })).toBeVisible();
+  await page.getByRole('textbox', { name: 'Filter graph items' }).fill('');
+  await page.getByRole('combobox', { name: 'Graph layout' }).click();
+  await page.getByRole('option', { name: 'Circle', exact: true }).click();
+  await page.getByRole('combobox', { name: 'Graph labels' }).click();
+  await page.getByRole('option', { name: 'Selected only', exact: true }).click();
+  await expect(
+    page.locator('.graph-stage-toolbar').getByTitle('Selected only', { exact: true }),
+  ).toBeVisible();
+  await page.getByRole('button', { name: 'Zoom in', exact: true }).click();
+  await page.getByRole('button', { name: 'Fit graph', exact: true }).click();
+  await page.getByRole('button', { name: 'Hypothesis C', exact: true }).click();
+  await page.getByRole('button', { name: 'Focus selection', exact: true }).click();
+  await page.getByRole('button', { name: 'Toggle theme' }).click();
+  await expect(page.getByRole('button', { name: 'Hypothesis C', exact: true })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await expect(graph.locator('canvas').first()).toBeVisible();
+  expect(queries).toEqual([
+    { queryType: 'SEARCH', text: 'Hypothesis', maxDepth: 1, maxNodes: 100 },
+  ]);
+  expect(errors).toEqual([]);
+});
+
+test('mobile graph fits the viewport and its inspector returns focus to the selected item', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await login(page);
+  await route(page, `${project}/graph`);
+  await page.getByLabel('Find entity').fill('Method');
+  await page.getByRole('button', { name: 'Search graph' }).click();
+  const entity = page.getByRole('button', { name: 'Method A', exact: true });
+  await entity.click();
+  const inspector = page.getByRole('dialog', { name: 'Source inspector' });
+  await expect(
+    inspector.getByRole('heading', { name: 'Evidence and independent assertions' }),
+  ).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(inspector).toHaveCount(0);
+  await expect(entity).toBeFocused();
+  await expect
+    .poll(() => page.evaluate(() => document.documentElement.scrollWidth - innerWidth))
+    .toBeLessThanOrEqual(0);
+});
+
 test('empty graph search and insufficient evidence have recoverable states', async ({ page }) => {
   await login(page);
   await route(page, `${project}/graph`);

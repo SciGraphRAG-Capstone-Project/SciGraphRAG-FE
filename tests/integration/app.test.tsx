@@ -30,6 +30,10 @@ vi.mock('cytoscape', () => ({
     fit: vi.fn(),
     destroy: vi.fn(),
     zoom: vi.fn(() => 1),
+    elements: () => ({ removeClass: vi.fn(), addClass: vi.fn() }),
+    nodes: () => ({ addClass: vi.fn(), style: vi.fn() }),
+    edges: () => ({ style: vi.fn() }),
+    getElementById: () => ({ empty: () => true }),
   }),
 }));
 const project = `/projects/${fixtureId(10)}`;

@@ -1,4 +1,4 @@
-# Allow only the inputs required by the locked build and TypeScript project references.
+    # Allow only the inputs required by the locked build and TypeScript project references.
 **
 !package.json
 !package-lock.json

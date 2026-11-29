@@ -18,7 +18,17 @@ import { mockState, resetMockState } from '@/mocks/state';
 import { session } from '@/shared/api/client';
 
 vi.mock('cytoscape', () => ({
-  default: () => ({ on: vi.fn(), resize: vi.fn(), fit: vi.fn(), destroy: vi.fn(), zoom: () => 1 }),
+  default: () => ({
+    on: vi.fn(),
+    resize: vi.fn(),
+    fit: vi.fn(),
+    destroy: vi.fn(),
+    zoom: () => 1,
+    elements: () => ({ removeClass: vi.fn(), addClass: vi.fn() }),
+    nodes: () => ({ addClass: vi.fn(), style: vi.fn() }),
+    edges: () => ({ style: vi.fn() }),
+    getElementById: () => ({ empty: () => true }),
+  }),
 }));
 
 const queryUrl = 'http://localhost:8080/api/v1/projects/:projectId/graph/query';
@@ -93,6 +103,47 @@ async function select(label: string, text: string) {
 }
 
 describe('F14/F15 entity paper mentions', () => {
+  it('filters a loaded graph locally and clears evidence selection when its view changes', async () => {
+    const graph = structuredClone(graphFixture);
+    graph.nodes[0].nodeType = 'METHOD';
+    const query = vi.fn(() => ok(graph));
+    server.use(http.post(queryUrl, query));
+    mount(<GraphExplorer />);
+    fireEvent.change(screen.getByLabelText('Find entity'), { target: { value: 'Method' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Search graph' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Method A' }));
+    expect(await screen.findByText('Evidence and independent assertions')).toBeVisible();
+    fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Entity type' }));
+    fireEvent.click(await screen.findByRole('option', { name: 'Method' }));
+    expect(screen.getByRole('button', { name: 'Method A' })).toHaveAttribute(
+      'aria-pressed',
+      'false',
+    );
+    expect(screen.queryByRole('button', { name: 'Observation B' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+    fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Relation status' }));
+    fireEvent.click(await screen.findByRole('option', { name: 'Needs review relations' }));
+    expect(screen.getByRole('button', { name: 'Requires review' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Method A' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Requires review' }));
+    const inspector = await screen.findByRole('dialog', { name: 'Source inspector' });
+    expect(within(inspector).getByText('Hypothesis C → Unresolved concept')).toBeVisible();
+    fireEvent.click(within(inspector).getByRole('button', { name: 'Close' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+    const localSearch = screen.getByRole('textbox', { name: 'Filter graph items' });
+    fireEvent.change(localSearch, { target: { value: 'Example 4' } });
+    expect(screen.getByRole('button', { name: 'Unresolved concept' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Method A' })).not.toBeInTheDocument();
+    fireEvent.change(localSearch, { target: { value: 'No matching item' } });
+    expect(screen.getByText('No matching entities in this view.')).toBeVisible();
+    expect(screen.getByText('No matching relations in this view.')).toBeVisible();
+    fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Graph layout' }));
+    fireEvent.click(await screen.findByRole('option', { name: 'Circle' }));
+    fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Graph labels' }));
+    fireEvent.click(await screen.findByRole('option', { name: 'Selected only' }));
+    expect(query).toHaveBeenCalledTimes(1);
+  });
+
   it('shows mention-only papers in the current Project without requiring evidence access', async () => {
     const paperId = fixtureId(32);
     mockState.graph.nodes[0].paperMentions = [paperId, paperId];

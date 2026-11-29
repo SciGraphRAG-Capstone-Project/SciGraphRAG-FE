@@ -1,26 +1,74 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import cytoscape, { type Core } from 'cytoscape';
-import { Button, Empty, Space, theme } from 'antd';
+import { Button, Empty, Select, Space, theme } from 'antd';
+import { AimOutlined, MinusOutlined, PlusOutlined } from '@ant-design/icons';
 import type { GraphResult } from '../types';
+import { entityColor, graphConnections, type GraphSelection } from '../graphPresentation';
 import { displayLabel } from '@/shared/lib/presentation';
+
+type LabelMode = 'smart' | 'all' | 'selection';
+
+function updateLabels(cy: Core, mode: LabelMode) {
+  const zoom = cy.zoom();
+  cy.nodes().style({
+    'font-size': Math.max(13, 11 / zoom),
+    'text-max-width': Math.max(170, 110 / zoom),
+  });
+  cy.edges().style('font-size', Math.max(10, 10 / zoom));
+  cy.elements().removeClass('show-label');
+  if (mode === 'all') cy.elements().addClass('show-label');
+  if (mode === 'smart') {
+    cy.nodes(zoom < 0.6 ? '[priority = 1]' : '[prominent = 1]').addClass('show-label');
+    if (zoom >= 1.4) cy.nodes().addClass('show-label');
+  }
+}
+
 export function GraphCanvas({
   data,
+  selection,
   onSelect,
 }: {
   data: GraphResult;
+  selection?: GraphSelection;
   onSelect: (kind: 'entities' | 'relations', id: string) => void;
 }) {
   const canvas = useRef<HTMLDivElement>(null);
   const graph = useRef<Core | null>(null);
-  const { colorTextSecondary, colorPrimary, colorBgContainer, colorWarning } =
+  const [layout, setLayout] = useState('cose');
+  const [labels, setLabels] = useState<LabelMode>('smart');
+  const labelMode = useRef<LabelMode>('smart');
+  const { colorText, colorTextSecondary, colorPrimary, colorBgContainer, colorWarning } =
     theme.useToken().token;
   useEffect(() => {
     if (!canvas.current) return;
+    const connections = graphConnections(data);
+    const ranked = [...data.nodes].sort(
+      (a, b) =>
+        (connections.get(b.id) ?? 0) - (connections.get(a.id) ?? 0) ||
+        a.label.localeCompare(b.label) ||
+        a.id.localeCompare(b.id),
+    );
+    const prominent = new Set(
+      ranked.slice(0, data.nodes.length <= 18 ? 18 : 10).map((node) => node.id),
+    );
+    const priority = new Set(ranked.slice(0, 3).map((node) => node.id));
     const cy = cytoscape({
       container: canvas.current,
       elements: [
-        ...data.nodes.map((node) => ({
-          data: { id: node.id, label: node.label, status: node.status },
+        ...data.nodes.map((node, index) => ({
+          data: {
+            id: node.id,
+            label: node.label,
+            status: node.status,
+            color: entityColor(node.nodeType),
+            size: 30 + Math.min(24, Math.sqrt(connections.get(node.id) ?? 0) * 7),
+            prominent: prominent.has(node.id) ? 1 : 0,
+            priority: priority.has(node.id) ? 1 : 0,
+          },
+          position: {
+            x: Math.cos((index * 2 * Math.PI) / data.nodes.length) * 150,
+            y: Math.sin((index * 2 * Math.PI) / data.nodes.length) * 150,
+          },
         })),
         ...data.edges.map((edge) => ({
           data: {
@@ -30,114 +78,333 @@ export function GraphCanvas({
             label: displayLabel(edge.relationType),
             status: edge.status,
           },
+          classes: !edge.active || !edge.valid ? 'ineligible' : '',
         })),
       ],
-      layout: { name: 'circle', padding: 50 },
+      layout:
+        layout === 'cose'
+          ? {
+              name: 'cose',
+              padding: 72,
+              animate: false,
+              randomize: false,
+              nodeRepulsion: () => 8500,
+              idealEdgeLength: () => 110,
+              nodeOverlap: 24,
+              componentSpacing: 100,
+              nodeDimensionsIncludeLabels: true,
+            }
+          : { name: 'circle', padding: 64, animate: false },
       style: [
         {
           selector: 'node',
           style: {
-            label: 'data(label)',
-            'background-color': colorPrimary,
-            color: colorTextSecondary,
+            label: '',
+            'background-color': 'data(color)',
+            width: 'data(size)',
+            height: 'data(size)',
+            'border-width': 2,
+            'border-color': colorBgContainer,
+            color: colorText,
             'text-valign': 'bottom',
             'text-margin-y': 10,
-            'font-size': 15,
-            'text-wrap': 'wrap',
-            'text-max-width': '120px',
+            'font-family': 'Inter, Segoe UI, sans-serif',
+            'font-size': 13,
+            'text-wrap': 'ellipsis',
+            'text-max-width': '170px',
+            'text-background-color': colorBgContainer,
+            'text-background-opacity': 0.92,
+            'text-background-padding': '3px',
+            'overlay-opacity': 0,
           },
         },
         {
           selector: 'edge',
           style: {
-            label: 'data(label)',
-            'line-color': colorPrimary,
-            width: 2,
-            'target-arrow-color': colorPrimary,
+            label: '',
+            'line-color': colorTextSecondary,
+            'line-opacity': 0.75,
+            width: 1.5,
+            'target-arrow-color': colorTextSecondary,
             'target-arrow-shape': 'triangle',
+            'arrow-scale': 0.7,
             'curve-style': 'bezier',
-            'font-size': 12,
+            'control-point-step-size': 45,
+            'font-size': 10,
             color: colorTextSecondary,
+            'text-rotation': 'autorotate',
+            'text-margin-y': -10,
             'text-background-color': colorBgContainer,
-            'text-background-opacity': 0.9,
+            'text-background-opacity': 0.95,
+            'text-background-padding': '3px',
+            'overlay-opacity': 0,
           },
         },
         {
-          selector: '[status="NEEDS_REVIEW"]',
+          selector: 'edge[status="NEEDS_REVIEW"]',
           style: {
             'line-style': 'dashed',
             'line-color': colorWarning,
-            'background-color': colorWarning,
             'target-arrow-color': colorWarning,
           },
         },
+        {
+          selector: 'node[status="NEEDS_REVIEW"]',
+          style: { 'border-color': colorWarning, 'border-style': 'dashed' },
+        },
+        { selector: '.ineligible', style: { 'line-style': 'dotted' } },
+        { selector: '.muted-element', style: { opacity: 0.12, 'text-opacity': 0.15 } },
+        {
+          selector: 'node.is-neighbor',
+          style: { 'border-color': colorPrimary, 'border-width': 2.5 },
+        },
+        {
+          selector: 'node.is-selected',
+          style: {
+            'border-color': colorPrimary,
+            'border-width': 5,
+            'font-weight': 'bold',
+            'z-index': 10,
+          },
+        },
+        {
+          selector: 'edge.is-selected',
+          style: {
+            width: 3.5,
+            'line-color': colorPrimary,
+            'target-arrow-color': colorPrimary,
+            'line-opacity': 1,
+            color: colorText,
+            'z-index': 10,
+          },
+        },
+        {
+          selector: '.show-label, .is-selected, .is-hovered, node.is-neighbor',
+          style: { label: 'data(label)' },
+        },
+        {
+          selector: 'node.is-hovered',
+          style: { 'border-color': colorPrimary, 'border-width': 4, 'z-index': 20 },
+        },
+        {
+          selector: 'edge.is-hovered',
+          style: { width: 3, 'line-opacity': 1, 'line-color': colorPrimary },
+        },
       ],
-      minZoom: 0.2,
+      minZoom: 0.15,
       maxZoom: 3,
+      wheelSensitivity: 0.2,
     });
     cy.on('tap', 'node,edge', (event) => {
       const item = event.target as cytoscape.SingularElementReturnValue;
       onSelect(item.isNode() ? 'entities' : 'relations', item.id());
     });
+    cy.on('mouseover', 'node,edge', (event) => {
+      (event.target as cytoscape.SingularElementReturnValue).addClass('is-hovered');
+      if (canvas.current) canvas.current.style.cursor = 'pointer';
+    });
+    cy.on('mouseout', 'node,edge', () => {
+      cy.elements().removeClass('is-hovered');
+      if (canvas.current) canvas.current.style.cursor = '';
+    });
+    cy.on('zoom', () => updateLabels(cy, labelMode.current));
+    updateLabels(cy, labelMode.current);
     graph.current = cy;
+    let previousWidth = canvas.current.clientWidth;
+    let previousHeight = canvas.current.clientHeight;
+    let compactFit: ReturnType<typeof setTimeout> | undefined;
     const observer = new ResizeObserver(() => {
+      // Keep ordinary resizes centered; reframe a shrinking phone canvas after it settles.
+      const width = canvas.current?.clientWidth ?? previousWidth;
+      const height = canvas.current?.clientHeight ?? previousHeight;
+      const pan = cy.pan();
       cy.resize();
-      cy.fit(undefined, 50);
+      cy.pan({ x: pan.x + (width - previousWidth) / 2, y: pan.y + (height - previousHeight) / 2 });
+      if (width > 0 && width < 480 && width < previousWidth) {
+        clearTimeout(compactFit);
+        compactFit = setTimeout(() => cy.fit(undefined, 48), 150);
+      }
+      previousWidth = width;
+      previousHeight = height;
     });
     observer.observe(canvas.current);
     return () => {
       observer.disconnect();
+      clearTimeout(compactFit);
       cy.destroy();
       graph.current = null;
     };
-  }, [data, onSelect, colorTextSecondary, colorPrimary, colorBgContainer, colorWarning]);
+  }, [
+    data,
+    onSelect,
+    layout,
+    colorText,
+    colorTextSecondary,
+    colorPrimary,
+    colorBgContainer,
+    colorWarning,
+  ]);
+
+  useEffect(() => {
+    const cy = graph.current;
+    if (!cy) return;
+    cy.elements().removeClass('is-selected muted-element is-neighbor');
+    if (!selection) return;
+    const item = cy.getElementById(selection.id);
+    if (item.empty()) return;
+    const related =
+      selection.kind === 'entities' ? item.closedNeighborhood() : item.union(item.connectedNodes());
+    cy.elements().difference(related).addClass('muted-element');
+    related.nodes().difference(item).addClass('is-neighbor');
+    item.addClass('is-selected');
+  }, [
+    selection,
+    data,
+    layout,
+    colorText,
+    colorTextSecondary,
+    colorPrimary,
+    colorBgContainer,
+    colorWarning,
+  ]);
+
+  useEffect(() => {
+    labelMode.current = labels;
+    if (graph.current) updateLabels(graph.current, labels);
+  }, [
+    labels,
+    data,
+    layout,
+    colorText,
+    colorTextSecondary,
+    colorPrimary,
+    colorBgContainer,
+    colorWarning,
+  ]);
+
   return (
-    <section className="surface graph-stage">
+    <section className="graph-stage" aria-label="Graph visualization">
       <div className="graph-stage-toolbar">
-        <span className="small muted">
-          {data.nodes.length} entities · {data.edges.length} relations
-        </span>
-        <Space size={6} wrap>
-          <Button
-            aria-label="Zoom in"
-            onClick={() => graph.current?.zoom((graph.current?.zoom() ?? 1) * 1.2)}
-          >
-            +
-          </Button>
-          <Button
-            aria-label="Zoom out"
-            onClick={() => graph.current?.zoom((graph.current?.zoom() ?? 1) / 1.2)}
-          >
-            −
-          </Button>
-          <Button onClick={() => graph.current?.fit(undefined, 50)}>Fit graph</Button>
+        <div>
+          <h2>Explore connections</h2>
+          <span className="small muted" aria-live="polite">
+            {data.nodes.length} entities · {data.edges.length} relations in this view
+          </span>
+        </div>
+        <Space size={10} wrap>
+          <Select
+            aria-label="Graph layout"
+            value={layout}
+            onChange={setLayout}
+            options={[
+              { value: 'cose', label: 'Network' },
+              { value: 'circle', label: 'Circle' },
+            ]}
+          />
+          <Select
+            aria-label="Graph labels"
+            value={labels}
+            onChange={setLabels}
+            options={[
+              { value: 'smart', label: 'Smart labels' },
+              { value: 'all', label: 'All labels' },
+              { value: 'selection', label: 'Selected only' },
+            ]}
+          />
         </Space>
       </div>
-      {!data.nodes.length && (
-        <Empty
-          className="graph-empty"
-          description="No entities in this view. Try another search."
+      <div className="graph-map">
+        {!data.nodes.length && (
+          <Empty
+            className="graph-empty"
+            description="No entities in this view. Try another search."
+          />
+        )}
+        <div
+          ref={canvas}
+          className="live-graph-canvas"
+          role="img"
+          aria-label="Project graph; use the entity and relation lists to inspect sources with a keyboard"
         />
-      )}
-      <div
-        ref={canvas}
-        className="live-graph-canvas"
-        role="img"
-        aria-label="Project graph; use the entity and relation lists to inspect sources with a keyboard"
-      />
-      <div className="graph-key">
-        <span>
-          <i className="graph-line" />
-          Accepted
-        </span>
-        <span>
-          <i className="graph-line needs-review" />
-          Needs review
-        </span>
-        <span className="muted">
-          Visible connections are not automatically eligible for trusted answers.
-        </span>
+        {data.nodes.length > 0 && (
+          <p className="graph-map-hint">
+            {selection
+              ? 'Highlighted connections belong to your selection. Select a line to read its evidence.'
+              : 'Select a circle to explore an entity. Select a line to inspect its evidence.'}
+          </p>
+        )}
+        <div className="graph-viewport-tools" aria-label="Graph viewport controls">
+          <Button
+            aria-label="Zoom in"
+            icon={<PlusOutlined />}
+            onClick={() => graph.current?.zoom((graph.current.zoom() ?? 1) * 1.2)}
+          />
+          <Button
+            aria-label="Zoom out"
+            icon={<MinusOutlined />}
+            onClick={() => graph.current?.zoom((graph.current.zoom() ?? 1) / 1.2)}
+          />
+          <Button
+            aria-label="Fit graph"
+            icon={<AimOutlined />}
+            onClick={() => graph.current?.fit(undefined, 64)}
+          >
+            Fit graph
+          </Button>
+          {selection && (
+            <Button
+              aria-label="Focus selection"
+              onClick={() => {
+                const cy = graph.current;
+                const item = cy?.getElementById(selection.id);
+                if (!cy || !item || item.empty()) return;
+                cy.fit(
+                  selection.kind === 'entities'
+                    ? item.closedNeighborhood()
+                    : item.union(item.connectedNodes()),
+                  80,
+                );
+                cy.zoom(Math.min(cy.zoom(), 1.8));
+              }}
+            >
+              Focus selection
+            </Button>
+          )}
+        </div>
       </div>
+      <details className="graph-legend">
+        <summary>How to read this graph</summary>
+        <div className="graph-type-key" aria-label="Entity types">
+          {[...new Set(data.nodes.map((node) => node.nodeType))].sort().map((type) => (
+            <span key={type}>
+              <i className="entity-swatch" style={{ background: entityColor(type) }} />
+              {displayLabel(type)}
+            </span>
+          ))}
+        </div>
+        <div className="graph-key">
+          <span>
+            <i className="graph-line" />
+            Accepted
+          </span>
+          <span>
+            <i className="graph-line needs-review" />
+            Needs review
+          </span>
+          <span>
+            <i className="graph-line ineligible" />
+            Inactive / invalid
+          </span>
+          <span className="muted">
+            Larger circles have more connected entities in this view. Arrows show relation
+            direction. Smart labels show more names as you zoom in. Visible connections are not
+            automatically eligible for trusted answers.
+          </span>
+        </div>
+      </details>
+      <p className="graph-interaction-hint">
+        Drag the background to pan · Scroll to zoom · Drag a circle to rearrange
+      </p>
     </section>
   );
 }

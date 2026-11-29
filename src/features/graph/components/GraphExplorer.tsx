@@ -1,8 +1,8 @@
-import { lazy, Suspense, useCallback, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { Alert, Button, Drawer, Empty, Form, Grid, Input, Space, Table } from 'antd';
-import { CloseOutlined, NodeIndexOutlined } from '@ant-design/icons';
+import { Alert, Button, Drawer, Empty, Form, Grid, Input, Select, Space } from 'antd';
+import { CloseOutlined, NodeIndexOutlined, SearchOutlined } from '@ant-design/icons';
 import { can } from '@/entities/project/types';
 import { useProject } from '@/entities/project';
 import { PageHeading } from '@/shared/components/PageHeading';
@@ -14,6 +14,14 @@ import { ResearchState } from './ResearchState';
 import { StatusTag } from '@/shared/components/StatusTag';
 import { RecordedValue } from '@/shared/components/RecordedValue';
 import { displayLabel } from '@/shared/lib/presentation';
+import { GraphNavigator } from './GraphNavigator';
+import {
+  entityColor,
+  filterGraph,
+  type GraphSelection,
+  type RelationFilter,
+} from '../graphPresentation';
+import './graph-explorer.css';
 const GraphCanvas = lazy(() => import('./GraphCanvas').then((m) => ({ default: m.GraphCanvas })));
 export function GraphExplorer() {
   const project = useProject();
@@ -27,7 +35,9 @@ function ProjectGraphExplorer() {
   const inspectorTrigger = useRef<HTMLElement | null>(null);
   const [form] = Form.useForm<{ text?: string }>();
   const [input, setInput] = useState<GraphQuery>();
-  const [selection, setSelection] = useState<{ kind: 'entities' | 'relations'; id: string }>();
+  const [selection, setSelection] = useState<GraphSelection>();
+  const [entityType, setEntityType] = useState('');
+  const [relationStatus, setRelationStatus] = useState<RelationFilter>('ALL');
   const query = useQuery({
     queryKey: graphKeys.query(project.id, input),
     queryFn: ({ signal }) => graphApi.query(project.id, input!, signal),
@@ -37,6 +47,10 @@ function ProjectGraphExplorer() {
     inspectorTrigger.current = null;
     setSelection({ kind, id });
   }, []);
+  const visible = useMemo(
+    () => query.data && filterGraph(query.data, entityType, relationStatus),
+    [query.data, entityType, relationStatus],
+  );
   const evidence = useQuery({
     queryKey: graphKeys.evidence(
       project.id,
@@ -95,7 +109,7 @@ function ProjectGraphExplorer() {
             assertions.
           </p>
           <p className="small muted">
-            You can also select an item from the accessible lists below the graph.
+            Use the entity and relation lists to inspect the graph with a keyboard.
           </p>
         </div>
       ) : (
@@ -104,17 +118,25 @@ function ProjectGraphExplorer() {
             {node?.label || displayLabel(edge?.relationType || 'Selected relation')}
           </h2>
           {edge && (
-            <p className="connection-title">
-              {query.data?.nodes.find((item) => item.id === edge.sourceId)?.label ||
-                'Source entity'}{' '}
-              →{' '}
-              {query.data?.nodes.find((item) => item.id === edge.targetId)?.label ||
-                'Target entity'}
-            </p>
+            <>
+              <p className="connection-title">
+                {query.data?.nodes.find((item) => item.id === edge.sourceId)?.label ||
+                  'Source entity'}{' '}
+                →{' '}
+                {query.data?.nodes.find((item) => item.id === edge.targetId)?.label ||
+                  'Target entity'}
+              </p>
+              <StatusTag value={edge.status} />
+              <p className="small muted">
+                {edge.evidenceCount} evidence {edge.evidenceCount === 1 ? 'unit' : 'units'} ·{' '}
+                {edge.active ? 'Active' : 'Inactive'} · {edge.valid ? 'Valid' : 'Invalid'}
+              </p>
+            </>
           )}
           {node && (
             <>
               <p className="muted small">
+                <i className="entity-swatch" style={{ background: entityColor(node.nodeType) }} />{' '}
                 {displayLabel(node.nodeType)} · Aliases:{' '}
                 {node.aliases?.join(', ') || 'None recorded'}
               </p>
@@ -146,6 +168,8 @@ function ProjectGraphExplorer() {
                 block
                 onClick={() => {
                   setSelection(undefined);
+                  setEntityType('');
+                  setRelationStatus('ALL');
                   setInput({
                     queryType: 'NEIGHBORHOOD',
                     entityIds: [node.id],
@@ -221,31 +245,48 @@ function ProjectGraphExplorer() {
     </>
   );
   return (
-    <div className="page-stack">
+    <div className="page-stack graph-explorer">
       <PageHeading
         title="Graph explorer"
-        description="Explore the connections between concepts. Select a connection to trace its source evidence."
+        description="Start with a concept. Follow its connections back to the scientific evidence."
+        actions={
+          <span className="graph-scope-badge">
+            <NodeIndexOutlined /> Project knowledge graph
+          </span>
+        }
       />
       <Form
         form={form}
-        layout="inline"
+        className="surface graph-search-bar"
+        layout="vertical"
         onFinish={(values: { text?: string }) => {
           setSelection(undefined);
+          setEntityType('');
+          setRelationStatus('ALL');
           setInput({ queryType: 'SEARCH', text: values.text!.trim(), maxDepth: 1, maxNodes: 100 });
         }}
       >
         <Form.Item
           label="Find entity"
           name="text"
+          extra="Use a concept or method name from your papers. Partial names work."
           rules={[{ required: true, whitespace: true, max: 2000 }]}
         >
-          <Input allowClear />
+          <Input
+            prefix={<SearchOutlined />}
+            placeholder="Search a method, dataset, concept…"
+            allowClear
+          />
         </Form.Item>
-        <Button htmlType="submit">Search graph</Button>
+        <Button type="primary" htmlType="submit" loading={query.isFetching}>
+          Search graph
+        </Button>
         <Button
           onClick={() => {
             form.resetFields();
             setSelection(undefined);
+            setEntityType('');
+            setRelationStatus('ALL');
             setInput(undefined);
           }}
         >
@@ -253,7 +294,28 @@ function ProjectGraphExplorer() {
         </Button>
       </Form>
       {!input && (
-        <Empty description="Search for an entity by name to explore its graph and sources." />
+        <section className="surface graph-start">
+          <div className="graph-start-icon">
+            <NodeIndexOutlined />
+          </div>
+          <span className="eyebrow">EXPLORE THROUGH EVIDENCE</span>
+          <h2>Your research, connected.</h2>
+          <p>Search for an entity by name to explore its graph and sources.</p>
+          <ol className="graph-start-steps">
+            <li>
+              <span>01</span>Find a scientific concept
+            </li>
+            <li>
+              <span>02</span>Follow a direct connection
+            </li>
+            <li>
+              <span>03</span>Read the source evidence
+            </li>
+          </ol>
+          <p className="small muted">
+            An active graph build is required. Searches return a bounded view of this Project.
+          </p>
+        </section>
       )}
       <ResearchState
         pending={Boolean(input) && query.isPending}
@@ -271,15 +333,82 @@ function ProjectGraphExplorer() {
                 description="Search a specific entity or explore its one-hop neighborhood to inspect more."
               />
             )}
-            <div className="graph-workbench" ref={workbench}>
-              <Suspense fallback={<RemoteState pending />}>
-                <GraphCanvas data={query.data} onSelect={choose} />
-              </Suspense>
-              {!compact && (
-                <aside className="surface graph-inspector" aria-label="Source inspector">
-                  {inspector}
-                </aside>
-              )}
+            <div
+              className={`surface graph-workspace${!compact && selection ? ' has-inspector' : ''}`}
+              ref={workbench}
+            >
+              <div className="graph-filter-bar">
+                <div>
+                  <span className="eyebrow">
+                    {input?.queryType === 'NEIGHBORHOOD' ? 'ONE-HOP NEIGHBORHOOD' : 'SEARCH VIEW'}
+                  </span>
+                  {input?.queryType === 'SEARCH' && (
+                    <strong className="graph-query-label">{input.text}</strong>
+                  )}
+                  <p className="small muted">
+                    {query.data.nodes.length} entities · {query.data.edges.length} relations
+                    returned
+                    {entityType || relationStatus !== 'ALL' ? ' · Filters apply to this view' : ''}
+                  </p>
+                </div>
+                <Space wrap>
+                  <Select
+                    aria-label="Entity type"
+                    value={entityType}
+                    options={[
+                      { value: '', label: 'All entity types' },
+                      ...[...new Set(query.data.nodes.map((item) => item.nodeType))]
+                        .sort()
+                        .map((type) => ({ value: type, label: displayLabel(type) })),
+                    ]}
+                    onChange={(value) => {
+                      setEntityType(value);
+                      setSelection(undefined);
+                    }}
+                  />
+                  <Select
+                    aria-label="Relation status"
+                    value={relationStatus}
+                    options={[
+                      { value: 'ALL', label: 'All relation statuses' },
+                      { value: 'ACCEPTED', label: 'Accepted relations' },
+                      { value: 'NEEDS_REVIEW', label: 'Needs review relations' },
+                    ]}
+                    onChange={(value) => {
+                      setRelationStatus(value);
+                      setSelection(undefined);
+                    }}
+                  />
+                  {(entityType || relationStatus !== 'ALL') && (
+                    <Button
+                      type="text"
+                      onClick={() => {
+                        setEntityType('');
+                        setRelationStatus('ALL');
+                        setSelection(undefined);
+                      }}
+                    >
+                      Clear filters
+                    </Button>
+                  )}
+                </Space>
+              </div>
+              <div className="graph-workbench">
+                <GraphNavigator
+                  key={`${query.data.buildId}:${JSON.stringify(input)}`}
+                  data={visible!}
+                  selection={selection}
+                  onSelect={selectFromList}
+                />
+                <Suspense fallback={<RemoteState pending />}>
+                  <GraphCanvas data={visible!} selection={selection} onSelect={choose} />
+                </Suspense>
+                {!compact && selection && (
+                  <aside className="graph-inspector" aria-label="Source inspector">
+                    {inspector}
+                  </aside>
+                )}
+              </div>
             </div>
             <Drawer
               title="Source inspector"
@@ -296,49 +425,6 @@ function ProjectGraphExplorer() {
             >
               {compact && inspector}
             </Drawer>
-            <section className="surface panel graph-accessible-lists">
-              <h2>Entities</h2>
-              <Space wrap>
-                {query.data.nodes.map((item) => (
-                  <Button
-                    key={item.id}
-                    aria-pressed={selection?.id === item.id}
-                    onClick={(event) => selectFromList('entities', item.id, event.currentTarget)}
-                  >
-                    {item.label}
-                  </Button>
-                ))}
-              </Space>
-              <h2 style={{ marginTop: 24 }}>Relations</h2>
-              <Table
-                rowKey="id"
-                dataSource={query.data.edges}
-                pagination={false}
-                scroll={{ x: 500 }}
-                columns={[
-                  {
-                    title: 'Relation',
-                    render: (_, item) => (
-                      <Button
-                        type="link"
-                        aria-pressed={selection?.id === item.id}
-                        onClick={(event) =>
-                          selectFromList('relations', item.id, event.currentTarget)
-                        }
-                      >
-                        {displayLabel(item.relationType)}
-                      </Button>
-                    ),
-                  },
-                  {
-                    title: 'Status',
-                    dataIndex: 'status',
-                    render: (value) => <StatusTag value={value} />,
-                  },
-                  { title: 'Evidence', dataIndex: 'evidenceCount' },
-                ]}
-              />
-            </section>
           </>
         )}
       </ResearchState>

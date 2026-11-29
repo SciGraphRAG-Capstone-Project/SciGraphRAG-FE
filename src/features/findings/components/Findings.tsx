@@ -1,13 +1,14 @@
 import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { Alert, Table } from 'antd';
+import { Alert, Button, Table } from 'antd';
 import { useProject } from '@/entities/project';
 import { PageHeading } from '@/shared/components/PageHeading';
 import { RemoteState } from '@/shared/components/RemoteState';
 import { findingApi, findingKeys } from '../api';
 import { RecordedValue } from '@/shared/components/RecordedValue';
 import { displayDate, displayLabel } from '@/shared/lib/presentation';
+import { hasSavedSnapshot } from '../snapshot';
 export function FindingList() {
   const project = useProject();
   const [page, setPage] = useState(0);
@@ -97,14 +98,29 @@ export function FindingDetail() {
                   ? 'No longer supported by the current graph'
                   : 'Current support could not be verified'
             }
-            description="This indicator describes current support. The original snapshot below has not been rerun or overwritten."
+            description="Current support is reported separately from the saved snapshot. Opening this Finding does not rerun the research."
           />
           {item.validityCheckedAt && (
             <p className="muted small">Support checked {displayDate(item.validityCheckedAt)}</p>
           )}
           <section className="surface panel">
             <h2>Original saved snapshot</h2>
-            <RecordedValue value={item.snapshot} />
+            {hasSavedSnapshot(item.snapshot) ? (
+              <RecordedValue value={item.snapshot} />
+            ) : (
+              <Alert
+                role="alert"
+                showIcon
+                type="warning"
+                title="Saved snapshot unavailable"
+                description="The Finding record exists, but the service did not return its original research content. Try loading this record again."
+                action={
+                  <Button loading={query.isFetching} onClick={() => void query.refetch()}>
+                    Reload finding
+                  </Button>
+                }
+              />
+            )}
           </section>
         </div>
       )}

@@ -7,6 +7,11 @@ import { ApiError } from '@/shared/api/client';
 import { RemoteState } from '@/shared/components/RemoteState';
 
 const messages: Record<string, { title: string; description: string }> = {
+  INVALID_ASSERTION_RESPONSE: {
+    title: 'Scientific review data is unavailable',
+    description:
+      'The service returned incomplete or conflicting assertion data. Try loading the list again. No curation action has been applied.',
+  },
   ACTIVE_BUILD_NOT_FOUND: {
     title: 'No active graph yet',
     description: 'A graph build must finish successfully before this research is available.',

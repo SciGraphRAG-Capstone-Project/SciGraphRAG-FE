@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
 import { Alert, Button, Form, Input, Space, Tag } from 'antd';
 import { canResearch, can } from '@/entities/project/types';
 import { useProject } from '@/entities/project';
@@ -9,7 +8,8 @@ import { Unavailable } from '@/shared/components/RemoteState';
 import { useCommand } from '@/shared/hooks/useCommand';
 import { graphApi } from '../api';
 import { ResearchState } from './ResearchState';
-import { ExperimentOutlined, FileTextOutlined } from '@ant-design/icons';
+import { ExperimentOutlined } from '@ant-design/icons';
+import { QaCitations } from './QaCitations';
 export function ResearchWorkspace() {
   const project = useProject();
   return <ProjectResearchWorkspace key={project.id} />;
@@ -92,24 +92,7 @@ function ProjectResearchWorkspace() {
                     <p>Qualifiers: {qa.data.qualifiers.join('; ')}</p>
                   ) : null}
                   <h3>Source citations</h3>
-                  <ol className="citation-list">
-                    {qa.data.citations.map((citation, index) => (
-                      <li key={`${citation.claimId}-${citation.evidenceUnitId}`}>
-                        <Link
-                          className="citation-link"
-                          to={`/projects/${project.id}/papers/${citation.paperId}`}
-                        >
-                          <FileTextOutlined /> Source {index + 1} · Open source paper
-                          {citation.sourceLocation.page
-                            ? ` · Page ${citation.sourceLocation.page}`
-                            : ''}
-                        </Link>
-                        {citation.sourceLocation.section
-                          ? ` · ${citation.sourceLocation.section}`
-                          : ''}
-                      </li>
-                    ))}
-                  </ol>
+                  <QaCitations projectId={project.id} citations={qa.data.citations} />
                 </>
               )}
               {can(project, 'FINDING_MANAGE') && (

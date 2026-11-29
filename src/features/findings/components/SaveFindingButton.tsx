@@ -9,6 +9,7 @@ import { MutationFeedback } from '@/shared/components/MutationFeedback';
 import { useCommand } from '@/shared/hooks/useCommand';
 import { findingApi, findingKeys } from '../api';
 import type { FindingResultType, SaveFindingInput } from '../types';
+import { hasSavedSnapshot } from '../snapshot';
 
 interface SaveFindingButtonProps {
   resultType: FindingResultType;
@@ -35,14 +36,23 @@ function SaveResult({ resultType, resultReferenceId }: SaveFindingButtonProps) {
   if (!resultReferenceId || !canResearch(project, 'FINDING_MANAGE')) return null;
   if (save.isSuccess)
     return (
-      <p role="status">
-        Finding saved.{' '}
+      <div role="status">
+        {hasSavedSnapshot(save.data.snapshot) ? (
+          <p>Finding saved.</p>
+        ) : (
+          <Alert
+            showIcon
+            type="warning"
+            title="Finding saved, but its snapshot is unavailable"
+            description="The record was created. Open it to retry loading the original content."
+          />
+        )}
         {can(project, 'FINDING_VIEW') && (
           <Link to={`/projects/${project.id}/findings/${encodeURIComponent(save.data.findingId)}`}>
             Open saved finding
           </Link>
         )}
-      </p>
+      </div>
     );
   const unavailable = save.error instanceof ApiError && save.error.code === 'RESOURCE_NOT_FOUND';
   return (

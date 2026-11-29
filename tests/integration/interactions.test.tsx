@@ -29,6 +29,11 @@ const core = vi.hoisted(() => ({
   fit: vi.fn(),
   destroy: vi.fn(),
   zoom: vi.fn(() => 1),
+  pan: vi.fn(() => ({ x: 0, y: 0 })),
+  elements: () => ({ removeClass: vi.fn(), addClass: vi.fn(), toggleClass: vi.fn() }),
+  nodes: () => ({ addClass: vi.fn(), style: vi.fn() }),
+  edges: () => ({ style: vi.fn() }),
+  getElementById: () => ({ empty: () => true }),
 }));
 vi.mock('cytoscape', () => ({ default: () => core }));
 beforeAll(() => server.listen({ onUnhandledRequest: 'error' }));
@@ -152,10 +157,50 @@ describe('commands, validation and graph interaction', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Fit graph' }));
     resize();
     expect(core.resize).toHaveBeenCalled();
-    expect(core.fit).toHaveBeenCalled();
+    expect(core.fit).toHaveBeenCalledTimes(1);
+    expect(core.pan).toHaveBeenCalled();
     view.unmount();
     expect(disconnect).toHaveBeenCalled();
     expect(core.destroy).toHaveBeenCalled();
+  });
+  it('keeps ordinary canvas resizes centered and reframes a shrinking mobile viewport', () => {
+    vi.useFakeTimers();
+    let resize!: () => void;
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(callback: () => void) {
+          resize = callback;
+        }
+        observe() {}
+        disconnect() {}
+      },
+    );
+    const view = render(
+      <ConfigProvider>
+        <GraphCanvas data={graphFixture} onSelect={vi.fn()} />
+      </ConfigProvider>,
+    );
+    try {
+      const canvas = screen.getByRole('img', { name: /Project graph/ });
+      let width = 800;
+      Object.defineProperty(canvas, 'clientWidth', { get: () => width });
+      Object.defineProperty(canvas, 'clientHeight', { get: () => 480 });
+      act(resize);
+      expect(core.fit).not.toHaveBeenCalled();
+      width = 380;
+      act(() => {
+        resize();
+        vi.runOnlyPendingTimers();
+      });
+      expect(core.pan).toHaveBeenCalledWith({ x: -210, y: 0 });
+      expect(core.fit).toHaveBeenCalledTimes(1);
+      act(resize);
+      expect(core.fit).toHaveBeenCalledTimes(1);
+    } finally {
+      view.unmount();
+      vi.useRealTimers();
+    }
   });
   it('keeps loading and inactive-account access gates closed', () => {
     const context = { loading: true, signedIn: vi.fn(), refresh: vi.fn() };

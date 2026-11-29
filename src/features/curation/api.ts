@@ -1,6 +1,7 @@
 import { api, commandHeaders } from '@/shared/api/client';
-import type { Envelope, Page } from '@/shared/api/types';
+import type { Envelope } from '@/shared/api/types';
 import type { EvidenceUnit } from '@/features/graph';
+import { decodeAssertionPage } from './assertionResponse';
 export const curationActions = [
   'MERGE_EXISTING_ENTITIES',
   'DELETE_EXISTING_ENTITY',
@@ -33,11 +34,10 @@ export const curationKeys = {
 };
 export const curationApi = {
   async list(id: string, status: string, query: string, page: number) {
-    return (
-      await api.get<Envelope<Page<ReviewAssertion>>>(`${root(id)}/assertions`, {
-        params: { status, query: query || undefined, page, size: 20 },
-      })
-    ).data.data;
+    const response = await api.get<Envelope<unknown>>(`${root(id)}/assertions`, {
+      params: { status, query: query || undefined, page, size: 20 },
+    });
+    return decodeAssertionPage(response.data.data);
   },
   async apply(id: string, input: CurationInput, key: string) {
     return (
