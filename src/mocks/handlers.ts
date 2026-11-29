@@ -845,7 +845,7 @@ export const handlers = [
       const required: PermissionCode =
         suffix === '/graph/qa'
           ? 'GRAPH_QA'
-          : suffix === '/graph/hidden-paths'
+          : suffix.startsWith('/graph/hidden-paths')
             ? 'GRAPH_HIDDEN_PATH_DISCOVER'
             : suffix === '/graph/assertions'
               ? 'GRAPH_REVIEW'
@@ -935,6 +935,43 @@ export const handlers = [
                   },
                 ]
               : [],
+          }),
+        );
+      }
+      if (suffix === '/graph/hidden-paths/overview') {
+        if (
+          typeof body.maxHops !== 'number' ||
+          !Number.isInteger(body.maxHops) ||
+          body.maxHops < 1
+        )
+          return fail(request, 422, 'VALIDATION_ERROR');
+        const eligible = db.assertions.filter(
+          (item) => item.status === 'ACCEPTED' && item.active && item.valid,
+        );
+        const found = eligible.length >= 2 && body.maxHops >= 2;
+        return command(
+          researchResult('HIDDEN_PATH', {
+            buildId: db.graph.buildId,
+            outcome: found ? 'PATHS_FOUND' : 'NO_GROUNDED_PATH',
+            paths: found
+              ? [
+                  {
+                    rank: body.cursor ? 2 : 1,
+                    score: body.cursor ? 0.61 : 0.74,
+                    explanation: 'A ranked synthetic overview path with source evidence.',
+                    hops: eligible.slice(0, 2).map((item) => ({
+                      fromEntityId: item.subjectEntityId,
+                      toEntityId: item.objectEntityId,
+                      relationType: item.relationType,
+                      assertionId: item.id,
+                      evidence: item.evidence,
+                    })),
+                  },
+                ]
+              : [],
+            hasMore: found && !body.cursor,
+            nextCursor: found && !body.cursor ? 'synthetic-overview-next' : undefined,
+            methodId: 'synthetic-fixture-v1',
           }),
         );
       }

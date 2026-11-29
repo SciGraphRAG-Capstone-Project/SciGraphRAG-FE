@@ -130,6 +130,17 @@ describe('scientific review response compatibility', () => {
     expect(screen.queryByRole('button', { name: 'Accept assertion' })).not.toBeInTheDocument();
   });
 
+  it('allows a valid inactive Needs Review assertion to enter restricted acceptance', async () => {
+    server.use(
+      http.get(`${root}/graph/assertions`, () => ok(pageOf([{ ...claim, active: false }]))),
+    );
+    mount(<CurationWorkspace />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Requires review' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Accept assertion' }));
+    expect(screen.getByRole('dialog', { name: 'Apply restricted curation' })).toBeInTheDocument();
+    expect(screen.getByLabelText('Existing target')).toHaveAttribute('aria-expanded', 'false');
+  });
+
   it('keeps review-only membership read-only after adapting the worklist', async () => {
     server.use(http.get(`${root}/graph/assertions`, () => ok(pageOf([claim]))));
     const project = fixtureProject();

@@ -6,7 +6,14 @@ export interface PaperSearchInput {
   yearTo?: number;
   sources?: [] | [PaperDiscoverySource];
 }
-export type PaperStatus = 'STAGED' | 'VALIDATING' | 'READY' | 'PARTIAL' | 'FAILED' | 'CANCELLED';
+export type PaperStatus =
+  | 'STAGED'
+  | 'VALIDATING'
+  | 'PROCESSING'
+  | 'READY'
+  | 'PARTIAL'
+  | 'FAILED'
+  | 'CANCELLED';
 export interface Paper {
   id: string;
   projectId: string;
@@ -116,3 +123,6 @@ export interface ProcessingVersion {
 }
 export const batchTerminal = (status: Batch['status']) =>
   !['QUEUED', 'RUNNING', 'CANCEL_REQUESTED'].includes(status);
+export const paperProcessing = (status: PaperStatus) =>
+  status === 'STAGED' || status === 'VALIDATING' || status === 'PROCESSING';
+export const paperBuildReady = (status: PaperStatus) => status === 'READY' || status === 'PARTIAL';

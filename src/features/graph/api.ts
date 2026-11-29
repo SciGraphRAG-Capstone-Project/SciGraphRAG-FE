@@ -32,4 +32,13 @@ export const graphApi = {
       await api.post<Envelope<HiddenResult>>(`${root(id)}/hidden-paths`, input, commandHeaders(key))
     ).data.data;
   },
+  async pathOverview(id: string, input: { maxHops: number; cursor?: string }, key: string) {
+    return (
+      await api.post<Envelope<HiddenResult>>(
+        `${root(id)}/hidden-paths/overview`,
+        input,
+        commandHeaders(key),
+      )
+    ).data.data;
+  },
 };

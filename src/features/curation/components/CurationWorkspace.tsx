@@ -103,11 +103,10 @@ function ProjectCurationWorkspace() {
         ]
           .filter(
             (item) =>
-              item.active &&
               item.valid &&
               (actionType === 'ACCEPT_EXISTING_ASSERTION'
                 ? item.status === 'NEEDS_REVIEW'
-                : item.status === 'ACCEPTED'),
+                : item.status === 'ACCEPTED' && item.active),
           )
           .map((item) => ({
             value: item.assertionId,
@@ -234,24 +233,26 @@ function ProjectCurationWorkspace() {
             <h3>Experimental qualifiers</h3>
             <RecordedValue value={selected.qualifiers ?? {}} />
             <SourceEvidence items={selected.evidence} />
-            {canResearch(project, 'GRAPH_CURATE') && selected.active && selected.valid && (
-              <Button
-                onClick={() => {
-                  action.reset();
-                  form.setFieldsValue({
-                    actionType:
-                      selected.status === 'NEEDS_REVIEW'
-                        ? 'ACCEPT_EXISTING_ASSERTION'
-                        : 'WITHDRAW_ACCEPTED_ASSERTION',
-                    targetId: selected.assertionId,
-                    reason: '',
-                  });
-                  setOpen(true);
-                }}
-              >
-                {selected.status === 'NEEDS_REVIEW' ? 'Accept assertion' : 'Withdraw assertion'}
-              </Button>
-            )}
+            {canResearch(project, 'GRAPH_CURATE') &&
+              selected.valid &&
+              (selected.status === 'NEEDS_REVIEW' || selected.active) && (
+                <Button
+                  onClick={() => {
+                    action.reset();
+                    form.setFieldsValue({
+                      actionType:
+                        selected.status === 'NEEDS_REVIEW'
+                          ? 'ACCEPT_EXISTING_ASSERTION'
+                          : 'WITHDRAW_ACCEPTED_ASSERTION',
+                      targetId: selected.assertionId,
+                      reason: '',
+                    });
+                    setOpen(true);
+                  }}
+                >
+                  {selected.status === 'NEEDS_REVIEW' ? 'Accept assertion' : 'Withdraw assertion'}
+                </Button>
+              )}
           </section>
         )}
       </div>

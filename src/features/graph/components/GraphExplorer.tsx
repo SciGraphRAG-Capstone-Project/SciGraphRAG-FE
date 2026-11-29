@@ -23,7 +23,7 @@ import {
 } from '../graphPresentation';
 import './graph-explorer.css';
 const GraphCanvas = lazy(() => import('./GraphCanvas').then((m) => ({ default: m.GraphCanvas })));
-const overviewQuery: GraphQuery = { queryType: 'SEARCH', maxDepth: 1, maxNodes: 100 };
+const overviewQuery: GraphQuery = { queryType: 'SEARCH', maxDepth: 1, maxNodes: 500 };
 
 export function GraphExplorer() {
   const project = useProject();
@@ -270,7 +270,12 @@ function ProjectGraphExplorer() {
         layout="vertical"
         onFinish={(values: { text?: string }) => {
           clearSelectionAndFilters();
-          setInput({ ...overviewQuery, text: values.text!.trim() });
+          setInput({
+            queryType: 'SEARCH',
+            text: values.text!.trim(),
+            maxDepth: 1,
+            maxNodes: 100,
+          });
         }}
       >
         <Form.Item
@@ -346,7 +351,8 @@ function ProjectGraphExplorer() {
                   </p>
                   {isOverview && (
                     <p className="small muted">
-                      Up to 100 entities from the active graph. Select one to explore its sources.
+                      All entities from the active graph, up to the 500-entity safety limit. Select
+                      one to explore its sources.
                     </p>
                   )}
                 </div>

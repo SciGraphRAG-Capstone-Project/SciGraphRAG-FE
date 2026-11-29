@@ -5,6 +5,7 @@ import { Button, Grid, Space, Table, Tag } from 'antd';
 import { canResearch } from '@/entities/project/types';
 import {
   batchTerminal,
+  paperProcessing,
   type Batch,
   type PaperLibraryFilters,
   type ProjectPaper,
@@ -18,6 +19,7 @@ import { StatusTag } from '@/shared/components/StatusTag';
 import { displayLabel } from '@/shared/lib/presentation';
 import { AddPapers } from './AddPapers';
 import { LibraryFilters } from './LibraryFilters';
+import { PaperReadiness } from './PaperReadiness';
 
 export function PaperLibrary() {
   const screens = Grid.useBreakpoint();
@@ -29,6 +31,12 @@ export function PaperLibrary() {
   const query = useQuery({
     queryKey: paperKeys.list(project.id, page, filters),
     queryFn: ({ signal }) => paperApi.list(project.id, page, filters, signal),
+    refetchInterval: (q) =>
+      q.state.dataUpdateCount < 150 &&
+      q.state.data?.items.some((item) => paperProcessing(item.status))
+        ? 2000
+        : false,
+    refetchIntervalInBackground: false,
   });
   const batchQuery = useQuery({
     queryKey: paperKeys.batch(project.id, batchId ?? ''),
@@ -104,7 +112,7 @@ export function PaperLibrary() {
                     {item.paper.publicationYear ?? 'Year not provided'}
                   </p>
                   <div className="mobile-row-meta">
-                    <StatusTag value={item.status} />
+                    <PaperReadiness status={item.status} />
                     {item.domainSoftWarning && <Tag color="warning">Domain warning</Tag>}
                     <span>
                       {displayLabel(item.provenance.accessLevel ?? 'UNKNOWN')} ·{' '}
@@ -120,7 +128,7 @@ export function PaperLibrary() {
               dataIndex: 'status',
               render: (_, item) => (
                 <>
-                  <StatusTag value={item.status} />
+                  <PaperReadiness status={item.status} />
                   {item.domainSoftWarning && <Tag color="warning">Domain warning</Tag>}
                 </>
               ),

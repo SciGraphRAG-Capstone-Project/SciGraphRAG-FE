@@ -51,6 +51,8 @@ test('collapsed navigation remains named, visible, and usable', async ({ page })
 test('a private Draft activates, locks its domain and restores its recorded Archived state', async ({
   page,
 }) => {
+  // Popup alignment must also work for users who request reduced motion.
+  await page.emulateMedia({ reducedMotion: 'reduce' });
   await login(page);
   await page.getByRole('button', { name: 'New project' }).click();
   const dialog = page.getByRole('dialog');
@@ -517,11 +519,15 @@ test('Q&A, discovery continuation and immutable Finding views', async ({ page })
     .click();
   await page.getByRole('button', { name: 'Discover paths' }).click();
   await expect(page.getByRole('heading', { name: '2 evidence-backed hops' })).toHaveCount(1);
-  await page.getByRole('button', { name: 'Show more paths' }).click();
-  await expect(page.getByRole('heading', { name: '2 evidence-backed hops' })).toHaveCount(2);
-  await expect(page.getByRole('button', { name: 'Show more paths' })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Save research finding' })).toHaveCount(2);
-  await page.getByRole('button', { name: 'Save research finding' }).nth(1).click();
+  await page.getByRole('button', { name: 'Next page' }).click();
+  await expect(page.getByRole('heading', { name: '2 evidence-backed hops' })).toHaveCount(1);
+  await expect(page.getByRole('button', { name: 'Page 2' })).toHaveAttribute(
+    'aria-current',
+    'page',
+  );
+  await expect(page.getByRole('button', { name: 'Next page' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Save research finding' })).toHaveCount(1);
+  await page.getByRole('button', { name: 'Save research finding' }).click();
   await page.getByLabel('Finding title (optional)').fill('Saved path evidence');
   await page.getByRole('button', { name: 'Save finding', exact: true }).click();
   await page.getByRole('link', { name: 'Open saved finding' }).click();

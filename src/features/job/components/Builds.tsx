@@ -3,9 +3,9 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Alert, Button, Descriptions, Space, Steps, Table } from 'antd';
 import { canResearch } from '@/entities/project/types';
-import type { ProjectPaper } from '@/entities/paper/types';
+import { paperBuildReady, paperProcessing, type ProjectPaper } from '@/entities/paper/types';
 import { useProject } from '@/entities/project';
-import { paperApi, paperKeys } from '@/features/paper';
+import { paperApi, paperKeys, PaperReadiness } from '@/features/paper';
 import { PageHeading } from '@/shared/components/PageHeading';
 import { RemoteState } from '@/shared/components/RemoteState';
 import { MutationFeedback } from '@/shared/components/MutationFeedback';
@@ -45,6 +45,12 @@ export function GraphBuilds() {
     queryKey: paperKeys.list(project.id, paperPage),
     queryFn: () => paperApi.list(project.id, paperPage),
     enabled: allowed,
+    refetchInterval: (q) =>
+      q.state.dataUpdateCount < 150 &&
+      q.state.data?.items.some((item) => paperProcessing(item.status))
+        ? 2000
+        : false,
+    refetchIntervalInBackground: false,
   });
   const start = useCommand(
     (input: BuildInput, key) => jobApi.start(project.id, input, key),
@@ -119,7 +125,7 @@ export function GraphBuilds() {
                 selectedRowKeys: selected,
                 onChange: (keys) => setSelected(keys.map(String)),
                 getCheckboxProps: (item) => ({
-                  disabled: start.isPending || item.status !== 'READY' || !item.linked,
+                  disabled: start.isPending || !paperBuildReady(item.status) || !item.linked,
                 }),
               }}
               pagination={{
@@ -131,7 +137,11 @@ export function GraphBuilds() {
               }}
               columns={[
                 { title: 'Paper', render: (_, item) => item.paper.title },
-                { title: 'Readiness', dataIndex: 'status' },
+                {
+                  title: 'Readiness',
+                  dataIndex: 'status',
+                  render: (_, item) => <PaperReadiness status={item.status} />,
+                },
               ]}
             />
           </RemoteState>

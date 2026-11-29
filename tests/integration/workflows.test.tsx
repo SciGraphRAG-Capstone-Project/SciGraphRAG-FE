@@ -570,18 +570,38 @@ describe('Paper, job and graph UI', { timeout: 60000 }, () => {
     ).toBeVisible();
   });
   it('keeps discovery inputs restricted and uses server continuation', async () => {
+    const createUrl = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:evidence-preview');
+    const revokeUrl = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => undefined);
     mount(<Discovery />);
     await chooseEntity('Source entity', 'Method A');
     await chooseEntity('Target entity', 'Hypothesis C');
     expect(screen.queryByLabelText('Relation filter')).not.toBeInTheDocument();
     await submit('Discover paths');
+    expect(await screen.findByText('Selected pair search')).toBeVisible();
     expect(await screen.findByRole('heading', { name: '2 evidence-backed hops' })).toBeVisible();
     expect(await screen.findAllByText('Observation B')).not.toHaveLength(0);
-    fireEvent.click(screen.getByRole('button', { name: 'Show more paths' }));
+    expect(
+      screen.queryByRole('button', { name: 'View evidence in paper' }),
+    ).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'View evidence' }));
+    fireEvent.click(screen.getAllByRole('button', { name: 'View evidence in paper' })[0]);
+    await waitFor(() => expect(screen.getByRole('dialog')).toBeVisible());
     await waitFor(() =>
-      expect(screen.getAllByRole('heading', { name: '2 evidence-backed hops' })).toHaveLength(2),
+      expect(screen.getByTitle('Evidence PDF preview').getAttribute('src')).toMatch(
+        /^blob:evidence-preview#page=/,
+      ),
     );
-    expect(screen.queryByRole('button', { name: 'Show more paths' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Maximize preview' }));
+    expect(screen.getByRole('button', { name: 'Restore preview size' })).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Next page' }));
+    await waitFor(() =>
+      expect(screen.getAllByRole('heading', { name: '2 evidence-backed hops' })).toHaveLength(1),
+    );
+    expect(screen.getByRole('button', { name: 'Page 2' })).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByRole('button', { name: 'Next page' })).toBeDisabled();
+    createUrl.mockRestore();
+    revokeUrl.mockRestore();
   });
   it('curates an existing assertion without Reject, Split or content editing', async () => {
     mount(<CurationWorkspace />);
@@ -647,7 +667,6 @@ describe('Paper, job and graph UI', { timeout: 60000 }, () => {
     expect(await screen.findByText('Inactive')).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: 'Requires review' }));
     expect(await screen.findByRole('heading', { name: 'Assertion evidence' })).toBeVisible();
-    expect(screen.queryByRole('button', { name: 'Accept assertion' })).not.toBeInTheDocument();
   });
   it('opens historical Finding snapshots with three separate support indicators', async () => {
     mount(<FindingList />);
