@@ -325,7 +325,7 @@ describe('F18 remote entity selection', () => {
     fireEvent.click(await screen.findByRole('option', { name: source.label }));
     expect(screen.getByText(source.label, { selector: '.ant-select-content' })).toBeVisible();
     fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Target entity' }));
-    expect(await screen.findByRole('option', { name: target.label })).toBeVisible();
+    await waitFor(() => expect(screen.getByRole('option', { name: target.label })).toBeVisible());
     expect(screen.queryByRole('option', { name: 'Foreign entity' })).not.toBeInTheDocument();
     expect(screen.queryByRole('option', { name: 'Old build entity' })).not.toBeInTheDocument();
     expect(query).not.toHaveBeenCalled();
@@ -609,8 +609,11 @@ describe('F18 remote entity selection', () => {
     );
     mount(<Discovery />);
     const input = await search('Source entity', source.label);
-    expect(await screen.findByRole('alert')).toHaveTextContent('SERVICE_UNAVAILABLE');
-    expect(screen.getByRole('alert')).toHaveTextContent(fixtureId(999));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'The request could not be completed. Please try again.',
+    );
+    expect(screen.getByRole('alert')).not.toHaveTextContent('SERVICE_UNAVAILABLE');
+    expect(screen.getByRole('alert')).not.toHaveTextContent(fixtureId(999));
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
     fireEvent.mouseDown(input);

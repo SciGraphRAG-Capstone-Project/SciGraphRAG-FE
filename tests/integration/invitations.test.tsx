@@ -129,7 +129,8 @@ describe('F24 / WF11 invitation UX', () => {
       mount();
       fireEvent.click(screen.getByRole('button', { name: 'Accept invitation' }));
       expect(await screen.findByRole('alert')).toHaveTextContent('new invitation');
-      expect(screen.getByRole('alert')).toHaveTextContent(fixtureId(901));
+      expect(screen.getByRole('alert')).not.toHaveTextContent(fixtureId(901));
+      expect(screen.getByRole('alert')).not.toHaveTextContent(code);
       expect(screen.queryByRole('button', { name: 'Accept invitation' })).not.toBeInTheDocument();
       expect(screen.getByRole('link', { name: 'Use another invitation' })).toBeVisible();
     },
@@ -165,7 +166,9 @@ describe('F24 / WF11 invitation UX', () => {
     );
     mount();
     fireEvent.click(screen.getByRole('button', { name: 'Switch account' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('INTERNAL_ERROR');
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'The request could not be completed. Please try again.',
+    );
     expect(session.get()).not.toBeNull();
     server.resetHandlers();
     fireEvent.click(screen.getByRole('button', { name: 'Switch account' }));

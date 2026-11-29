@@ -61,7 +61,11 @@ export function JobList({ projectId }: { projectId?: string }) {
               render: (value) => <StatusTag value={value} />,
             },
             { title: 'Requested', dataIndex: 'requestedAt', render: displayDate },
-            { title: 'Failure code', dataIndex: 'failureCode' },
+            {
+              title: 'Outcome',
+              render: (_, job) =>
+                job.status === 'FAILED' ? 'Processing could not be completed.' : '—',
+            },
           ]}
         />
       </RemoteState>

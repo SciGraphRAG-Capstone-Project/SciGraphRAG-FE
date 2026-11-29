@@ -17,6 +17,8 @@ import { paperApi, paperKeys } from '../api';
 import { StatusTag } from '@/shared/components/StatusTag';
 import { displayLabel } from '@/shared/lib/presentation';
 import { AddPapers } from './AddPapers';
+import { paperErrorTitle } from '../model/ingestion-feedback';
+import { ApiError } from '@/shared/api/client';
 import { LibraryFilters } from './LibraryFilters';
 
 export function PaperLibrary() {
@@ -195,7 +197,14 @@ function BatchProgress({ batch }: { batch: Batch }) {
         columns={[
           { title: 'Reference', dataIndex: 'reference' },
           { title: 'Status', dataIndex: 'status' },
-          { title: 'Outcome', dataIndex: 'outcomeCode' },
+          {
+            title: 'Outcome',
+            render: (_, item) =>
+              item.outcomeCode
+                ? (paperErrorTitle(new ApiError(item.outcomeCode)) ??
+                  'No additional details available.')
+                : '—',
+          },
         ]}
       />
     </>

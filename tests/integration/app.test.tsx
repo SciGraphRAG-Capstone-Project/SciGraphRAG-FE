@@ -17,7 +17,7 @@ import { AppRouter } from '@/app/router/AppRouter';
 import { useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { server } from '@/mocks/server';
 import { resetMockState, mockState } from '@/mocks/state';
-import { fixtureId, fixtureTime, demoUsers } from '@/mocks/fixtures';
+import { fixtureId, fixtureTime, demoUsers, domain, member } from '@/mocks/fixtures';
 import { session } from '@/shared/api/client';
 import { paperApi } from '@/features/paper/api';
 vi.mock('@/shared/lib/client-config', () => ({
@@ -182,7 +182,11 @@ describe('application wiring and session isolation', { timeout: 90000 }, () => {
     fireEvent.click(screen.getByRole('button', { name: 'Permanently delete' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Confirm' }));
     await waitFor(() =>
-      expect(within(screen.getByRole('dialog')).getByText('INTERNAL_ERROR')).toBeVisible(),
+      expect(
+        within(screen.getByRole('dialog')).getByText(
+          'The request could not be completed. Please try again.',
+        ),
+      ).toBeVisible(),
     );
     expect(screen.getByRole('heading', { name: 'Renamed project' })).toBeVisible();
     expect(queryClient.getQueryData(['project', fixtureId(10), 'papers'])).toBeDefined();
@@ -338,6 +342,81 @@ describe('application wiring and session isolation', { timeout: 90000 }, () => {
     fireEvent.click(await screen.findByRole('button', { name: 'OK' }));
     expect(await screen.findByRole('heading', { name: 'Project paper library' })).toBeVisible();
   });
+  it('guides Draft tabs to setup without calling their APIs and resumes after activation', async () => {
+    const draft = mockState.projects[1];
+    draft.project.researchDomainId = domain.id;
+    const base = `/projects/${draft.project.id}`;
+    const requests: string[] = [];
+    const record = ({ request }: { request: Request }) => {
+      requests.push(new URL(request.url).pathname);
+    };
+    server.events.on('request:start', record);
+    try {
+      await mount();
+      for (const path of [
+        'papers',
+        `papers/${fixtureId(31)}`,
+        'builds',
+        `builds/${fixtureId(70)}`,
+        'jobs',
+        'graph',
+        'workspace',
+        'discovery',
+        'curation',
+        'findings',
+        `findings/${fixtureId(140)}`,
+      ]) {
+        await route(`${base}/${path}`, 'Project setup required');
+        expect(screen.getByText('This Project is still a draft')).toBeVisible();
+        expect(screen.getByRole('link', { name: 'Open Project setup' })).toHaveAttribute(
+          'href',
+          base,
+        );
+        expect(screen.getByRole('alert')).not.toHaveClass('ant-alert-error');
+        expect(screen.getByRole('alert')).not.toHaveTextContent('Ask your Project Owner');
+      }
+      expect(
+        requests.filter((path) => path.startsWith(`/api/v1/projects/${draft.project.id}/`)),
+      ).toEqual([]);
+      expect(requests).not.toContain('/api/v1/jobs');
+
+      await route(`${base}/members`, 'Members & permissions');
+      expect(await screen.findByRole('button', { name: 'Send invitation' })).toBeEnabled();
+      await route(base, 'DRAFT research');
+      expect(await screen.findByRole('heading', { name: 'Finish Project setup' })).toBeVisible();
+      fireEvent.click(screen.getByRole('button', { name: 'Activate project' }));
+      fireEvent.click(
+        within(await screen.findByRole('dialog')).getByRole('button', {
+          name: 'Activate project',
+        }),
+      );
+      await waitFor(() => expect(draft.project.status).toBe('ACTIVE'));
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+      await route(`${base}/papers`, 'Project paper library');
+      await waitFor(() =>
+        expect(requests).toContain(`/api/v1/projects/${draft.project.id}/papers`),
+      );
+      expect(screen.queryByText('Project setup required')).not.toBeInTheDocument();
+    } finally {
+      server.events.removeListener('request:start', record);
+    }
+  });
+  it.each(['researcher', 'curator'])(
+    'directs a Draft %s to the Owner while keeping collaboration accessible',
+    async (role) => {
+      const user = demoUsers[role === 'researcher' ? 1 : 2];
+      const draft = mockState.projects[1];
+      draft.members.push(
+        member(user, role === 'researcher' ? 'RESEARCHER' : 'CURATOR', draft.project.id),
+      );
+      await mount(role);
+      await route(`/projects/${draft.project.id}/jobs`, 'Project setup required');
+      expect(screen.getByRole('alert')).toHaveTextContent('Ask your Project Owner');
+      expect(screen.queryByRole('button', { name: 'Activate project' })).not.toBeInTheDocument();
+      await route(`/projects/${draft.project.id}/members`, 'Members & permissions');
+      expect(await screen.findByRole('button', { name: 'Leave project' })).toBeVisible();
+    },
+  );
   it('switches shell controls, themes, Project selection and signs out all sessions', async () => {
     await mount();
     await route(project, 'Connected literature');
@@ -361,7 +440,9 @@ describe('application wiring and session isolation', { timeout: 90000 }, () => {
     expect(session.get()).toBeNull();
     await login('admin', 'Your profile');
     await route(project);
-    expect(await screen.findByRole('alert')).toHaveTextContent('RESOURCE_NOT_FOUND');
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'The request could not be completed. Please try again.',
+    );
     expect(screen.queryByRole('button', { name: 'Edit project' })).not.toBeInTheDocument();
   });
   it('loads Admin routes, soft-deletes an account and renders the Domain catalog', async () => {

@@ -141,7 +141,7 @@ describe('server-backed research findings', () => {
     mount(saveResult(result.resultId));
     fireEvent.click(screen.getByRole('button', { name: 'Save research finding' }));
     submitSave();
-    await screen.findByText(/AI_SERVICE_UNAVAILABLE/);
+    await screen.findByText('The request could not be completed. Please try again.');
     submitSave();
     submitSave();
     await waitFor(() => expect(attempts).toHaveLength(2));
@@ -277,7 +277,7 @@ describe('research availability and build quality', () => {
     ['AI_TIMEOUT', 'Research request timed out'],
     ['AI_SERVICE_UNAVAILABLE', 'Research service unavailable'],
     ['BUILD_VERSION_CONFLICT', 'The active graph has changed'],
-  ])('explains %s with a traceable reference and a working retry', (code, title) => {
+  ])('explains %s without technical metadata and keeps retry available', (code, title) => {
     let retried = false;
     mount(
       <ResearchState
@@ -290,7 +290,8 @@ describe('research availability and build quality', () => {
       </ResearchState>,
     );
     expect(screen.getByText(title)).toBeVisible();
-    expect(screen.getByText('Reference research-reference')).toBeVisible();
+    expect(screen.getByRole('alert')).not.toHaveTextContent('research-reference');
+    expect(screen.getByRole('alert')).not.toHaveTextContent(code);
     expect(screen.queryByText('Hidden result')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     expect(retried).toBe(true);

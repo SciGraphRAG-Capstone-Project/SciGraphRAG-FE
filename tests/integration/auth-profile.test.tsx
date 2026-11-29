@@ -157,7 +157,7 @@ describe('Google connection knowledge and Profile UX', () => {
     const error = await screen.findByText(
       'Google account linking could not be verified. Try again.',
     );
-    expect(error.closest('[role="alert"]')).toHaveTextContent(reference);
+    expect(error.closest('[role="alert"]')).not.toHaveTextContent(reference);
     expect(screen.queryByText('Google connected')).not.toBeInTheDocument();
     expect(googleConnection.connected()).toBe(false);
     expect(session.get()).not.toBeNull();
@@ -196,7 +196,8 @@ describe('Authentication errors explain the current action', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'Google sign-in could not be verified.',
     );
-    expect(screen.getByRole('alert')).toHaveTextContent(reference);
+    expect(screen.getByRole('alert')).not.toHaveTextContent(reference);
+    expect(screen.getByRole('alert')).not.toHaveTextContent('INVALID_CREDENTIALS');
     expect(screen.getByRole('alert')).not.toHaveTextContent('Please sign in to continue.');
     expect(googleConnection.connected()).toBe(false);
   });
@@ -220,7 +221,8 @@ describe('Authentication errors explain the current action', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: 'Sign in' })).not.toBeDisabled());
     fireEvent.submit(screen.getByRole('button', { name: 'Sign in' }).closest('form')!);
     expect(await screen.findByRole('alert')).toHaveTextContent('Email or password is incorrect.');
-    expect(screen.getByRole('alert')).toHaveTextContent(reference);
+    expect(screen.getByRole('alert')).not.toHaveTextContent(reference);
+    expect(screen.getByRole('alert')).not.toHaveTextContent('INVALID_CREDENTIALS');
   });
 
   it('explains a rejected OTP without directing the user to sign in', async () => {
@@ -234,7 +236,8 @@ describe('Authentication errors explain the current action', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'The verification code could not be accepted.',
     );
-    expect(screen.getByRole('alert')).toHaveTextContent(reference);
+    expect(screen.getByRole('alert')).not.toHaveTextContent(reference);
+    expect(screen.getByRole('alert')).not.toHaveTextContent('INVALID_CREDENTIALS');
   });
 
   it('shows a failed Profile refresh and recovers with retry while keeping the session', async () => {
@@ -251,7 +254,7 @@ describe('Authentication errors explain the current action', () => {
     const error = await screen.findByText(
       'Your account details could not be refreshed. Please try again.',
     );
-    expect(error.closest('[role="alert"]')).toHaveTextContent(reference);
+    expect(error.closest('[role="alert"]')).not.toHaveTextContent(reference);
     expect(screen.getByText(demoUsers[0].email)).toBeVisible();
     expect(session.get()).not.toBeNull();
     server.resetHandlers();

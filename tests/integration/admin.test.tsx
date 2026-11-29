@@ -164,7 +164,9 @@ describe('Admin Domain catalog', () => {
     fill('Domain name', 'Biology');
     fill('Domain code', 'BIO');
     submit('Create domain');
-    expect(await screen.findByRole('alert')).toHaveTextContent('SERVICE_UNAVAILABLE');
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'The request could not be completed. Please try again.',
+    );
     expect(screen.getByLabelText('Domain name')).toHaveValue('Biology');
     submit('Create domain');
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
@@ -183,7 +185,9 @@ describe('Admin Domain catalog', () => {
       ),
     );
     mount(<DomainCatalog />);
-    expect(await screen.findByRole('alert')).toHaveTextContent('READ_FAILED');
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'The request could not be completed. Please try again.',
+    );
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     expect(await screen.findByText('Create a domain to start organizing research.')).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: 'New domain' }));
@@ -303,7 +307,10 @@ describe('Admin ontology lifecycle', () => {
     release.releaseStatus = 'PUBLISHED';
     fill('Entity 1 name', 'Attempted edit');
     submit('Save draft');
-    expect(await screen.findByRole('alert')).toHaveTextContent('INVALID_STATE_TRANSITION');
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'This operation conflicts with the current state. Refresh and try again.',
+    );
+    expect(screen.getByRole('alert')).not.toHaveTextContent('INVALID_STATE_TRANSITION');
     expect(screen.getByLabelText('Entity 1 name')).toHaveValue('Attempted edit');
     await waitFor(() => expect(screen.getByRole('dialog')).toBeVisible());
   });
@@ -316,7 +323,9 @@ describe('Admin ontology lifecycle', () => {
       ),
     );
     ontologyPage();
-    expect(await screen.findByRole('alert')).toHaveTextContent('READ_FAILED');
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'The request could not be completed. Please try again.',
+    );
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     await screen.findByText('No ontology release is available for this domain.');
     fireEvent.click(screen.getByRole('button', { name: 'New draft' }));
@@ -358,10 +367,13 @@ describe('Admin audit and restoration', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Restore account' }));
     fill('Account ID', 'bad');
     submit('Restore as suspended');
-    expect(await screen.findByText('Enter a valid account UUID.')).toBeVisible();
+    await waitFor(() => expect(screen.getByText('Enter a valid account UUID.')).toBeVisible());
     fill('Account ID', demoUsers[1].id);
     submit('Restore as suspended');
-    expect(await screen.findByRole('alert')).toHaveTextContent('INVALID_STATE_TRANSITION');
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'This operation conflicts with the current state. Refresh and try again.',
+    );
+    expect(screen.getByRole('alert')).not.toHaveTextContent('INVALID_STATE_TRANSITION');
     expect(screen.getByLabelText('Account ID')).toHaveValue(demoUsers[1].id);
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());

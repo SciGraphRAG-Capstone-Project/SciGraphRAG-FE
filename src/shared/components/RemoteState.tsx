@@ -29,14 +29,6 @@ export function RemoteState({
         title={
           errorTitle ?? (error instanceof ApiError ? error.message : 'Unable to load this view.')
         }
-        description={
-          error instanceof ApiError ? (
-            <span>
-              {error.code}
-              {error.correlationId && <> · Reference {error.correlationId}</>}
-            </span>
-          ) : undefined
-        }
         action={retry && <Button onClick={retry}>Try again</Button>}
       />
     );

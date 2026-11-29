@@ -112,7 +112,14 @@ export function AppRouter() {
               </ProjectAccess>
             }
           />
-          <Route path="jobs" element={<Jobs />} />
+          <Route
+            path="jobs"
+            element={
+              <ProjectAccess permission="PROJECT_VIEW">
+                <Jobs />
+              </ProjectAccess>
+            }
+          />
           <Route
             path="graph"
             element={

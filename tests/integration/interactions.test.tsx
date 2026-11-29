@@ -293,7 +293,8 @@ describe('configured Google access', () => {
     expect(sessionStorage.length).toBe(0);
     outcome = 'other-account';
     fireEvent.click(screen.getByRole('button', { name: 'Synthetic Google link provider' }));
-    expect(await screen.findByText('SESSION_CHANGED')).toBeVisible();
+    expect(await screen.findByText('Please sign in to continue.')).toBeVisible();
+    expect(screen.queryByText('SESSION_CHANGED')).not.toBeInTheDocument();
     expect(client.getQueryData(['account'])).toEqual(demoUsers[0]);
     expect(session.get()).toBe('synthetic-existing-session');
     expect(signedIn).not.toHaveBeenCalled();

@@ -119,7 +119,9 @@ it('keeps metadata readable and content controls hidden when provenance fails', 
   expect(
     await screen.findByRole('heading', { name: 'Synthetic scientific source 1' }),
   ).toBeVisible();
-  expect(await screen.findByRole('alert')).toHaveTextContent('SERVICE_UNAVAILABLE');
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    'The request could not be completed. Please try again.',
+  );
   expect(screen.queryByRole('button', { name: 'Download PDF' })).not.toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Try again' })).toBeVisible();
 });

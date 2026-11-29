@@ -280,6 +280,30 @@ test('OWNER creates a private Draft and uses Project-scoped navigation', async (
   await page.getByLabel('Project name', { exact: true }).fill('Browser research draft');
   await page.getByRole('button', { name: 'Create draft' }).click();
   await page.getByRole('link', { name: 'Browser research draft' }).click();
+  const draftPath = new URL(page.url()).pathname;
+  const requests: string[] = [];
+  page.on('request', (request) => {
+    const path = new URL(request.url()).pathname;
+    if (path.startsWith(`/api/v1${draftPath}/`) || path === '/api/v1/jobs') requests.push(path);
+  });
+  for (const path of [
+    'papers',
+    'builds',
+    'jobs',
+    'graph',
+    'workspace',
+    'discovery',
+    'curation',
+    'findings',
+  ]) {
+    await route(page, `${draftPath}/${path}`);
+    await expect(page.getByRole('heading', { name: 'Project setup required' })).toBeVisible();
+    await expect(page.getByRole('alert')).toContainText('This Project is still a draft');
+    await expect(page.getByRole('alert')).not.toHaveClass(/ant-alert-error/);
+  }
+  expect(requests).toEqual([]);
+  await page.getByRole('link', { name: 'Open Project setup' }).click();
+  await expect(page.getByRole('heading', { name: 'Browser research draft' })).toBeVisible();
   await page.getByText('Project settings', { exact: true }).click();
   await expect(page.getByRole('button', { name: 'Activate project' })).toBeDisabled();
   await expect(page.getByText('Visibility: Private')).toBeVisible();
@@ -632,7 +656,10 @@ test('Admin stays outside private Projects and removed/blocked scopes stay close
   await login(page, 'admin');
   await expect(page.getByText('No accessible projects in this view')).toBeVisible();
   await route(page, project);
-  await expect(page.getByRole('alert')).toContainText('RESOURCE_NOT_FOUND');
+  await expect(page.getByRole('alert')).toContainText(
+    'The request could not be completed. Please try again.',
+  );
+  await expect(page.getByRole('alert')).not.toContainText('RESOURCE_NOT_FOUND');
   await expect(page.getByRole('button', { name: 'Edit project' })).toHaveCount(0);
   await route(page, '/admin/users');
   await expect(page.getByRole('button', { name: 'Change status' }).first()).toBeVisible();

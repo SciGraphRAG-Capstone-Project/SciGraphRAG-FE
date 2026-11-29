@@ -69,9 +69,6 @@ export function ResearchState({
             ) : (
               <p>Ask your Project Owner to prepare an active graph.</p>
             ))}
-          {error instanceof ApiError && error.correlationId && (
-            <span className="small">Reference {error.correlationId}</span>
-          )}
         </>
       }
       action={

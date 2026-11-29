@@ -103,7 +103,12 @@ it.each([
   async ({ status, errorCode }) => {
     server.use(http.get(`${root}/active`, () => HttpResponse.json({ errorCode }, { status })));
     mount();
-    expect(await screen.findByText(errorCode)).toBeVisible();
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      status === 403
+        ? 'You do not have access to this operation.'
+        : 'The request could not be completed. Please try again.',
+    );
+    expect(screen.getByRole('alert')).not.toHaveTextContent(errorCode);
     expect(screen.getByRole('button', { name: 'Start Full Build (0 Papers)' })).toBeDisabled();
     expect(screen.queryByText('Synthetic scientific source 1')).not.toBeInTheDocument();
     server.resetHandlers();
@@ -125,7 +130,7 @@ it('keeps the retry key for the same wire payload and changes it when build mode
   );
   const client = mount();
   fireEvent.click(await selectPaper());
-  await screen.findByText(/SERVICE_UNAVAILABLE/);
+  await screen.findByText('The request could not be completed. Please try again.');
   fireEvent.click(screen.getByRole('button', { name: 'Start Full Build (1 Papers)' }));
   await waitFor(() => expect(requests).toHaveLength(2));
   expect(requests[0].key).toBeTruthy();

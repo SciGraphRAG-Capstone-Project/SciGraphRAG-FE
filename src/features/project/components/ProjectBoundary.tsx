@@ -37,16 +37,12 @@ export function ProjectBoundary() {
         (can(query.data, 'PROJECT_VIEW') ? (
           <ProjectContext.Provider value={query.data}>
             <div key={projectId} className="page-stack">
-              {query.data.status !== 'ACTIVE' && (
+              {!['DRAFT', 'ACTIVE'].includes(query.data.status) && (
                 <Alert
                   showIcon
                   type="info"
                   title={`${displayLabel(query.data.status)} project`}
-                  description={
-                    query.data.status === 'DRAFT'
-                      ? 'Choose an active research domain, then ask the Project Owner to activate the Project.'
-                      : 'Research changes are unavailable in this lifecycle state.'
-                  }
+                  description="Research changes are unavailable in this lifecycle state."
                 />
               )}
               <Outlet />

@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
-import { Navigate, useLocation } from 'react-router-dom';
+import { Link, Navigate, useLocation } from 'react-router-dom';
+import { Alert } from 'antd';
 import { useAuth } from '@/features/auth';
 import { useProject } from '@/entities/project';
 import { can, canResearch, type PermissionCode } from '@/entities/project/types';
@@ -39,6 +40,27 @@ export function ProjectAccess({
   children: ReactNode;
 }) {
   const project = useProject();
+  if (can(project, permission) && project.status === 'DRAFT')
+    return (
+      <section className="page-stack">
+        <h1>Project setup required</h1>
+        <Alert
+          showIcon
+          type="info"
+          title="This Project is still a draft"
+          description={
+            <>
+              <p>
+                {project.currentMembership.role === 'OWNER'
+                  ? 'Choose an active research domain and activate your Project before adding papers or starting research.'
+                  : 'Ask your Project Owner to choose an active research domain and activate this Project before adding papers or starting research.'}
+              </p>
+              <Link to={`/projects/${project.id}`}>Open Project setup</Link>
+            </>
+          }
+        />
+      </section>
+    );
   return (write ? canResearch(project, permission) : can(project, permission)) ? (
     <>{children}</>
   ) : (

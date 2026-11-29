@@ -759,6 +759,8 @@ describe('Account and access UI', () => {
       <RemoteState error={new ApiError('PERMISSION_DENIED', 403, fixtureId(999))} retry={retry} />,
     );
     expect(screen.getByText('You do not have access to this operation.')).toBeVisible();
+    expect(screen.getByRole('alert')).not.toHaveTextContent('PERMISSION_DENIED');
+    expect(screen.getByRole('alert')).not.toHaveTextContent(fixtureId(999));
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     expect(retry).toHaveBeenCalledOnce();
   });
