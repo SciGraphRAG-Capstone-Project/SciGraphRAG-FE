@@ -858,7 +858,7 @@ export const handlers = [
       if (method === 'POST' && suffix !== '/graph/query' && !scientific)
         return fail(request, 403, 'PERMISSION_DENIED');
       if (suffix === '/graph/query') {
-        if (body.queryType === 'SEARCH' && (typeof body.text !== 'string' || !body.text.trim()))
+        if (body.text !== undefined && (typeof body.text !== 'string' || body.text.length > 2000))
           return fail(request, 422, 'VALIDATION_ERROR');
         const text = String(body.text ?? '').toLowerCase();
         const seeds = db.graph.nodes.filter((node) =>

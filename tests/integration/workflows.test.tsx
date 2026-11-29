@@ -549,6 +549,7 @@ describe('Paper, job and graph UI', { timeout: 60000 }, () => {
     mount(<GraphExplorer />);
     await fill('Find entity', 'Method');
     await submit('Search graph');
+    expect(await screen.findByText('SEARCH VIEW')).toBeVisible();
     fireEvent.click(await screen.findByRole('button', { name: 'Method A' }));
     expect(
       await screen.findByRole('heading', { name: 'Evidence and independent assertions' }),
@@ -558,9 +559,11 @@ describe('Paper, job and graph UI', { timeout: 60000 }, () => {
     expect(await screen.findByRole('heading', { name: 'Entities' })).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: 'Reset view' }));
     expect(screen.getByLabelText('Find entity')).toHaveValue('');
-    expect(screen.getByText(/Search for an entity by name/)).toBeVisible();
+    expect(await screen.findByText('PROJECT OVERVIEW')).toBeVisible();
+    expect(await screen.findByRole('button', { name: 'Method A' })).toBeVisible();
     await fill('Find entity', 'Hypothesis');
     await submit('Search graph');
+    expect(await screen.findByText('SEARCH VIEW')).toBeVisible();
     fireEvent.click(await screen.findByRole('button', { name: 'Requires review' }));
     expect(
       await screen.findByRole('heading', { name: 'Evidence and independent assertions' }),

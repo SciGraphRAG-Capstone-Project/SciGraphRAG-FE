@@ -103,8 +103,7 @@ test('keyboard users can dismiss a dialog and inspect graph evidence without the
 
   await route(page, `${project}/graph`);
   const entity = page.getByRole('button', { name: 'Method A', exact: true });
-  await page.getByLabel('Find entity').fill('Method');
-  await page.getByRole('button', { name: 'Search graph' }).click();
+  await expect(entity).toBeVisible();
   await entity.focus();
   await page.keyboard.press('Enter');
   await expect(entity).toHaveAttribute('aria-pressed', 'true');
@@ -133,8 +132,10 @@ test('graph filters, layout and source inspection stay synchronized without extr
   });
   await login(page);
   await route(page, `${project}/graph`);
+  await expect(page.getByText('PROJECT OVERVIEW', { exact: true })).toBeVisible();
   await page.getByLabel('Find entity').fill('Hypothesis');
   await page.getByRole('button', { name: 'Search graph' }).click();
+  await expect(page.getByText('SEARCH VIEW', { exact: true })).toBeVisible();
   await expect(page.locator('.live-graph-canvas')).toBeVisible();
   await expect(page.getByRole('complementary', { name: 'Source inspector' })).toHaveCount(0);
   const initialCanvas = await page.locator('.live-graph-canvas').boundingBox();
@@ -178,8 +179,22 @@ test('graph filters, layout and source inspection stay synchronized without extr
   );
   await expect(graph.locator('canvas').first()).toBeVisible();
   expect(queries).toEqual([
+    { queryType: 'SEARCH', maxDepth: 1, maxNodes: 100 },
     { queryType: 'SEARCH', text: 'Hypothesis', maxDepth: 1, maxNodes: 100 },
   ]);
+  const refreshed = page.waitForResponse((response) => response.url().endsWith('/graph/query'));
+  await page.getByRole('button', { name: 'Reset view' }).click();
+  expect((await refreshed).request().postDataJSON()).toEqual({
+    queryType: 'SEARCH',
+    maxDepth: 1,
+    maxNodes: 100,
+  });
+  await expect(page.getByText('PROJECT OVERVIEW', { exact: true })).toBeVisible();
+  await expect(page.getByRole('textbox', { name: 'Filter graph items' })).toHaveValue('');
+  await expect(
+    page.locator('.graph-stage-toolbar').getByTitle('Network', { exact: true }),
+  ).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Close inspector' })).toHaveCount(0);
   expect(errors).toEqual([]);
 });
 
@@ -189,8 +204,6 @@ test('mobile graph fits the viewport and its inspector returns focus to the sele
   await page.setViewportSize({ width: 390, height: 844 });
   await login(page);
   await route(page, `${project}/graph`);
-  await page.getByLabel('Find entity').fill('Method');
-  await page.getByRole('button', { name: 'Search graph' }).click();
   const entity = page.getByRole('button', { name: 'Method A', exact: true });
   await entity.click();
   const inspector = page.getByRole('dialog', { name: 'Source inspector' });
@@ -212,11 +225,8 @@ test('empty graph search and insufficient evidence have recoverable states', asy
   await page.getByRole('button', { name: 'Search graph' }).click();
   await expect(page.getByText('No entities in this view. Try another search.')).toBeVisible();
   await page.getByRole('button', { name: 'Reset view' }).click();
-  await expect(
-    page.getByText('Search for an entity by name to explore its graph and sources.'),
-  ).toBeVisible();
-  await page.getByLabel('Find entity').fill('Method');
-  await page.getByRole('button', { name: 'Search graph' }).click();
+  await expect(page.getByText('PROJECT OVERVIEW', { exact: true })).toBeVisible();
+  await expect(page.getByLabel('Find entity')).toHaveValue('');
   await expect(page.getByRole('button', { name: 'Method A', exact: true })).toBeVisible();
   await route(page, `${project}/workspace`);
   await page.getByLabel('Research question').fill('What supports this unknown hypothesis?');
@@ -362,8 +372,7 @@ test('entity mentions and remote Discovery selection beyond the first 100 nodes'
     );
   });
   await route(page, `${project}/graph`);
-  await page.getByLabel('Find entity').fill('Method');
-  await page.getByRole('button', { name: 'Search graph' }).click();
+  await expect(page.getByText('Showing a bounded graph view', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Method A', exact: true }).click();
   const mentions = page.getByRole('region', { name: 'Paper mentions' });
   await expect(mentions.getByRole('link', { name: 'Open mentioning paper 1' })).toHaveAttribute(
@@ -411,8 +420,6 @@ test('entity mentions and remote Discovery selection beyond the first 100 nodes'
 test('Hidden connections offers explored graph entities before typing', async ({ page }) => {
   await login(page);
   await route(page, `${project}/graph`);
-  await page.getByLabel('Find entity').fill('Method');
-  await page.getByRole('button', { name: 'Search graph' }).click();
   await expect(page.getByRole('button', { name: 'Method A', exact: true })).toBeVisible();
   await route(page, `${project}/discovery`);
   await expect(page.getByText('Active build 1', { exact: true })).toBeVisible();
@@ -493,8 +500,6 @@ test('Q&A, discovery continuation and immutable Finding views', async ({ page })
   await expect(page.getByRole('heading', { name: 'Saved Q&A evidence' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Original saved snapshot' })).toBeVisible();
   await page.getByRole('link', { name: 'Graph explorer', exact: true }).click();
-  await page.getByLabel('Find entity').fill('Method');
-  await page.getByRole('button', { name: 'Search graph' }).click();
   await page.getByRole('button', { name: 'Method A', exact: true }).click();
   await expect(
     page.getByRole('heading', { name: 'Evidence and independent assertions' }),

@@ -23,6 +23,8 @@ import {
 } from '../graphPresentation';
 import './graph-explorer.css';
 const GraphCanvas = lazy(() => import('./GraphCanvas').then((m) => ({ default: m.GraphCanvas })));
+const overviewQuery: GraphQuery = { queryType: 'SEARCH', maxDepth: 1, maxNodes: 100 };
+
 export function GraphExplorer() {
   const project = useProject();
   return <ProjectGraphExplorer key={project.id} />;
@@ -34,22 +36,26 @@ function ProjectGraphExplorer() {
   const workbench = useRef<HTMLDivElement>(null);
   const inspectorTrigger = useRef<HTMLElement | null>(null);
   const [form] = Form.useForm<{ text?: string }>();
-  const [input, setInput] = useState<GraphQuery>();
+  const [input, setInput] = useState<GraphQuery>(overviewQuery);
+  const [resetKey, setResetKey] = useState(0);
   const [selection, setSelection] = useState<GraphSelection>();
   const [entityType, setEntityType] = useState('');
   const [relationStatus, setRelationStatus] = useState<RelationFilter>('ALL');
+  const isOverview = input.queryType === 'SEARCH' && !input.text;
   const query = useQuery({
     queryKey: graphKeys.query(project.id, input),
-    queryFn: ({ signal }) => graphApi.query(project.id, input!, signal),
-    enabled: Boolean(input) && can(project, 'GRAPH_VIEW'),
+    queryFn: ({ signal }) => graphApi.query(project.id, input, signal),
+    enabled: can(project, 'GRAPH_VIEW'),
+    staleTime: 0,
   });
   const choose = useCallback((kind: 'entities' | 'relations', id: string) => {
     inspectorTrigger.current = null;
     setSelection({ kind, id });
   }, []);
+  const graph = useMemo(() => query.data && filterGraph(query.data, '', 'ALL'), [query.data]);
   const visible = useMemo(
-    () => query.data && filterGraph(query.data, entityType, relationStatus),
-    [query.data, entityType, relationStatus],
+    () => graph && filterGraph(graph, entityType, relationStatus),
+    [graph, entityType, relationStatus],
   );
   const evidence = useQuery({
     queryKey: graphKeys.evidence(
@@ -69,6 +75,11 @@ function ProjectGraphExplorer() {
       />
     );
   const node = query.data?.nodes.find((item) => item.id === selection?.id);
+  function clearSelectionAndFilters() {
+    setSelection(undefined);
+    setEntityType('');
+    setRelationStatus('ALL');
+  }
   function selectFromList(kind: 'entities' | 'relations', id: string, trigger: HTMLElement) {
     inspectorTrigger.current = trigger;
     setSelection({ kind, id });
@@ -167,9 +178,7 @@ function ProjectGraphExplorer() {
               <Button
                 block
                 onClick={() => {
-                  setSelection(undefined);
-                  setEntityType('');
-                  setRelationStatus('ALL');
+                  clearSelectionAndFilters();
                   setInput({
                     queryType: 'NEIGHBORHOOD',
                     entityIds: [node.id],
@@ -248,7 +257,7 @@ function ProjectGraphExplorer() {
     <div className="page-stack graph-explorer">
       <PageHeading
         title="Graph explorer"
-        description="Start with a concept. Follow its connections back to the scientific evidence."
+        description="Explore your active graph, then follow a connection back to its scientific evidence."
         actions={
           <span className="graph-scope-badge">
             <NodeIndexOutlined /> Project knowledge graph
@@ -260,10 +269,8 @@ function ProjectGraphExplorer() {
         className="surface graph-search-bar"
         layout="vertical"
         onFinish={(values: { text?: string }) => {
-          setSelection(undefined);
-          setEntityType('');
-          setRelationStatus('ALL');
-          setInput({ queryType: 'SEARCH', text: values.text!.trim(), maxDepth: 1, maxNodes: 100 });
+          clearSelectionAndFilters();
+          setInput({ ...overviewQuery, text: values.text!.trim() });
         }}
       >
         <Form.Item
@@ -278,59 +285,43 @@ function ProjectGraphExplorer() {
             allowClear
           />
         </Form.Item>
-        <Button type="primary" htmlType="submit" loading={query.isFetching}>
+        <Button type="primary" htmlType="submit" loading={!isOverview && query.isFetching}>
           Search graph
         </Button>
         <Button
+          loading={isOverview && query.isFetching}
           onClick={() => {
             form.resetFields();
-            setSelection(undefined);
-            setEntityType('');
-            setRelationStatus('ALL');
-            setInput(undefined);
+            clearSelectionAndFilters();
+            setResetKey((key) => key + 1);
+            if (isOverview) void query.refetch();
+            else setInput(overviewQuery);
           }}
         >
           Reset view
         </Button>
       </Form>
-      {!input && (
-        <section className="surface graph-start">
-          <div className="graph-start-icon">
-            <NodeIndexOutlined />
-          </div>
-          <span className="eyebrow">EXPLORE THROUGH EVIDENCE</span>
-          <h2>Your research, connected.</h2>
-          <p>Search for an entity by name to explore its graph and sources.</p>
-          <ol className="graph-start-steps">
-            <li>
-              <span>01</span>Find a scientific concept
-            </li>
-            <li>
-              <span>02</span>Follow a direct connection
-            </li>
-            <li>
-              <span>03</span>Read the source evidence
-            </li>
-          </ol>
-          <p className="small muted">
-            An active graph build is required. Searches return a bounded view of this Project.
-          </p>
-        </section>
-      )}
       <ResearchState
-        pending={Boolean(input) && query.isPending}
+        pending={query.isPending}
         error={query.error}
         retry={() => {
           void query.refetch();
         }}
       >
-        {query.data && (
+        {query.data && graph && visible && (
           <>
             {query.data.truncated && (
               <Alert
                 type="info"
                 title="Showing a bounded graph view"
-                description="Search a specific entity or explore its one-hop neighborhood to inspect more."
+                description="This view does not contain the whole graph. Search for an entity or explore its one-hop neighbors to see other connections."
+              />
+            )}
+            {query.data.edges.length > graph.edges.length && (
+              <Alert
+                type="warning"
+                title="Some connections could not be shown"
+                description="Their entities are outside the returned view. Search for a specific entity to inspect its neighborhood."
               />
             )}
             <div
@@ -340,16 +331,24 @@ function ProjectGraphExplorer() {
               <div className="graph-filter-bar">
                 <div>
                   <span className="eyebrow">
-                    {input?.queryType === 'NEIGHBORHOOD' ? 'ONE-HOP NEIGHBORHOOD' : 'SEARCH VIEW'}
+                    {isOverview
+                      ? 'PROJECT OVERVIEW'
+                      : input.queryType === 'NEIGHBORHOOD'
+                        ? 'ONE-HOP NEIGHBORHOOD'
+                        : 'SEARCH VIEW'}
                   </span>
-                  {input?.queryType === 'SEARCH' && (
+                  {!isOverview && input.queryType === 'SEARCH' && (
                     <strong className="graph-query-label">{input.text}</strong>
                   )}
                   <p className="small muted">
-                    {query.data.nodes.length} entities · {query.data.edges.length} relations
-                    returned
+                    {graph.nodes.length} entities · {graph.edges.length} relations loaded
                     {entityType || relationStatus !== 'ALL' ? ' · Filters apply to this view' : ''}
                   </p>
+                  {isOverview && (
+                    <p className="small muted">
+                      Up to 100 entities from the active graph. Select one to explore its sources.
+                    </p>
+                  )}
                 </div>
                 <Space wrap>
                   <Select
@@ -383,9 +382,7 @@ function ProjectGraphExplorer() {
                     <Button
                       type="text"
                       onClick={() => {
-                        setEntityType('');
-                        setRelationStatus('ALL');
-                        setSelection(undefined);
+                        clearSelectionAndFilters();
                       }}
                     >
                       Clear filters
@@ -393,15 +390,26 @@ function ProjectGraphExplorer() {
                   )}
                 </Space>
               </div>
-              <div className="graph-workbench">
+              <div className="graph-workbench" key={resetKey}>
                 <GraphNavigator
                   key={`${query.data.buildId}:${JSON.stringify(input)}`}
-                  data={visible!}
+                  data={visible}
                   selection={selection}
                   onSelect={selectFromList}
                 />
                 <Suspense fallback={<RemoteState pending />}>
-                  <GraphCanvas data={visible!} selection={selection} onSelect={choose} />
+                  <GraphCanvas
+                    data={visible}
+                    selection={selection}
+                    onSelect={choose}
+                    emptyDescription={
+                      isOverview && !graph.nodes.length
+                        ? 'No entities were returned for the active graph. Refresh the overview or check graph builds.'
+                        : entityType || relationStatus !== 'ALL'
+                          ? 'No entities match these filters. Clear filters to return to this view.'
+                          : undefined
+                    }
+                  />
                 </Suspense>
                 {!compact && selection && (
                   <aside className="graph-inspector" aria-label="Source inspector">

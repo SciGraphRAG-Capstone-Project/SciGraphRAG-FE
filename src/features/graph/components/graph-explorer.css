@@ -29,51 +29,6 @@
 .graph-search-bar .ant-input-affix-wrapper {
   background: var(--surface-subtle);
 }
-.graph-start {
-  min-height: 520px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  text-align: center;
-  padding: 44px 24px;
-  background-image: radial-gradient(var(--border) 0.8px, transparent 0.8px);
-  background-size: 24px 24px;
-}
-.graph-start-icon {
-  display: grid;
-  place-items: center;
-  width: 76px;
-  height: 76px;
-  font-size: 34px;
-  border-radius: 24px;
-  background: var(--accent-soft);
-  color: var(--accent);
-  margin-bottom: 24px;
-}
-.graph-start h2 {
-  font-size: 30px;
-  margin: 10px 0;
-}
-.graph-start > p {
-  max-width: 50ch;
-  color: var(--muted);
-}
-.graph-start-steps {
-  list-style: none;
-  padding: 0;
-  display: flex;
-  gap: 26px;
-  margin: 20px 0 32px;
-  font-size: 13px;
-}
-.graph-start-steps span {
-  display: block;
-  color: var(--accent);
-  margin-bottom: 8px;
-  font-size: 11px;
-  font-weight: 650;
-}
 .graph-workspace {
   scroll-margin-top: 96px;
   overflow: hidden;
@@ -387,22 +342,6 @@
   }
   .graph-search-bar > .ant-btn {
     margin-top: 0;
-  }
-  .graph-start {
-    min-height: 460px;
-    padding: 32px 20px;
-  }
-  .graph-start h2 {
-    font-size: 25px;
-  }
-  .graph-start-steps {
-    flex-direction: column;
-    gap: 12px;
-    margin: 16px 0 24px;
-  }
-  .graph-start-steps span {
-    display: inline;
-    margin-right: 12px;
   }
   .graph-workspace .graph-stage .live-graph-canvas {
     height: 440px;

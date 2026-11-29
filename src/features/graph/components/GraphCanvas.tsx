@@ -27,10 +27,12 @@ export function GraphCanvas({
   data,
   selection,
   onSelect,
+  emptyDescription = 'No entities in this view. Try another search.',
 }: {
   data: GraphResult;
   selection?: GraphSelection;
   onSelect: (kind: 'entities' | 'relations', id: string) => void;
+  emptyDescription?: string;
 }) {
   const canvas = useRef<HTMLDivElement>(null);
   const graph = useRef<Core | null>(null);
@@ -314,12 +316,7 @@ export function GraphCanvas({
         </Space>
       </div>
       <div className="graph-map">
-        {!data.nodes.length && (
-          <Empty
-            className="graph-empty"
-            description="No entities in this view. Try another search."
-          />
-        )}
+        {!data.nodes.length && <Empty className="graph-empty" description={emptyDescription} />}
         <div
           ref={canvas}
           className="live-graph-canvas"

@@ -102,6 +102,118 @@ async function select(label: string, text: string) {
   return input;
 }
 
+describe('F14/F15 graph overview', () => {
+  it('loads a bounded overview without a search term and refreshes it after search and exploration', async () => {
+    const requests: GraphQuery[] = [];
+    server.use(
+      http.post(queryUrl, async ({ request }) => {
+        const input = (await request.json()) as GraphQuery;
+        requests.push(input);
+        return ok({
+          ...graphFixture,
+          nodes:
+            input.text || input.entityIds ? graphFixture.nodes.slice(0, 2) : graphFixture.nodes,
+          edges:
+            input.text || input.entityIds ? graphFixture.edges.slice(0, 1) : graphFixture.edges,
+        });
+      }),
+    );
+    mount(<GraphExplorer />);
+    expect(screen.getByRole('status', { name: 'Loading data' })).toBeVisible();
+    expect(await screen.findByText('PROJECT OVERVIEW')).toBeVisible();
+    expect(requests).toEqual([{ queryType: 'SEARCH', maxDepth: 1, maxNodes: 100 }]);
+    fireEvent.change(screen.getByLabelText('Find entity'), { target: { value: 'Method' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Search graph' }));
+    expect(await screen.findByText('SEARCH VIEW')).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Hypothesis C' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Method A' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Explore one-hop neighbors' }));
+    expect(await screen.findByText('ONE-HOP NEIGHBORHOOD')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Reset view' }));
+    expect(await screen.findByRole('button', { name: 'Hypothesis C' })).toBeVisible();
+    expect(screen.getByText('PROJECT OVERVIEW')).toBeVisible();
+    expect(screen.getByLabelText('Find entity')).toHaveValue('');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    await waitFor(() => expect(requests).toHaveLength(4));
+    expect(requests.slice(1)).toEqual([
+      { queryType: 'SEARCH', text: 'Method', maxDepth: 1, maxNodes: 100 },
+      {
+        queryType: 'NEIGHBORHOOD',
+        entityIds: [graphFixture.nodes[0].id],
+        maxDepth: 1,
+        maxNodes: 100,
+      },
+      requests[0],
+    ]);
+    fireEvent.change(screen.getByLabelText('Filter graph items'), { target: { value: 'missing' } });
+    expect(screen.queryByRole('button', { name: 'Method A' })).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Reset view' })).toBeEnabled());
+    mockState.graph = { ...graphFixture, nodes: [], edges: [] };
+    server.use(http.post(queryUrl, () => ok(mockState.graph)));
+    fireEvent.click(screen.getByRole('button', { name: 'Reset view' }));
+    expect(await screen.findByText(/No entities were returned for the active graph/)).toBeVisible();
+    expect(screen.getByLabelText('Filter graph items')).toHaveValue('');
+  });
+
+  it('explains a missing active graph on entry and recovers without entering a search', async () => {
+    mockState.builds = [];
+    mount(<GraphExplorer />);
+    expect(await screen.findByText('No active graph yet')).toBeVisible();
+    expect(screen.getByRole('link', { name: 'Open graph builds' })).toHaveAttribute(
+      'href',
+      `/projects/${fixtureProject().id}/builds`,
+    );
+    mockState.builds = [structuredClone(buildFixture)];
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('PROJECT OVERVIEW')).toBeVisible();
+    expect(await screen.findByRole('button', { name: 'Method A' })).toBeVisible();
+  });
+
+  it('keeps a truncated response usable when connections point outside its returned nodes', async () => {
+    server.use(
+      http.post(queryUrl, () =>
+        ok({ ...graphFixture, nodes: graphFixture.nodes.slice(0, 2), truncated: true }),
+      ),
+    );
+    mount(<GraphExplorer />);
+    expect(await screen.findByText('Showing a bounded graph view')).toBeVisible();
+    expect(screen.getByText('Some connections could not be shown')).toBeVisible();
+    expect(screen.getByText('2 entities · 1 relations loaded')).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Requires review' })).not.toBeInTheDocument();
+    expect(await screen.findByRole('region', { name: 'Graph visualization' })).toBeVisible();
+    fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Relation status' }));
+    fireEvent.click(await screen.findByRole('option', { name: 'Needs review relations' }));
+    expect(await screen.findByText(/No entities match these filters/)).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+    expect(screen.getByRole('button', { name: 'Method A' })).toBeVisible();
+  });
+
+  it('does not request an overview without permission or reuse selections from another Project', async () => {
+    const query = vi.fn(({ params }: { params: { projectId?: string | readonly string[] } }) =>
+      ok(
+        params.projectId === fixtureProject().id
+          ? graphFixture
+          : { ...graphFixture, nodes: [], edges: [] },
+      ),
+    );
+    server.use(http.post(queryUrl, query));
+    const project = fixtureProject();
+    const blocked = structuredClone(project);
+    blocked.currentMembership.effectivePermissions = [];
+    const view = mount(<GraphExplorer />, blocked);
+    expect(screen.getByText('Graph access unavailable')).toBeVisible();
+    expect(query).not.toHaveBeenCalled();
+    view.changeProject(project);
+    fireEvent.click(await screen.findByRole('button', { name: 'Method A' }));
+    expect(await screen.findByRole('button', { name: 'Explore one-hop neighbors' })).toBeVisible();
+    view.changeProject({ ...project, id: fixtureId(999) });
+    expect(await screen.findByText(/No entities were returned for the active graph/)).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Method A' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(query).toHaveBeenCalledTimes(2);
+  });
+});
+
 describe('F14/F15 entity paper mentions', () => {
   it('filters a loaded graph locally and clears evidence selection when its view changes', async () => {
     const graph = structuredClone(graphFixture);
@@ -109,8 +221,6 @@ describe('F14/F15 entity paper mentions', () => {
     const query = vi.fn(() => ok(graph));
     server.use(http.post(queryUrl, query));
     mount(<GraphExplorer />);
-    fireEvent.change(screen.getByLabelText('Find entity'), { target: { value: 'Method' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Search graph' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Method A' }));
     expect(await screen.findByText('Evidence and independent assertions')).toBeVisible();
     fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Entity type' }));
@@ -160,8 +270,6 @@ describe('F14/F15 entity paper mentions', () => {
       ),
     );
     mount(<GraphExplorer />, project);
-    fireEvent.change(screen.getByLabelText('Find entity'), { target: { value: 'Method' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Search graph' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Method A' }));
     const mentions = screen.getByRole('region', { name: 'Paper mentions' });
     expect(within(mentions).getAllByRole('link')).toHaveLength(1);
@@ -181,8 +289,6 @@ describe('F14/F15 entity paper mentions', () => {
     async ({ mentions }) => {
       mockState.graph.nodes[0].paperMentions = mentions;
       mount(<GraphExplorer />);
-      fireEvent.change(screen.getByLabelText('Find entity'), { target: { value: 'Method' } });
-      fireEvent.click(screen.getByRole('button', { name: 'Search graph' }));
       fireEvent.click(await screen.findByRole('button', { name: 'Method A' }));
       expect(
         within(screen.getByRole('region', { name: 'Paper mentions' })).getByText(
@@ -225,7 +331,7 @@ describe('F18 remote entity selection', () => {
     expect(query).not.toHaveBeenCalled();
   });
 
-  it('explains a fresh selector and never sends an unsupported blank search', async () => {
+  it('explains a fresh selector and only searches when the user enters a term', async () => {
     const query = vi.fn(() => ok(initial));
     server.use(http.post(queryUrl, query));
     mount(<Discovery />);
