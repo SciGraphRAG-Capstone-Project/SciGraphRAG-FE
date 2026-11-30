@@ -12,7 +12,7 @@ import { session, ApiError } from '@/shared/api/client';
 import { AuthContext } from '@/features/auth/model/auth-context';
 import { authApi } from '@/features/auth/api';
 import { ProjectContext, type Project } from '@/entities/project';
-import { ProjectList, ProjectDetail } from '@/features/project/components/Projects';
+import { ProjectList, ProjectTrash, ProjectDetail } from '@/features/project/components/Projects';
 import { ProjectMembers, Invitations } from '@/features/project';
 import { PaperLibrary } from '@/features/paper/components/PaperLibrary';
 import { AddPapers } from '@/features/paper/components/AddPapers';
@@ -153,6 +153,24 @@ describe('Project and membership UI', () => {
     expect(await screen.findByRole('link', { name: 'My new research' })).toBeVisible();
     expect(screen.queryByLabelText(/topic/i)).not.toBeInTheDocument();
   });
+  it('keeps recycled Projects out of the main list and never exposes purged Projects', async () => {
+    mockState.projects[0].project.status = 'RECYCLE_BIN';
+    mockState.projects[0].project.name = 'Recoverable research';
+    mockState.projects[0].project.deletedAt = '2026-11-07T08:00:00Z';
+    mockState.projects[0].project.purgeAfter = '2026-12-07T08:00:00Z';
+    mockState.projects[1].project.status = 'PURGED';
+    mockState.projects[1].project.name = 'Permanently deleted research';
+
+    mount(<ProjectList />);
+    await screen.findByRole('heading', { name: 'Research projects' });
+    expect(screen.queryByText('Recoverable research')).not.toBeInTheDocument();
+    expect(screen.queryByText('Permanently deleted research')).not.toBeInTheDocument();
+
+    cleanup();
+    mount(<ProjectTrash />);
+    expect(await screen.findByText('Recoverable research')).toBeVisible();
+    expect(screen.queryByText('Permanently deleted research')).not.toBeInTheDocument();
+  });
   it('refreshes an empty shared Domain catalog without reloading or losing Draft inputs', async () => {
     mockState.domains = [];
     mount(<ProjectList />);
@@ -210,7 +228,7 @@ describe('Project and membership UI', () => {
     await submit('Save changes');
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });
-  it('keeps archived/recycled lifecycle restrictions visible', async () => {
+  it('keeps archived lifecycle restrictions visible and manages recycled Projects in Trash', async () => {
     const project = fixtureProject();
     project.status = 'ARCHIVED';
     mount(<ProjectDetail />, { project });
@@ -219,10 +237,13 @@ describe('Project and membership UI', () => {
     expect(screen.getByRole('button', { name: 'Unarchive project' })).toBeVisible();
     cleanup();
     project.status = 'RECYCLE_BIN';
+    project.deletedAt = '2026-11-07T08:00:00Z';
     project.purgeAfter = '2026-12-07T08:00:00Z';
-    mount(<ProjectDetail />, { project });
-    fireEvent.click(screen.getByText('Project settings'));
-    expect(screen.getByRole('button', { name: 'Restore project' })).toBeEnabled();
+    mockState.projects[0].project = structuredClone(project);
+    mount(<ProjectTrash />);
+    expect(await screen.findByRole('heading', { name: 'Trash' })).toBeVisible();
+    expect(await screen.findByText(project.name)).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Restore' })).toBeEnabled();
     expect(screen.getByRole('button', { name: 'Permanently delete' })).toBeVisible();
   });
   it('changes an existing Domain selection while the Project is still Draft', async () => {
@@ -261,16 +282,131 @@ describe('Project and membership UI', () => {
     // The component context is fixed in this focused test; a real route re-reads Project data.
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });
-  it('shows only customizable permission inputs and requires override reasons', async () => {
+  it('shows only customizable permission inputs and allows an override without a reason', async () => {
     mount(<ProjectMembers />);
     const permissions = await screen.findAllByRole('button', { name: 'Permissions' });
     fireEvent.click(permissions[0]);
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).queryByLabelText(/graph build initiate/i)).not.toBeInTheDocument();
     expect(within(dialog).queryByLabelText(/member manage/i)).not.toBeInTheDocument();
-    await waitFor(() => expect(within(dialog).getByLabelText(/graph qa \(default/i)).toBeVisible());
+    await waitFor(() =>
+      expect(within(dialog).getByLabelText(/graph qa permission/i)).toBeVisible(),
+    );
+    expect(within(dialog).queryByText('INHERIT')).not.toBeInTheDocument();
+    fireEvent.mouseDown(within(dialog).getByLabelText(/graph qa permission/i));
+    fireEvent.click(await screen.findByRole('option', { name: 'Allow' }));
+    expect(within(dialog).getByLabelText('Reason for override (optional)')).toBeVisible();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Save permission overrides' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  });
+  it('lets the Owner request an ownership transfer from a member row', async () => {
+    mount(<ProjectMembers />);
+    const transferButtons = await screen.findAllByRole('button', { name: 'Transfer ownership' });
+    fireEvent.click(transferButtons[0]);
+    const dialog = await screen.findByRole('dialog', {
+      name: /transfer ownership to demo researcher/i,
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Send transfer request' }));
+
+    expect(
+      await screen.findByText(/waiting for demo researcher to accept ownership/i),
+    ).toBeVisible();
+    expect(mockState.ownershipTransfers).toHaveLength(1);
+    expect(mockState.ownershipTransfers[0].targetMemberId).toBe(
+      mockState.projects[0].members[1].id,
+    );
+  });
+  it('treats an omitted pending transfer payload as no active transfer', async () => {
+    server.use(
+      http.get('http://localhost:8080/api/v1/projects/:projectId/ownership-transfers/pending', () =>
+        HttpResponse.json({ code: 200, message: 'Success' }),
+      ),
+    );
+
+    mount(<ProjectMembers />);
+
+    expect(await screen.findAllByRole('button', { name: 'Transfer ownership' })).not.toHaveLength(
+      0,
+    );
+    expect(
+      screen.queryByText('Ownership transfer status is temporarily unavailable'),
+    ).not.toBeInTheDocument();
+  });
+  it('lets the selected member accept Project ownership', async () => {
+    const record = mockState.projects[0];
+    const currentOwner = record.members[0];
+    const target = record.members[1];
+    mockState.ownershipTransfers.push({
+      id: fixtureId(98),
+      projectId: record.project.id,
+      currentOwnerMemberId: currentOwner.id,
+      targetMemberId: target.id,
+      status: 'PENDING_ACCEPTANCE',
+      createdAt: '2026-11-30T00:00:00Z',
+    });
+    await authApi.login({ email: demoUsers[1].email, password: 'Research123!' });
+    mount(<ProjectMembers />, {
+      project: { ...record.project, currentMembership: target },
+      user: demoUsers[1],
+    });
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Accept ownership' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Accept Project ownership?' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Accept ownership' }));
+
+    await waitFor(() => expect(target.role).toBe('OWNER'));
+    expect(currentOwner.role).toBe('RESEARCHER');
+    expect(mockState.ownershipTransfers[0].status).toBe('ACCEPTED');
+  });
+  it('lets the selected member decline Project ownership', async () => {
+    const record = mockState.projects[0];
+    const currentOwner = record.members[0];
+    const target = record.members[1];
+    mockState.ownershipTransfers.push({
+      id: fixtureId(98),
+      projectId: record.project.id,
+      currentOwnerMemberId: currentOwner.id,
+      targetMemberId: target.id,
+      status: 'PENDING_ACCEPTANCE',
+      createdAt: '2026-11-30T00:00:00Z',
+    });
+    await authApi.login({ email: demoUsers[1].email, password: 'Research123!' });
+    mount(<ProjectMembers />, {
+      project: { ...record.project, currentMembership: target },
+      user: demoUsers[1],
+    });
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Decline' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Decline Project ownership?' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Decline ownership' }));
+
+    await waitFor(() => expect(mockState.ownershipTransfers[0].status).toBe('DECLINED'));
+    expect(target.role).toBe('RESEARCHER');
+    expect(currentOwner.role).toBe('OWNER');
+    expect(screen.queryByRole('button', { name: 'Accept ownership' })).not.toBeInTheDocument();
+  });
+  it('lets the current Owner cancel a pending ownership transfer', async () => {
+    const record = mockState.projects[0];
+    const currentOwner = record.members[0];
+    const target = record.members[1];
+    mockState.ownershipTransfers.push({
+      id: fixtureId(98),
+      projectId: record.project.id,
+      currentOwnerMemberId: currentOwner.id,
+      targetMemberId: target.id,
+      status: 'PENDING_ACCEPTANCE',
+      createdAt: '2026-11-30T00:00:00Z',
+    });
+    mount(<ProjectMembers />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Cancel transfer' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Cancel ownership transfer?' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel transfer' }));
+
+    await waitFor(() => expect(mockState.ownershipTransfers[0].status).toBe('CANCELLED'));
+    expect(await screen.findAllByRole('button', { name: 'Transfer ownership' })).not.toHaveLength(
+      0,
+    );
   });
   it('invites by email and shows server expiration without a Resend action', async () => {
     mount(<ProjectMembers />);
@@ -690,11 +826,17 @@ describe('Account and access UI', () => {
     await submit('Create account');
     await waitFor(() => expect(screen.getByLabelText('Email')).toHaveValue(''));
     cleanup();
-    mount(<VerifyEmail />, { user: null });
+    mount(<VerifyEmail />, {
+      user: null,
+      path: '/verify-email',
+      route: '/verify-email',
+    });
     await fill('Email', 'new@example.test');
     await fill('Verification code', '123456');
     await submit('Verify email');
-    expect(await screen.findByText('Email verified. You can now sign in.')).toBeVisible();
+    await waitFor(() =>
+      expect(screen.queryByRole('heading', { name: 'Verify your email' })).not.toBeInTheDocument(),
+    );
     const registered = mockState.users.find((user) => user.email === 'new@example.test')!;
     expect(registered).toMatchObject({ status: 'ACTIVE', systemRole: 'RESEARCHER' });
     expect(

@@ -112,9 +112,8 @@ describe('F24 / WF11 invitation UX', () => {
     mockState.invitations[0].email = demoUsers[2].email;
     mount();
     fireEvent.click(screen.getByRole('button', { name: 'Accept invitation' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent(
-      'Switch to the account that received it.',
-    );
+    expect(await screen.findByRole('alert')).toHaveTextContent('Use the account that received');
+    expect(screen.getByRole('alert')).not.toHaveTextContent('INVITATION_EMAIL_MISMATCH');
     expect(screen.getByRole('button', { name: 'Switch account' })).toBeEnabled();
     expect(screen.queryByRole('button', { name: 'Open project' })).not.toBeInTheDocument();
   });
@@ -129,7 +128,8 @@ describe('F24 / WF11 invitation UX', () => {
       mount();
       fireEvent.click(screen.getByRole('button', { name: 'Accept invitation' }));
       expect(await screen.findByRole('alert')).toHaveTextContent('new invitation');
-      expect(screen.getByRole('alert')).toHaveTextContent(fixtureId(901));
+      expect(screen.getByRole('alert')).not.toHaveTextContent(code);
+      expect(screen.getByRole('alert')).not.toHaveTextContent(fixtureId(901));
       expect(screen.queryByRole('button', { name: 'Accept invitation' })).not.toBeInTheDocument();
       expect(screen.getByRole('link', { name: 'Use another invitation' })).toBeVisible();
     },
@@ -155,6 +155,7 @@ describe('F24 / WF11 invitation UX', () => {
     expect(screen.getByRole('button', { name: 'Switch account' })).toBeDisabled();
     finish();
     expect(await screen.findByRole('alert')).toHaveTextContent('Contact the Project Owner.');
+    expect(screen.getByRole('alert')).not.toHaveTextContent('PROJECT_MEMBERSHIP_LOCKED');
     expect(requests).toBe(1);
   });
   it('switches only the current session and shows logout failures honestly', async () => {

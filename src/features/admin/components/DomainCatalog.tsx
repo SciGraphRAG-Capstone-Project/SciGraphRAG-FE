@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { App, Button, Empty, Input, Select, Space, Table } from 'antd';
 import { PlusOutlined } from '@ant-design/icons';
@@ -14,6 +14,7 @@ import { adminApi, adminKeys } from '../api';
 import { DomainForm } from './DomainForm';
 
 export function DomainCatalog() {
+  const navigate = useNavigate();
   const client = useQueryClient();
   const { message } = App.useApp();
   const confirm = useConfirmMutation();
@@ -129,7 +130,9 @@ export function DomainCatalog() {
                   <Button onClick={() => setEditor(domain)} aria-label={`Edit ${domain.name}`}>
                     Edit
                   </Button>
-                  <Link to={`/admin/domains/${domain.id}/ontology`}>Manage ontology</Link>
+                  <Button onClick={() => navigate(`/admin/domains/${domain.id}/ontology`)}>
+                    Manage ontology
+                  </Button>
                   <Button
                     disabled={change.isPending}
                     onClick={() => {

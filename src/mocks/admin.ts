@@ -2,7 +2,7 @@ import { HttpResponse } from 'msw';
 import type { Domain, User } from '@/shared/api/types';
 import { flattenDomains } from '@/shared/api/types';
 import type { AuditEvent, DomainOntologyData } from '@/features/admin';
-import type { OntologyInput } from '@/features/admin/types';
+import type { OntologyImportInput, OntologyInput } from '@/features/admin/types';
 import { pageOf } from './fixtures';
 import { mockState as db } from './state';
 
@@ -252,12 +252,73 @@ export function adminMock(request: Request, body: Record<string, unknown>) {
       record('ONTOLOGY_RELEASE_CREATED', 'ONTOLOGY_RELEASE', releaseId(input.releaseVersion));
       return command(release);
     }
-    const releaseMatch = tail.match(/^\/ontology\/([^/]+)(?:\/(publish|status))?$/);
+    const releaseMatch = tail.match(/^\/ontology\/([^/]+)(?:\/(publish|status|import))?$/);
     if (releaseMatch) {
       const release = releases.find(
         (item) => item.releaseVersion === decodeURIComponent(releaseMatch[1]),
       );
       if (!release) return error(request, 404, 'RESOURCE_NOT_FOUND');
+      if (method === 'POST' && releaseMatch[2] === 'import') {
+        if (!key) return error(request, 400, 'MALFORMED_REQUEST');
+        if (release.releaseStatus !== 'DRAFT')
+          return error(request, 409, 'INVALID_STATE_TRANSITION');
+        if (!Array.isArray(body.entityTypes) || !Array.isArray(body.relationTypes))
+          return error(request, 422, 'VALIDATION_ERROR');
+        const input = body as unknown as OntologyImportInput;
+        const all = [...input.entityTypes, ...input.relationTypes];
+        if (
+          all.length < 1 ||
+          all.length > 500 ||
+          !all.every(
+            (item) =>
+              item &&
+              typeof item.name === 'string' &&
+              item.name.trim().length > 0 &&
+              item.name.length <= 200 &&
+              (item.description === undefined ||
+                (typeof item.description === 'string' && item.description.length <= 2000)),
+          )
+        )
+          return error(request, 422, 'VALIDATION_ERROR');
+        function add(
+          incoming: OntologyImportInput['entityTypes'],
+          existing: DomainOntologyData['entityTypes'],
+        ) {
+          const used = new Set(existing.map((item) => item.code.toUpperCase()));
+          for (const item of incoming) {
+            const base =
+              item.name
+                .trim()
+                .replace(/[đĐ]/g, 'd')
+                .normalize('NFKD')
+                .replace(/[\u0300-\u036f]/g, '')
+                .toUpperCase()
+                .replace(/[^A-Z0-9]+/g, '_')
+                .replace(/^_+|_+$/g, '')
+                .slice(0, 100)
+                .replace(/_+$/g, '') || 'TYPE';
+            let code = base;
+            for (let suffix = 2; used.has(code); suffix += 1) {
+              const ending = `_${suffix}`;
+              code = `${base.slice(0, 100 - ending.length).replace(/_+$/g, '')}${ending}`;
+            }
+            used.add(code);
+            existing.push({
+              id: crypto.randomUUID(),
+              code,
+              name: item.name.trim(),
+              description: item.description,
+              status: 'ACTIVE',
+            });
+          }
+        }
+        add(input.entityTypes, release.entityTypes);
+        add(input.relationTypes, release.relationTypes);
+        record('ONTOLOGY_TYPES_IMPORTED', 'ONTOLOGY_RELEASE', releaseId(release.releaseVersion));
+        const response = structuredClone(release);
+        db.idempotency.set(cacheKey, { fingerprint, body: response, status: 200 });
+        return ok(response);
+      }
       if (['PUT', 'DELETE'].includes(method) || releaseMatch[2] === 'publish') {
         if (release.releaseStatus !== 'DRAFT')
           return error(request, 409, 'INVALID_STATE_TRANSITION');
@@ -275,6 +336,11 @@ export function adminMock(request: Request, body: Record<string, unknown>) {
           return ok(release);
         }
         if (method === 'POST' && releaseMatch[2] === 'publish') {
+          releases.forEach((item) => {
+            if (item !== release && item.releaseStatus === 'PUBLISHED') {
+              item.releaseStatus = 'INACTIVE';
+            }
+          });
           release.releaseStatus = 'PUBLISHED';
           [...release.entityTypes, ...release.relationTypes].forEach((item) => {
             item.status = 'ACTIVE';
@@ -293,6 +359,13 @@ export function adminMock(request: Request, body: Record<string, unknown>) {
           !['PUBLISHED', 'INACTIVE'].includes(String(body.status))
         )
           return error(request, 409, 'INVALID_STATE_TRANSITION');
+        if (body.status === 'PUBLISHED') {
+          releases.forEach((item) => {
+            if (item !== release && item.releaseStatus === 'PUBLISHED') {
+              item.releaseStatus = 'INACTIVE';
+            }
+          });
+        }
         release.releaseStatus = body.status as 'PUBLISHED' | 'INACTIVE';
         record(
           'ONTOLOGY_RELEASE_STATUS_CHANGED',

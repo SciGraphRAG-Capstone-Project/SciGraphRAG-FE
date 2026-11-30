@@ -261,13 +261,13 @@ export const handlers = [
       return adminMock(request, body);
     }
     if (path === '/api/v1/projects' && method === 'GET') {
+      const requestedStatus = url.searchParams.get('status');
       const visible = db.projects.flatMap((item) => {
         const own = item.members.find((m) => m.userId === db.user!.id && m.status === 'ACTIVE');
-        return own &&
-          (!url.searchParams.get('status') ||
-            item.project.status === url.searchParams.get('status'))
-          ? [{ ...item.project, currentMembership: own }]
-          : [];
+        const visibleStatus = requestedStatus
+          ? requestedStatus !== 'PURGED' && item.project.status === requestedStatus
+          : ['DRAFT', 'ACTIVE', 'ARCHIVED'].includes(item.project.status);
+        return own && visibleStatus ? [{ ...item.project, currentMembership: own }] : [];
       });
       return ok(pageOf(visible, page, size));
     }
@@ -346,6 +346,54 @@ export const handlers = [
       invite.status = 'DECLINED';
       return ok(null);
     }
+    const ownershipActionMatch = path.match(
+      /^\/api\/v1\/ownership-transfers\/([^/]+)\/(accept|decline|cancel)$/,
+    );
+    if (ownershipActionMatch && method === 'POST') {
+      const transfer = db.ownershipTransfers.find((item) => item.id === ownershipActionMatch[1]);
+      if (!transfer) return fail(request, 404, 'RESOURCE_NOT_FOUND');
+      const action = ownershipActionMatch[2];
+      const transferProject = db.projects.find((item) => item.project.id === transfer.projectId);
+      const target = transferProject?.members.find(
+        (item) => item.id === transfer.targetMemberId && item.status === 'ACTIVE',
+      );
+      const currentOwner = transferProject?.members.find(
+        (item) => item.id === transfer.currentOwnerMemberId && item.status === 'ACTIVE',
+      );
+      if (action !== 'cancel' && (!target || target.userId !== db.user.id))
+        return fail(request, 403, 'PERMISSION_DENIED');
+      if (action === 'cancel' && (!currentOwner || currentOwner.userId !== db.user.id))
+        return fail(request, 403, 'PERMISSION_DENIED');
+      if (action === 'decline') {
+        if (transfer.status === 'DECLINED') return ok(transfer);
+        if (transfer.status !== 'PENDING_ACCEPTANCE')
+          return fail(request, 409, 'OWNERSHIP_TRANSFER_INVALID');
+        transfer.status = 'DECLINED';
+        return ok(transfer);
+      }
+      if (action === 'cancel') {
+        if (transfer.status === 'CANCELLED') return ok(transfer);
+        if (transfer.status !== 'PENDING_ACCEPTANCE')
+          return fail(request, 409, 'OWNERSHIP_TRANSFER_INVALID');
+        transfer.status = 'CANCELLED';
+        return ok(transfer);
+      }
+      if (!target) return fail(request, 409, 'OWNERSHIP_TRANSFER_INVALID');
+      if (!currentOwner || currentOwner.role !== 'OWNER')
+        return fail(request, 409, 'OWNERSHIP_TRANSFER_INVALID');
+      if (transfer.status === 'ACCEPTED') return ok(transfer);
+      if (transfer.status !== 'PENDING_ACCEPTANCE')
+        return fail(request, 409, 'OWNERSHIP_TRANSFER_INVALID');
+      currentOwner.role = 'RESEARCHER';
+      currentOwner.effectivePermissions = defaults('RESEARCHER');
+      currentOwner.permissionOverrides = [];
+      target.role = 'OWNER';
+      target.effectivePermissions = defaults('OWNER');
+      target.permissionOverrides = [];
+      transfer.status = 'ACCEPTED';
+      transfer.acceptedAt = new Date().toISOString();
+      return ok(transfer);
+    }
     const match = path.match(/^\/api\/v1\/projects\/([^/]+)(.*)$/);
     if (!match) return fail(request, 404, 'RESOURCE_NOT_FOUND');
     const projectId = match[1];
@@ -380,6 +428,42 @@ export const handlers = [
       return ok({ ...record.project, currentMembership: membership });
     }
     if (suffix === '/permissions') return ok(permissionCatalog);
+    if (suffix === '/ownership-transfers/pending' && method === 'GET') {
+      const transfer = db.ownershipTransfers.find(
+        (item) => item.projectId === projectId && item.status === 'PENDING_ACCEPTANCE',
+      );
+      return ok(
+        transfer && [transfer.currentOwnerMemberId, transfer.targetMemberId].includes(membership.id)
+          ? transfer
+          : null,
+      );
+    }
+    if (suffix === '/ownership-transfers' && method === 'POST') {
+      if (!owner || !mutable || !permitted('OWNERSHIP_TRANSFER'))
+        return fail(request, 403, 'PERMISSION_DENIED');
+      const target = record.members.find(
+        (item) => item.id === body.targetMemberId && item.status === 'ACTIVE',
+      );
+      if (!target || target.role === 'OWNER')
+        return fail(request, 409, 'OWNERSHIP_TRANSFER_INVALID');
+      const existing = db.ownershipTransfers.find(
+        (item) => item.projectId === projectId && item.status === 'PENDING_ACCEPTANCE',
+      );
+      if (existing) {
+        if (existing.targetMemberId === target.id) return ok(existing, 201);
+        return fail(request, 409, 'OWNERSHIP_TRANSFER_INVALID');
+      }
+      const transfer = {
+        id: crypto.randomUUID(),
+        projectId,
+        currentOwnerMemberId: membership.id,
+        targetMemberId: target.id,
+        status: 'PENDING_ACCEPTANCE' as const,
+        createdAt: new Date().toISOString(),
+      };
+      db.ownershipTransfers.push(transfer);
+      return ok(transfer, 201);
+    }
     if (
       (['/archive', '/unarchive', '/activate', '/restore'].includes(suffix) && method === 'POST') ||
       (suffix === '/permanent-delete' && method === 'DELETE') ||
@@ -422,7 +506,14 @@ export const handlers = [
       return ok({ ...record.project, currentMembership: membership });
     }
     if (suffix.startsWith('/members')) {
-      if (suffix === '/members' && method === 'GET') return ok(pageOf(record.members, page, size));
+      if (suffix === '/members' && method === 'GET')
+        return ok(
+          pageOf(
+            record.members.filter((member) => member.status === 'ACTIVE'),
+            page,
+            size,
+          ),
+        );
       const memberId = suffix.split('/')[2];
       const target = record.members.find(
         (item) => item.id === memberId || (memberId === 'me' && item.userId === db.user!.id),

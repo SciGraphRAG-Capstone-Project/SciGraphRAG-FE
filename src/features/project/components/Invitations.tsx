@@ -1,6 +1,6 @@
 import { MailOutlined, CheckCircleOutlined, SafetyOutlined } from '@ant-design/icons';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { Button, Form, Input, Space } from 'antd';
+import { Alert, Button, Form, Input, Space } from 'antd';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { authApi, useAuth } from '@/features/auth';
 import { ApiError } from '@/shared/api/client';
@@ -76,15 +76,30 @@ function InvitationResponse({ token }: { token: string }) {
   const error = response.error instanceof ApiError ? response.error : undefined;
   const terminal =
     error && ['INVITATION_EXPIRED', 'INVITATION_INVALID_OR_USED'].includes(error.code);
-  const guidance =
+  const expectedError =
     error?.code === 'INVITATION_EMAIL_MISMATCH'
-      ? 'This invitation was sent to a different email. Switch to the account that received it.'
+      ? {
+          title: 'Use the account that received this invitation',
+          description:
+            'This invitation belongs to a different email address. Switch accounts and sign in with the invited email.',
+        }
       : error?.code === 'INVITATION_EXPIRED'
-        ? 'This invitation has expired. Ask the Project Owner for a new invitation.'
+        ? {
+            title: 'This invitation has expired',
+            description: 'Ask the Project Owner to send you a new invitation.',
+          }
         : error?.code === 'INVITATION_INVALID_OR_USED'
-          ? 'This invitation is no longer available. Check your projects if you already joined, or ask the Owner for a new invitation.'
+          ? {
+              title: 'This invitation is no longer active',
+              description:
+                'The Project Owner may have withdrawn it, or it may already have been used. Check your projects or ask the Owner to send you a new invitation.',
+            }
           : error?.code === 'PROJECT_MEMBERSHIP_LOCKED'
-            ? 'This Project is not accepting members right now. Contact the Project Owner.'
+            ? {
+                title: 'This Project is not accepting invitation responses',
+                description:
+                  'The Project may be archived or in the Recycle Bin. Contact the Project Owner.',
+              }
             : undefined;
   if (response.isSuccess) {
     const accepted = response.variables === true;
@@ -134,7 +149,15 @@ function InvitationResponse({ token }: { token: string }) {
         Use the same verified email that received the invitation. Switching accounts signs you out
         on this device and keeps this invitation open.
       </p>
-      <MutationFeedback error={response.error} errorTitle={guidance} />
+      {expectedError && (
+        <Alert
+          type="error"
+          showIcon
+          title={expectedError.title}
+          description={expectedError.description}
+        />
+      )}
+      <MutationFeedback error={expectedError ? undefined : response.error} />
       <MutationFeedback error={logout.error} />
       {!terminal && (
         <Space wrap className="invitation-actions">

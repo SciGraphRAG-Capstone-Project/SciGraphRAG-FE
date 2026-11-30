@@ -31,9 +31,7 @@ export function ProjectMembers() {
   const [inviteForm] = Form.useForm<{ email: string; role: 'RESEARCHER' | 'CURATOR' }>();
   const invitationRole = Form.useWatch('role', inviteForm) ?? 'RESEARCHER';
   const [overrideForm] = Form.useForm<{
-    permissions: Partial<
-      Record<PermissionCode, { effect?: 'INHERIT' | 'ALLOW' | 'DENY'; reason?: string }>
-    >;
+    permissions: Partial<Record<PermissionCode, { effect?: 'ALLOW' | 'DENY'; reason?: string }>>;
   }>();
   const owner = project.currentMembership.role === 'OWNER' && can(project, 'MEMBER_MANAGE');
   const editable = owner && writable(project);
@@ -51,16 +49,25 @@ export function ProjectMembers() {
     queryFn: () => projectApi.invitations(project.id, invitationPage),
     enabled: owner,
   });
-  const invalidate = async () => {
-    await client.invalidateQueries({ queryKey: projectKeys.detail(project.id) });
-  };
+  const pendingTransfer = useQuery({
+    queryKey: projectKeys.pendingTransfer(project.id),
+    queryFn: () => projectApi.pendingTransfer(project.id),
+    enabled: writable(project),
+    refetchInterval: 15_000,
+  });
+  const refreshProject = () =>
+    client.invalidateQueries({ queryKey: projectKeys.detail(project.id), exact: true });
+  const refreshMembers = () =>
+    client.invalidateQueries({ queryKey: projectKeys.members(project.id, memberPage) });
+  const refreshInvitations = () =>
+    client.invalidateQueries({ queryKey: projectKeys.invitations(project.id, invitationPage) });
   const invite = useCommand(
     (input: { email: string; role: 'RESEARCHER' | 'CURATOR' }, key) =>
       projectApi.invite(project.id, input, key),
     async () => {
       inviteForm.resetFields();
       setInvitationPage(0);
-      await invalidate();
+      await Promise.all([refreshProject(), refreshInvitations()]);
     },
   );
   useServerValidation(inviteForm, invite.error, ['email', 'role']);
@@ -70,38 +77,75 @@ export function ProjectMembers() {
       id?: string;
       role?: 'RESEARCHER' | 'CURATOR';
     }) => {
-      if (input.kind === 'leave') {
-        await projectApi.leave(project.id);
-        client.removeQueries({ queryKey: projectKeys.detail(project.id) });
-        await client.invalidateQueries({ queryKey: projectKeys.all });
-        navigate('/projects');
-      } else if (input.kind === 'remove') await projectApi.remove(project.id, input.id!);
+      if (input.kind === 'leave') await projectApi.leave(project.id);
+      else if (input.kind === 'remove') await projectApi.remove(project.id, input.id!);
       else if (input.kind === 'revoke') await projectApi.revoke(project.id, input.id!);
       else await projectApi.role(project.id, input.id!, input.role!);
     },
-    onSuccess: invalidate,
+    onSuccess: async (_, input) => {
+      if (input.kind === 'leave') {
+        await client.cancelQueries({ queryKey: projectKeys.detail(project.id) });
+        client.removeQueries({ queryKey: projectKeys.detail(project.id) });
+        await client.invalidateQueries({ queryKey: projectKeys.all });
+        navigate('/projects', { replace: true });
+        return;
+      }
+      await Promise.all([
+        refreshProject(),
+        input.kind === 'revoke' ? refreshInvitations() : refreshMembers(),
+      ]);
+    },
   });
   const overrides = useMutation({
     mutationFn: (values: {
-      permissions: Partial<
-        Record<PermissionCode, { effect?: 'INHERIT' | 'ALLOW' | 'DENY'; reason?: string }>
-      >;
+      permissions: Partial<Record<PermissionCode, { effect?: 'ALLOW' | 'DENY'; reason?: string }>>;
     }) => {
       const inputs: PermissionOverride[] = (catalog.data ?? [])
         .filter((item) => item.customizable && !item.protected)
         .flatMap((item) => {
           const value = values.permissions[item.code];
           return value?.effect === 'ALLOW' || value?.effect === 'DENY'
-            ? [{ permissionCode: item.code, effect: value.effect, reason: value.reason!.trim() }]
+            ? [
+                {
+                  permissionCode: item.code,
+                  effect: value.effect,
+                  reason: value.reason?.trim() ?? '',
+                },
+              ]
             : [];
         });
       return projectApi.overrides(project.id, selected!.id, inputs);
     },
     onSuccess: async () => {
       setSelected(undefined);
-      await invalidate();
+      await Promise.all([refreshProject(), refreshMembers()]);
     },
   });
+  const ownership = useMutation({
+    mutationFn: (
+      input: { kind: 'create'; targetMemberId: string } | { kind: 'accept' | 'decline' | 'cancel' },
+    ) => {
+      if (input.kind === 'create') return projectApi.transfer(project.id, input.targetMemberId);
+      if (input.kind === 'accept') return projectApi.acceptTransfer(pendingTransfer.data!.id);
+      if (input.kind === 'decline') return projectApi.declineTransfer(pendingTransfer.data!.id);
+      return projectApi.cancelTransfer(pendingTransfer.data!.id);
+    },
+    onSuccess: async () => {
+      await Promise.all([
+        client.invalidateQueries({ queryKey: projectKeys.pendingTransfer(project.id) }),
+        refreshProject(),
+        refreshMembers(),
+        client.invalidateQueries({ queryKey: projectKeys.all }),
+      ]);
+    },
+  });
+  const transferTarget = members.data?.items.find(
+    (member) => member.id === pendingTransfer.data?.targetMemberId,
+  );
+  const transferTargetLabel = transferTarget
+    ? transferTarget.userDisplayName || transferTarget.userEmail || transferTarget.userId
+    : 'the selected member';
+  const acceptingOwnership = pendingTransfer.data?.targetMemberId === project.currentMembership.id;
   return (
     <div className="page-stack">
       <PageHeading
@@ -109,6 +153,92 @@ export function ProjectMembers() {
         description="Roles and access apply only to this Project."
       />
       <MutationFeedback error={action.error} success={action.isSuccess && 'Membership updated.'} />
+      {pendingTransfer.error && (
+        <Alert
+          showIcon
+          type="warning"
+          title="Ownership transfer status is temporarily unavailable"
+          description="Member management is still available. Retry to check whether a transfer is waiting for acceptance."
+          action={
+            <Button
+              loading={pendingTransfer.isFetching}
+              onClick={() => void pendingTransfer.refetch()}
+            >
+              Retry
+            </Button>
+          }
+        />
+      )}
+      <MutationFeedback error={ownership.error} />
+      {pendingTransfer.data && acceptingOwnership && (
+        <Alert
+          showIcon
+          type="warning"
+          title="You’ve been asked to become the Project Owner"
+          description="Accepting gives you full ownership responsibilities. The current Owner becomes a Researcher."
+          action={
+            <Space wrap>
+              <Button
+                type="primary"
+                loading={ownership.isPending}
+                onClick={() => {
+                  void confirmMutation({
+                    title: 'Accept Project ownership?',
+                    content:
+                      'You will become the Owner and take responsibility for membership, permissions, and Project lifecycle actions.',
+                    okText: 'Accept ownership',
+                    onOk: () => ownership.mutateAsync({ kind: 'accept' }),
+                  });
+                }}
+              >
+                Accept ownership
+              </Button>
+              <Button
+                danger
+                disabled={ownership.isPending}
+                onClick={() => {
+                  void confirmMutation({
+                    title: 'Decline Project ownership?',
+                    content:
+                      'You will remain in your current role. The current Owner can send a new transfer request later.',
+                    okText: 'Decline ownership',
+                    okButtonProps: { danger: true },
+                    onOk: () => ownership.mutateAsync({ kind: 'decline' }),
+                  });
+                }}
+              >
+                Decline
+              </Button>
+            </Space>
+          }
+        />
+      )}
+      {pendingTransfer.data && owner && (
+        <Alert
+          showIcon
+          type="info"
+          title={`Waiting for ${transferTargetLabel} to accept ownership`}
+          description="You remain the Project Owner until the selected member accepts the request."
+          action={
+            <Button
+              danger
+              loading={ownership.isPending}
+              onClick={() => {
+                void confirmMutation({
+                  title: 'Cancel ownership transfer?',
+                  content:
+                    'The selected member will no longer be able to accept this request. You can send another transfer request afterward.',
+                  okText: 'Cancel transfer',
+                  okButtonProps: { danger: true },
+                  onOk: () => ownership.mutateAsync({ kind: 'cancel' }),
+                });
+              }}
+            >
+              Cancel transfer
+            </Button>
+          }
+        />
+      )}
       <RemoteState
         pending={members.isPending}
         error={members.error}
@@ -140,7 +270,9 @@ export function ProjectMembers() {
                   <Select
                     aria-label={`Role for ${member.userDisplayName || member.userId}`}
                     value={member.role}
-                    disabled={action.isPending}
+                    disabled={
+                      action.isPending || pendingTransfer.data?.targetMemberId === member.id
+                    }
                     options={['RESEARCHER', 'CURATOR'].map((value) => ({
                       value,
                       label: displayLabel(value),
@@ -170,6 +302,7 @@ export function ProjectMembers() {
                   <Space wrap>
                     {editable && (
                       <Button
+                        disabled={pendingTransfer.data?.targetMemberId === member.id}
                         onClick={() => {
                           overrides.reset();
                           overrideForm.resetFields();
@@ -187,9 +320,32 @@ export function ProjectMembers() {
                         Permissions
                       </Button>
                     )}
+                    {editable && can(project, 'OWNERSHIP_TRANSFER') && !pendingTransfer.data && (
+                      <Button
+                        type="primary"
+                        loading={ownership.isPending}
+                        onClick={() => {
+                          const label = member.userDisplayName || member.userEmail || member.userId;
+                          void confirmMutation({
+                            title: `Transfer ownership to ${label}?`,
+                            content:
+                              'The member must accept before ownership changes. After acceptance, you become a Researcher and lose Owner-only controls.',
+                            okText: 'Send transfer request',
+                            onOk: () =>
+                              ownership.mutateAsync({
+                                kind: 'create',
+                                targetMemberId: member.id,
+                              }),
+                          });
+                        }}
+                      >
+                        Transfer ownership
+                      </Button>
+                    )}
                     {(writable(project) || project.status === 'ARCHIVED') && (
                       <Button
                         danger
+                        disabled={pendingTransfer.data?.targetMemberId === member.id}
                         onClick={() => {
                           void confirmMutation({
                             title: 'Remove this member?',
@@ -350,14 +506,14 @@ export function ProjectMembers() {
             </RemoteState>
           </section>
           <p className="inline-note">
-            Ownership transfer requires recipient acceptance. Transfer completion and administrative
-            recovery are not available yet.
+            Ownership changes only after the selected member accepts the transfer request.
           </p>
         </>
       )}
       <Modal
         title="Member permission overrides"
         open={Boolean(selected)}
+        width={720}
         destroyOnHidden
         footer={null}
         onCancel={() => {
@@ -366,53 +522,69 @@ export function ProjectMembers() {
         }}
       >
         <RemoteState pending={catalog.isPending} error={catalog.error}>
-          <p>Inherit uses the role default. Protected permissions cannot be overridden.</p>
+          <Alert
+            type="info"
+            showIcon
+            title="Overrides apply only to this member"
+            description="Leave a permission unchanged to use the member’s role default. Clear a selection to remove an existing override."
+          />
           <Form
             key={selected?.id}
             form={overrideForm}
             layout="vertical"
             onFinish={(values) => overrides.mutate(values)}
           >
-            {catalog.data
-              ?.filter((item) => item.active && item.customizable && !item.protected)
-              .map((item) => (
-                <section key={item.code}>
-                  <Form.Item
-                    label={`${item.name} (default ${selected ? item.roleDefaults[selected.role] : 'DENY'})`}
-                    name={['permissions', item.code, 'effect']}
-                    initialValue="INHERIT"
-                  >
-                    <Select
-                      options={['INHERIT', 'ALLOW', 'DENY'].map((value) => ({
-                        value,
-                        label: value,
-                      }))}
-                    />
-                  </Form.Item>
-                  <Form.Item
-                    label={`Reason for ${item.name}`}
-                    name={['permissions', item.code, 'reason']}
-                    dependencies={[['permissions', item.code, 'effect']]}
-                    rules={[
-                      { max: 500 },
-                      {
-                        validator: (_, value: string | undefined) => {
-                          const effect: string | undefined = overrideForm.getFieldValue([
-                            'permissions',
-                            item.code,
-                            'effect',
-                          ]);
-                          return effect && effect !== 'INHERIT' && !value?.trim()
-                            ? Promise.reject(new Error('Provide a reason for this override.'))
-                            : Promise.resolve();
-                        },
-                      },
-                    ]}
-                  >
-                    <Input />
-                  </Form.Item>
-                </section>
-              ))}
+            <div className="permission-fields">
+              {catalog.data
+                ?.filter((item) => item.active && item.customizable && !item.protected)
+                .map((item) => {
+                  const roleDefault = selected ? item.roleDefaults[selected.role] : 'DENY';
+                  return (
+                    <section className="permission-setting" key={item.code}>
+                      <div className="permission-row">
+                        <div>
+                          <strong>{item.name}</strong>
+                          <p>
+                            {item.description ||
+                              `Controls ${item.resourceScope.toLowerCase()} access.`}
+                          </p>
+                          <p>Role default: {displayLabel(roleDefault)}</p>
+                        </div>
+                        <Form.Item name={['permissions', item.code, 'effect']} noStyle>
+                          <Select
+                            aria-label={`${item.name} permission`}
+                            allowClear
+                            placeholder={`Use role default (${displayLabel(roleDefault)})`}
+                            options={[
+                              { value: 'ALLOW', label: 'Allow' },
+                              { value: 'DENY', label: 'Deny' },
+                            ]}
+                          />
+                        </Form.Item>
+                      </div>
+                      <Form.Item noStyle shouldUpdate>
+                        {({ getFieldValue }) => {
+                          const effect = getFieldValue(['permissions', item.code, 'effect']) as
+                            'ALLOW' | 'DENY' | undefined;
+                          return effect ? (
+                            <Form.Item
+                              label="Reason for override (optional)"
+                              name={['permissions', item.code, 'reason']}
+                              extra="Saved as a note and shown here when this permission is edited later. It does not affect access."
+                              rules={[{ max: 500 }]}
+                            >
+                              <Input.TextArea
+                                rows={2}
+                                placeholder="Explain why this member needs a different permission."
+                              />
+                            </Form.Item>
+                          ) : null;
+                        }}
+                      </Form.Item>
+                    </section>
+                  );
+                })}
+            </div>
             <Button
               type="primary"
               htmlType="submit"

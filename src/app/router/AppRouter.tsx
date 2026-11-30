@@ -12,6 +12,9 @@ const ForgotPassword = lazy(() =>
   import('@/features/auth').then((m) => ({ default: m.ForgotPassword })),
 );
 const Projects = lazy(() => import('@/features/project').then((m) => ({ default: m.ProjectList })));
+const ProjectTrash = lazy(() =>
+  import('@/features/project').then((m) => ({ default: m.ProjectTrash })),
+);
 const Project = lazy(() =>
   import('@/features/project').then((m) => ({ default: m.ProjectDetail })),
 );
@@ -77,6 +80,7 @@ export function AppRouter() {
       >
         <Route index element={<Navigate to="/projects" replace />} />
         <Route path="projects" element={<Projects />} />
+        <Route path="trash" element={<ProjectTrash />} />
         <Route path="projects/:projectId" element={<ProjectBoundary />}>
           <Route index element={<Project />} />
           <Route path="members" element={<Members />} />

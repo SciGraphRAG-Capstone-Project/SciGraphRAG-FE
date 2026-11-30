@@ -19,6 +19,7 @@ export const projectKeys = {
   members: (id: string, page = 0) => ['project', id, 'members', { page }] as const,
   invitations: (id: string, page = 0) => ['project', id, 'invitations', { page }] as const,
   permissions: (id: string) => ['project', id, 'permissions'] as const,
+  pendingTransfer: (id: string) => ['project', id, 'ownership-transfer', 'pending'] as const,
 };
 export const projectApi = {
   async list(status?: ProjectStatus, page = 0) {
@@ -111,10 +112,30 @@ export const projectApi = {
       })
     ).data.data;
   },
+  async pendingTransfer(id: string) {
+    const response = await api.get<Envelope<OwnershipTransfer | null>>(
+      `${root(id)}/ownership-transfers/pending`,
+    );
+    return response.data.data ?? null;
+  },
   async acceptTransfer(transferId: string) {
     return (
       await api.post<Envelope<OwnershipTransfer>>(
         `/api/v1/ownership-transfers/${encodeURIComponent(transferId)}/accept`,
+      )
+    ).data.data;
+  },
+  async declineTransfer(transferId: string) {
+    return (
+      await api.post<Envelope<OwnershipTransfer>>(
+        `/api/v1/ownership-transfers/${encodeURIComponent(transferId)}/decline`,
+      )
+    ).data.data;
+  },
+  async cancelTransfer(transferId: string) {
+    return (
+      await api.post<Envelope<OwnershipTransfer>>(
+        `/api/v1/ownership-transfers/${encodeURIComponent(transferId)}/cancel`,
       )
     ).data.data;
   },

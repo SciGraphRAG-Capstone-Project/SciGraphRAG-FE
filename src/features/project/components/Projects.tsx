@@ -20,11 +20,13 @@ import {
   BuildOutlined,
   CheckSquareOutlined,
   CompassOutlined,
+  DeleteOutlined,
   ExperimentOutlined,
   LockOutlined,
   NodeIndexOutlined,
   ReloadOutlined,
   SettingOutlined,
+  UndoOutlined,
 } from '@ant-design/icons';
 import { StatusTag } from '@/shared/components/StatusTag';
 import { displayLabel } from '@/shared/lib/presentation';
@@ -150,7 +152,7 @@ export function ProjectList() {
           setStatus(value);
           setPage(0);
         }}
-        options={['DRAFT', 'ACTIVE', 'ARCHIVED', 'RECYCLE_BIN'].map((value) => ({
+        options={['DRAFT', 'ACTIVE', 'ARCHIVED'].map((value) => ({
           value,
           label: displayLabel(value),
         }))}
@@ -234,6 +236,151 @@ export function ProjectList() {
     </div>
   );
 }
+export function ProjectTrash() {
+  const screens = Grid.useBreakpoint();
+  const navigate = useNavigate();
+  const [page, setPage] = useState(0);
+  const client = useQueryClient();
+  const confirmMutation = useConfirmMutation();
+  const query = useQuery({
+    queryKey: projectKeys.list('RECYCLE_BIN', page),
+    queryFn: () => projectApi.list('RECYCLE_BIN', page),
+  });
+  const lifecycle = useMutation({
+    mutationFn: ({
+      project,
+      action,
+    }: {
+      project: Project;
+      action: 'restore' | 'permanent-delete';
+    }) => projectApi.lifecycle(project.id, action),
+    onSuccess: async (_, { project }) => {
+      client.removeQueries({ queryKey: projectKeys.detail(project.id) });
+      await client.invalidateQueries({ queryKey: projectKeys.all });
+    },
+  });
+  function confirm(project: Project, action: 'restore' | 'permanent-delete') {
+    void confirmMutation({
+      title:
+        action === 'restore' ? `Restore ${project.name}?` : `Permanently delete ${project.name}?`,
+      content:
+        action === 'restore'
+          ? 'The Project will return to its state before deletion. An Active Project can only be restored while its research domain remains active.'
+          : 'This cannot be undone. The Project will no longer appear in your lists.',
+      okText: action === 'restore' ? 'Restore project' : 'Permanently delete',
+      okButtonProps: action === 'permanent-delete' ? { danger: true } : undefined,
+      onOk: () => lifecycle.mutateAsync({ project, action }),
+    });
+  }
+  return (
+    <div className="page-stack">
+      <PageHeading
+        title="Trash"
+        description="Projects remain here for up to 30 days before permanent cleanup starts."
+        actions={
+          <Button
+            icon={<ArrowRightOutlined rotate={180} aria-hidden="true" />}
+            onClick={() => navigate('/projects')}
+          >
+            Back to projects
+          </Button>
+        }
+      />
+      <RemoteState
+        pending={query.isPending}
+        error={query.error}
+        retry={() => {
+          void query.refetch();
+        }}
+      >
+        <Table<Project>
+          className="surface mobile-friendly-table"
+          rowKey="id"
+          dataSource={query.data?.items ?? []}
+          scroll={screens.md ? { x: 760 } : undefined}
+          locale={{ emptyText: <Empty description="Trash is empty" /> }}
+          pagination={{
+            current: page + 1,
+            pageSize: 20,
+            total: query.data?.page.totalElements ?? 0,
+            onChange: (value) => setPage(value - 1),
+            showSizeChanger: false,
+          }}
+          columns={[
+            {
+              title: 'Project',
+              render: (_, project) => (
+                <>
+                  <span className="record-title">{project.name}</span>
+                  <span className="record-subtitle">
+                    {project.description || 'Private research project'}
+                  </span>
+                </>
+              ),
+            },
+            {
+              title: 'Deleted',
+              responsive: ['md'],
+              render: (_, project) =>
+                project.deletedAt ? new Date(project.deletedAt).toLocaleString() : '—',
+            },
+            {
+              title: 'Permanent cleanup',
+              responsive: ['md'],
+              render: (_, project) =>
+                project.purgeAfter ? new Date(project.purgeAfter).toLocaleString() : '—',
+            },
+            {
+              title: 'Actions',
+              render: (_, project) =>
+                project.currentMembership.role === 'OWNER' &&
+                can(project, 'PROJECT_LIFECYCLE_MANAGE') ? (
+                  <Space wrap>
+                    <Button
+                      icon={<UndoOutlined aria-hidden="true" />}
+                      loading={
+                        lifecycle.isPending &&
+                        lifecycle.variables?.project.id === project.id &&
+                        lifecycle.variables.action === 'restore'
+                      }
+                      disabled={lifecycle.isPending}
+                      onClick={() => confirm(project, 'restore')}
+                    >
+                      Restore
+                    </Button>
+                    <Button
+                      danger
+                      icon={<DeleteOutlined aria-hidden="true" />}
+                      loading={
+                        lifecycle.isPending &&
+                        lifecycle.variables?.project.id === project.id &&
+                        lifecycle.variables.action === 'permanent-delete'
+                      }
+                      disabled={lifecycle.isPending}
+                      onClick={() => confirm(project, 'permanent-delete')}
+                    >
+                      Permanently delete
+                    </Button>
+                  </Space>
+                ) : (
+                  <span className="muted">Owner action required</span>
+                ),
+            },
+          ]}
+        />
+      </RemoteState>
+      <MutationFeedback
+        error={lifecycle.error}
+        success={
+          lifecycle.isSuccess &&
+          (lifecycle.variables.action === 'restore'
+            ? 'Project restored.'
+            : 'Project permanently deleted.')
+        }
+      />
+    </div>
+  );
+}
 export function ProjectDetail() {
   const project = useProject();
   const client = useQueryClient();
@@ -261,13 +408,13 @@ export function ProjectDetail() {
     mutationFn: (action: Parameters<typeof projectApi.lifecycle>[1]) =>
       projectApi.lifecycle(project.id, action),
     onSuccess: async (next, action) => {
-      if (action === 'permanent-delete') {
+      if (action === 'permanent-delete' || action === 'recycle') {
         await client.cancelQueries({ queryKey: projectKeys.detail(project.id) });
         await client.cancelQueries({ queryKey: projectKeys.all });
         client.removeQueries({ queryKey: projectKeys.detail(project.id) });
         // Discard paginated lists too: their rows and totals refer to the deleted Project.
         client.removeQueries({ queryKey: projectKeys.all });
-        await navigate('/projects', { replace: true });
+        await navigate(action === 'recycle' ? '/trash' : '/projects', { replace: true });
         await client.invalidateQueries({ queryKey: projectKeys.all });
         return;
       }
@@ -538,37 +685,26 @@ export function ProjectDetail() {
                 </Button>
               )}
               {owner && writable(project) && (
-                <Button danger disabled={lifecycle.isPending} onClick={() => confirm('recycle')}>
+                <Button
+                  danger
+                  icon={<DeleteOutlined aria-hidden="true" />}
+                  disabled={lifecycle.isPending}
+                  onClick={() => confirm('recycle')}
+                >
                   Move to Recycle Bin
                 </Button>
               )}
               {owner && project.status === 'ARCHIVED' && (
-                <Button danger disabled={lifecycle.isPending} onClick={() => confirm('recycle')}>
+                <Button
+                  danger
+                  icon={<DeleteOutlined aria-hidden="true" />}
+                  disabled={lifecycle.isPending}
+                  onClick={() => confirm('recycle')}
+                >
                   Move to Recycle Bin
                 </Button>
               )}
-              {owner && project.status === 'RECYCLE_BIN' && (
-                <>
-                  <Button loading={lifecycle.isPending} onClick={() => lifecycle.mutate('restore')}>
-                    Restore project
-                  </Button>
-                  <Button
-                    danger
-                    disabled={lifecycle.isPending}
-                    onClick={() => confirm('permanent-delete')}
-                  >
-                    Permanently delete
-                  </Button>
-                </>
-              )}
             </Space>
-            {project.status === 'RECYCLE_BIN' && (
-              <p className="muted">
-                Restore returns the Project to its state before deletion. Restoring an Active
-                Project requires its research domain to still be active. Restoration is available
-                only before permanent cleanup starts.
-              </p>
-            )}
           </details>
         )}
       </section>

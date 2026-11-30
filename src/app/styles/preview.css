@@ -189,12 +189,13 @@
 .permission-fields {
   max-height: 48vh;
   overflow: auto;
+  margin: 16px 0;
   padding-right: 12px;
 }
 
 .permission-setting {
   border-bottom: 1px solid var(--border);
-  padding: 8px 0;
+  padding: 12px 0;
 }
 
 .permission-setting .permission-row {
@@ -210,7 +211,7 @@
 }
 .permission-row .ant-select {
   flex-shrink: 0;
-  width: 110px;
+  width: 230px;
 }
 .permission-row p {
   margin: 4px 0 0;
