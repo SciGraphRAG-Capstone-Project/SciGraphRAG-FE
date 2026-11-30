@@ -130,8 +130,8 @@ export function AuditLog() {
                 title: 'Actor',
                 render: (_, event) =>
                   event.actorUserId ? (
-                    <Typography.Text copyable className="break-text">
-                      {event.actorUserId}
+                    <Typography.Text copyable={{ text: event.actorUserId }} className="break-text">
+                      Copy actor reference
                     </Typography.Text>
                   ) : (
                     'System / not recorded'
@@ -144,8 +144,8 @@ export function AuditLog() {
                     {event.targetType ? displayLabel(event.targetType) : 'Not recorded'}
                     {event.targetId && (
                       <div>
-                        <Typography.Text copyable className="break-text">
-                          {event.targetId}
+                        <Typography.Text copyable={{ text: event.targetId }} className="break-text">
+                          Copy target reference
                         </Typography.Text>
                       </div>
                     )}

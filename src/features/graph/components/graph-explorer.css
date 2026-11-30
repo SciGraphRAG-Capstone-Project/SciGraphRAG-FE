@@ -203,8 +203,11 @@
 .graph-workspace .graph-stage .live-graph-canvas {
   height: clamp(480px, 63vh, 760px);
   min-height: 480px;
-  background-image: radial-gradient(var(--border) 0.7px, transparent 0.7px);
-  background-size: 24px 24px;
+  background-color: var(--surface);
+  background-image:
+    linear-gradient(to right, var(--border) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--border) 1px, transparent 1px);
+  background-size: 32px 32px;
 }
 .graph-map-hint {
   position: absolute;

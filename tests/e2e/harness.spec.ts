@@ -269,6 +269,29 @@ test('theme preference persists and rendered buttons and metadata remain readabl
     .toBeGreaterThanOrEqual(4.5);
   await page.getByRole('button', { name: 'Toggle theme' }).click();
   await route(page, `${project}/papers/${id(31)}`);
+  const sidebar = page.locator('.sidebar');
+  const sidebarBackground = await sidebar.evaluate(
+    (element) => getComputedStyle(element).backgroundColor,
+  );
+  const contentBackground = await page
+    .locator('body')
+    .evaluate((element) => getComputedStyle(element).backgroundColor);
+  expect(contrast(sidebarBackground, contentBackground)).toBeGreaterThanOrEqual(4.5);
+  const navigationItem = sidebar.getByRole('menuitem', { name: 'Trash' });
+  const navigationColors = await navigationItem.evaluate((element) => [
+    getComputedStyle(element).color,
+    getComputedStyle(element.closest('.sidebar')!).backgroundColor,
+  ]);
+  expect(contrast(navigationColors[0], navigationColors[1])).toBeGreaterThanOrEqual(4.5);
+  const selectedNavigationColors = await sidebar
+    .getByRole('menuitem', { name: 'Paper library' })
+    .evaluate((element) => [
+      getComputedStyle(element).color,
+      getComputedStyle(element).backgroundColor,
+    ]);
+  expect(contrast(selectedNavigationColors[0], selectedNavigationColors[1])).toBeGreaterThanOrEqual(
+    4.5,
+  );
   const label = page.locator('.ant-descriptions-item-label').first();
   await expect(label).toBeVisible();
   const color = await label.evaluate((element) => getComputedStyle(element).color);
@@ -299,7 +322,6 @@ test('OWNER creates a private Draft and uses Project-scoped navigation', async (
   for (const path of [
     'papers',
     'builds',
-    'jobs',
     'graph',
     'workspace',
     'discovery',
@@ -308,8 +330,9 @@ test('OWNER creates a private Draft and uses Project-scoped navigation', async (
   ]) {
     await route(page, `${draftPath}/${path}`);
     await expect(page.getByRole('heading', { name: 'Project setup required' })).toBeVisible();
-    await expect(page.getByRole('alert')).toContainText('This Project is still a draft');
-    await expect(page.getByRole('alert')).not.toHaveClass(/ant-alert-error/);
+    const setup = page.getByRole('alert').filter({ hasText: 'This Project is still a draft' });
+    await expect(setup).toBeVisible();
+    await expect(setup).not.toHaveClass(/ant-alert-error/);
   }
   expect(requests).toEqual([]);
   await page.getByRole('link', { name: 'Open Project setup' }).click();

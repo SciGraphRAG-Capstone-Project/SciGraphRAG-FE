@@ -61,7 +61,7 @@ export function PaperLibrary() {
   }, [batchStatus, client, project.id]);
 
   return (
-    <div className="page-stack">
+    <div className="page-stack paper-library-page">
       <PageHeading
         title="Project paper library"
         description="Validated full-text sources and provenance, directly within your Project."

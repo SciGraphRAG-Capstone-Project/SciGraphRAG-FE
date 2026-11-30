@@ -8,10 +8,19 @@ interface GoogleIdentity {
     client_id: string;
     callback: (response: GoogleCredentialResponse) => void;
     auto_select: boolean;
+    ux_mode: 'popup';
   }): void;
   renderButton(
     element: HTMLElement,
-    options: { type: string; theme: string; size: string; state: string },
+    options: {
+      type: string;
+      theme: string;
+      size: string;
+      state: string;
+      width: number;
+      text: string;
+      logo_alignment: string;
+    },
   ): void;
 }
 
@@ -86,6 +95,7 @@ export function mountGoogleButton(
     identity.initialize({
       client_id: clientId,
       auto_select: false,
+      ux_mode: 'popup',
       callback: (response) => {
         if (
           typeof response?.state === 'string' &&
@@ -105,7 +115,15 @@ export function mountGoogleButton(
   };
   callbacks.set(state, onCredential);
   try {
-    identity.renderButton(element, { type: 'standard', theme: 'outline', size: 'large', state });
+    identity.renderButton(element, {
+      type: 'standard',
+      theme: 'outline',
+      size: 'large',
+      text: 'continue_with',
+      logo_alignment: 'left',
+      width: Math.min(400, Math.max(220, Math.floor(element.clientWidth || 320))),
+      state,
+    });
   } catch (error) {
     dispose();
     throw error;

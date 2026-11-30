@@ -33,7 +33,13 @@ import { RouteContent } from '../router/RouteContent';
 import { focusMainContent } from '../router/route-focus';
 import { routeTitle } from '../router/route-metadata';
 import { displayLabel } from '@/shared/lib/presentation';
-type NavigationItem = { key: string; label: string; icon: ReactNode; group: string };
+type NavigationItem = {
+  key: string;
+  label: string;
+  icon: ReactNode;
+  group: string;
+  nested?: boolean;
+};
 export function AppLayout() {
   const [collapsed, setCollapsed] = useState(false);
   const [mobile, setMobile] = useState(false);
@@ -77,7 +83,13 @@ export function AppLayout() {
   ) {
     const base = `/projects/${id}`;
     navigation.push(
-      { key: base, label: 'Project overview', icon: <FolderOpenOutlined />, group: 'Workspace' },
+      {
+        key: base,
+        label: 'Project overview',
+        icon: <FolderOpenOutlined />,
+        group: 'Workspace',
+        nested: true,
+      },
       {
         key: `${base}/papers`,
         label: 'Paper library',
@@ -90,16 +102,10 @@ export function AppLayout() {
         icon: <BuildOutlined />,
         group: 'Sources & processing',
       },
-      {
-        key: `${base}/jobs`,
-        label: 'Project jobs',
-        icon: <DashboardOutlined />,
-        group: 'Sources & processing',
-      },
     );
     for (const [route, label, permission, icon] of [
-      ['workspace', 'Research workspace', 'GRAPH_QA', <ExperimentOutlined />],
       ['graph', 'Graph explorer', 'GRAPH_VIEW', <NodeIndexOutlined />],
+      ['workspace', 'Research workspace', 'GRAPH_QA', <ExperimentOutlined />],
       ['discovery', 'Hidden connections', 'GRAPH_HIDDEN_PATH_DISCOVER', <CompassOutlined />],
       ['curation', 'Scientific review', 'GRAPH_REVIEW', <CheckSquareOutlined />],
       ['findings', 'Research findings', 'FINDING_VIEW', <FolderOpenOutlined />],
@@ -116,6 +122,12 @@ export function AppLayout() {
   }
   if (user?.systemRole === 'ADMIN')
     navigation.push(
+      {
+        key: '/admin',
+        label: 'System dashboard',
+        icon: <DashboardOutlined />,
+        group: 'Administration',
+      },
       { key: '/admin/users', label: 'Accounts', icon: <UserOutlined />, group: 'Administration' },
       {
         key: '/admin/domains',
@@ -127,12 +139,6 @@ export function AppLayout() {
         key: '/admin/audit',
         label: 'Audit log',
         icon: <BookOutlined />,
-        group: 'Administration',
-      },
-      {
-        key: '/admin/monitor',
-        label: 'Processing jobs',
-        icon: <DashboardOutlined />,
         group: 'Administration',
       },
     );
@@ -147,6 +153,7 @@ export function AppLayout() {
   const menuItems = navigation.map((item) => ({
     key: item.key,
     icon: item.icon,
+    className: item.nested ? 'project-overview-nav' : undefined,
     title: item.label,
     'aria-label': item.label,
     label: (

@@ -156,7 +156,7 @@ function ProjectCurationWorkspace() {
           )
           .map((item) => ({
             value: item.assertionId,
-            label: `${item.predicate} · ${item.assertionId}`,
+            label: `${graph.data?.nodes.find((node) => node.id === item.subjectEntityId)?.label ?? 'Source entity'} → ${displayLabel(item.predicate)} → ${graph.data?.nodes.find((node) => node.id === item.objectEntityId)?.label ?? 'Target entity'}`,
           }));
   return (
     <div className="page-stack">
@@ -276,7 +276,11 @@ function ProjectCurationWorkspace() {
             <details className="qualifier-details">
               <summary>Entity references</summary>
               <p className="break-text">
-                {selected.subjectEntityId} → {selected.objectEntityId}
+                {graph.data?.nodes.find((node) => node.id === selected.subjectEntityId)?.label ??
+                  'Source entity'}{' '}
+                →{' '}
+                {graph.data?.nodes.find((node) => node.id === selected.objectEntityId)?.label ??
+                  'Target entity'}
               </p>
             </details>
             <h3>Experimental qualifiers</h3>
@@ -347,9 +351,9 @@ function ProjectCurationWorkspace() {
                       mergeTargetEntityName: mergeTargetEntity?.label,
                       relationName: relation?.relationType ?? assertion?.predicate,
                       assertion: assertion
-                        ? `${assertionFrom?.label ?? assertion.subjectEntityId} → ${displayLabel(assertion.predicate)} → ${assertionTo?.label ?? assertion.objectEntityId}`
+                        ? `${assertionFrom?.label ?? 'Source entity'} → ${displayLabel(assertion.predicate)} → ${assertionTo?.label ?? 'Target entity'}`
                         : relation
-                          ? `${from?.label ?? relation.sourceId} → ${displayLabel(relation.relationType)} → ${to?.label ?? relation.targetId}`
+                          ? `${from?.label ?? 'Source entity'} → ${displayLabel(relation.relationType)} → ${to?.label ?? 'Target entity'}`
                           : undefined,
                       evidence: evidence.map((item) => ({
                         paperTitle: item.paperTitle,

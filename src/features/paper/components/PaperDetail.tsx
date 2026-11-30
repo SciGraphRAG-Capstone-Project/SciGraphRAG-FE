@@ -189,7 +189,6 @@ export function PaperDetail() {
                     dataIndex: 'status',
                     render: (value) => <StatusTag value={value} />,
                   },
-                  { title: 'Pipeline', dataIndex: 'configurationId' },
                   { title: 'Started', dataIndex: 'createdAt', render: displayDate },
                   {
                     title: 'Processing time',
@@ -325,7 +324,7 @@ function ProcessingVersionModal({
             {
               key: 'pipeline',
               label: 'Processing pipeline',
-              children: value.configurationId,
+              children: value.configurationId ? 'Recorded for this version' : 'Not recorded',
             },
             {
               key: 'duration',

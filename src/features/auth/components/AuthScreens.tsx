@@ -29,11 +29,11 @@ export function Login() {
   useServerValidation(form, login.error, ['email', 'password']);
   if (auth.user && !auth.loading) return <Navigate to={returnPath(location.state)} replace />;
   return (
-    <div className="page-stack">
+    <div className="page-stack login-card">
       <div>
         <span className="eyebrow">WELCOME BACK</span>
         <h1>Sign in to SciGraph</h1>
-        <p className="muted">Continue your research with your team.</p>
+        <p className="muted">Your papers, graph and research team are ready when you are.</p>
       </div>
       {typeof location.state === 'object' && location.state?.passwordChanged === true && (
         <Alert
@@ -96,7 +96,13 @@ export function Login() {
           Verify your email
         </Button>
       )}
+      <div className="login-divider">
+        <span>or continue with Google</span>
+      </div>
       <GoogleSignIn />
+      <p className="small muted login-google-note">
+        Choose a Google account in Google's sign-in window.
+      </p>
       <p>
         New to SciGraph?{' '}
         <Link to="/register" state={location.state}>

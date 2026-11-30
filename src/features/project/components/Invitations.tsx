@@ -1,8 +1,9 @@
+import { useEffect, useRef, useState } from 'react';
 import { MailOutlined, CheckCircleOutlined, SafetyOutlined } from '@ant-design/icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, Button, Form, Input, Space } from 'antd';
+import { Alert, Button, Form, Input, Modal, Space } from 'antd';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { authApi, useAuth } from '@/features/auth';
+import { authApi, GoogleSignIn, useAuth } from '@/features/auth';
 import { ApiError } from '@/shared/api/client';
 import { MutationFeedback } from '@/shared/components/MutationFeedback';
 import { PageHeading } from '@/shared/components/PageHeading';
@@ -63,7 +64,11 @@ function InvitationEntry() {
 function InvitationResponse({ token }: { token: string }) {
   const client = useQueryClient();
   const navigate = useNavigate();
-  const { user } = useAuth();
+  const auth = useAuth();
+  const { user } = auth;
+  const [switchOpen, setSwitchOpen] = useState(false);
+  const switchFrom = useRef<string | undefined>(undefined);
+  const [switchForm] = Form.useForm<{ email: string; password: string }>();
   const preview = useQuery({
     queryKey: projectKeys.invitationPreview(token),
     queryFn: () => projectApi.invitationPreview(token),
@@ -78,7 +83,22 @@ function InvitationResponse({ token }: { token: string }) {
         await client.invalidateQueries({ queryKey: projectKeys.detail(member.projectId) });
     },
   });
-  const logout = useMutation({ mutationFn: () => authApi.logout(false) });
+  const switchLogin = useMutation({
+    mutationFn: authApi.login,
+    onSuccess: (nextUser) => {
+      auth.signedIn(nextUser);
+      switchForm.resetFields();
+      setSwitchOpen(false);
+      response.reset();
+    },
+  });
+  useEffect(() => {
+    if (switchOpen && switchFrom.current && user?.id && user.id !== switchFrom.current) {
+      setSwitchOpen(false);
+      response.reset();
+      void client.invalidateQueries({ queryKey: projectKeys.invitationPreview(token) });
+    }
+  }, [switchOpen, user?.id, client, token, response]);
   const error = response.error instanceof ApiError ? response.error : undefined;
   const previewError = preview.error instanceof ApiError ? preview.error : undefined;
   const terminal =
@@ -192,15 +212,17 @@ function InvitationResponse({ token }: { token: string }) {
         <Button
           type="link"
           disabled={response.isPending}
-          loading={logout.isPending}
-          onClick={() => logout.mutate()}
+          onClick={() => {
+            switchFrom.current = user?.id;
+            setSwitchOpen(true);
+          }}
         >
           Switch account
         </Button>
       </div>
       <p className="small muted">
-        Use the same verified email that received the invitation. Switching accounts signs you out
-        on this device and keeps this invitation open.
+        Use the same verified email that received the invitation. You can change accounts here and
+        keep this invitation open.
       </p>
       {expectedError && (
         <Alert
@@ -220,14 +242,47 @@ function InvitationResponse({ token }: { token: string }) {
       )}
       <MutationFeedback error={expectedError ? undefined : response.error} />
       <MutationFeedback error={previewExpectedError ? undefined : preview.error} />
-      <MutationFeedback error={logout.error} />
+      <Modal
+        open={switchOpen}
+        title="Switch account"
+        footer={null}
+        onCancel={() => setSwitchOpen(false)}
+        destroyOnHidden
+      >
+        <p className="muted">Sign in with the email that received this invitation.</p>
+        <Form
+          form={switchForm}
+          layout="vertical"
+          onFinish={(values) => switchLogin.mutate(values)}
+          onValuesChange={() => switchLogin.reset()}
+        >
+          <Form.Item
+            label="Email"
+            name="email"
+            rules={[{ required: true, type: 'email', max: 254 }]}
+          >
+            <Input autoComplete="email" />
+          </Form.Item>
+          <Form.Item label="Password" name="password" rules={[{ required: true }]}>
+            <Input.Password autoComplete="current-password" />
+          </Form.Item>
+          <Button type="primary" htmlType="submit" loading={switchLogin.isPending} block>
+            Switch with email
+          </Button>
+        </Form>
+        <MutationFeedback error={switchLogin.error} />
+        <div className="login-divider">
+          <span>or choose a Google account</span>
+        </div>
+        <GoogleSignIn />
+      </Modal>
       {!terminal && canRespond && (
         <Space wrap className="invitation-actions">
           <Button
             type="primary"
             size="large"
             loading={response.isPending && response.variables === true}
-            disabled={response.isPending || logout.isPending}
+            disabled={response.isPending}
             onClick={() => response.mutate(true)}
           >
             Accept invitation
@@ -235,7 +290,7 @@ function InvitationResponse({ token }: { token: string }) {
           <Button
             size="large"
             loading={response.isPending && response.variables === false}
-            disabled={response.isPending || logout.isPending}
+            disabled={response.isPending}
             onClick={() => response.mutate(false)}
           >
             Decline invitation

@@ -86,8 +86,12 @@ test('an invitation survives sign-in and switching to the invited account', asyn
   );
   await expect(page.getByRole('button', { name: 'Accept invitation', exact: true })).toHaveCount(0);
   await page.getByRole('button', { name: 'Switch account', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Sign in to SciGraph' })).toBeVisible();
-  await signIn(page);
+  const dialog = page.getByRole('dialog', { name: 'Switch account' });
+  await expect(dialog).toBeVisible();
+  await dialog.getByLabel('Email', { exact: true }).fill('researcher@demo.scigraph.test');
+  await dialog.getByLabel('Password', { exact: true }).fill('Research123!');
+  await dialog.getByRole('button', { name: 'Switch with email' }).click();
+  await expect(dialog).toHaveCount(0);
   await expect(page).toHaveURL(`/project-invitations/${token}`);
   await expect(page.getByRole('alert')).toHaveCount(0);
   await page.getByRole('button', { name: 'Accept invitation', exact: true }).click();

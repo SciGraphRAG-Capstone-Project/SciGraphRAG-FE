@@ -1,5 +1,6 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { useState, type ReactNode } from 'react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { App, ConfigProvider } from 'antd';
 import { Link, MemoryRouter, Route, Routes } from 'react-router-dom';
@@ -46,9 +47,7 @@ function mount(entry = path) {
     <QueryClientProvider client={client}>
       <ConfigProvider theme={{ token: { motion: false } }}>
         <App>
-          <AuthContext.Provider
-            value={{ user: demoUsers[1], loading: false, refresh: vi.fn(), signedIn: vi.fn() }}
-          >
+          <AuthHarness>
             <MemoryRouter initialEntries={[entry]}>
               <Routes>
                 <Route path="/invitations" element={<Invitations />} />
@@ -60,10 +59,18 @@ function mount(entry = path) {
                 />
               </Routes>
             </MemoryRouter>
-          </AuthContext.Provider>
+          </AuthHarness>
         </App>
       </ConfigProvider>
     </QueryClientProvider>,
+  );
+}
+function AuthHarness({ children }: { children: ReactNode }) {
+  const [user, setUser] = useState(demoUsers[1]);
+  return (
+    <AuthContext.Provider value={{ user, loading: false, refresh: () => {}, signedIn: setUser }}>
+      {children}
+    </AuthContext.Provider>
   );
 }
 describe('F24 / WF11 invitation UX', () => {
@@ -158,20 +165,24 @@ describe('F24 / WF11 invitation UX', () => {
     expect(screen.getByRole('alert')).not.toHaveTextContent('PROJECT_MEMBERSHIP_LOCKED');
     expect(requests).toBe(1);
   });
-  it('switches only the current session and shows logout failures honestly', async () => {
-    server.use(
-      http.post('http://localhost:8080/api/v1/auth/logout', () =>
-        HttpResponse.json({ errorCode: 'INTERNAL_ERROR' }, { status: 500 }),
-      ),
-    );
+  it('switches accounts in place and keeps the invitation open', async () => {
     mount();
+    const oldToken = session.get();
     fireEvent.click(screen.getByRole('button', { name: 'Switch account' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent(
-      'The request could not be completed. Please try again.',
+    const dialog = await screen.findByRole('dialog', { name: 'Switch account' });
+    fireEvent.change(within(dialog).getByLabelText('Email'), {
+      target: { value: demoUsers[2].email },
+    });
+    fireEvent.change(within(dialog).getByLabelText('Password'), {
+      target: { value: 'Research123!' },
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Switch with email' }));
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: 'Switch account' })).not.toBeInTheDocument(),
     );
     expect(session.get()).not.toBeNull();
-    server.resetHandlers();
-    fireEvent.click(screen.getByRole('button', { name: 'Switch account' }));
-    await waitFor(() => expect(session.get()).toBeNull());
+    expect(session.get()).not.toBe(oldToken);
+    expect(screen.getByText(demoUsers[2].email)).toBeVisible();
+    expect(screen.getByRole('heading', { name: /invited to collaborate/i })).toBeVisible();
   });
 });

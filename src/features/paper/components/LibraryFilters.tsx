@@ -9,7 +9,7 @@ type FilterValues = Omit<PaperLibraryFilters, 'hasWarning' | 'publicationYear'> 
 export function LibraryFilters({ onApply }: { onApply: (filters: PaperLibraryFilters) => void }) {
   const [form] = Form.useForm<FilterValues>();
   return (
-    <section className="surface panel" aria-label="Filter paper library">
+    <section className="surface panel library-filters" aria-label="Filter paper library">
       <Form
         name="paper-library-filters"
         form={form}

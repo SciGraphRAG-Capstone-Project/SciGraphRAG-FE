@@ -23,6 +23,8 @@ export function AppProviders({ children }: { children: ReactNode }) {
       bg: palette.bg,
       surface: palette.surface,
       'surface-subtle': palette.subtle,
+      navigation: palette.navigation,
+      topbar: palette.topbar,
       text: palette.text,
       muted: palette.muted,
       border: palette.border,
@@ -110,7 +112,7 @@ export function AppProviders({ children }: { children: ReactNode }) {
                 groupTitleColor: palette.muted,
               },
               Table: {
-                cellPaddingBlock: 18,
+                cellPaddingBlock: 13,
                 headerBg: palette.subtle,
                 borderColor: palette.border,
               },

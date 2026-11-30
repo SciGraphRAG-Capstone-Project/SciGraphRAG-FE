@@ -27,7 +27,6 @@ import { AddPapers } from '@/features/paper/components/AddPapers';
 import { PaperDetail } from '@/features/paper/components/PaperDetail';
 import { PaperContent } from '@/features/paper/components/PaperContent';
 import { GraphBuilds, BuildDetail } from '@/features/job/components/Builds';
-import { ProjectJobs } from '@/features/job/components/ProjectJobs';
 import { ResearchWorkspace } from '@/features/graph/components/ResearchWorkspace';
 import { GraphExplorer } from '@/features/graph/components/GraphExplorer';
 import { Discovery } from '@/features/graph/components/Discovery';
@@ -683,13 +682,10 @@ describe('Paper, job and graph UI', { timeout: 60000 }, () => {
     expect(await screen.findByRole('link', { name: 'Build 1' })).toBeVisible();
     expect(screen.queryByRole('button', { name: /Start Full Build/ })).not.toBeInTheDocument();
   });
-  it('shows build detail and finite job states', async () => {
+  it('shows build detail', async () => {
     mount(<BuildDetail />, { path: `/builds/${fixtureId(70)}`, route: '/builds/:buildId' });
     expect(await screen.findByRole('heading', { name: 'Graph build 1' })).toBeVisible();
     expect(screen.getByRole('link', { name: 'Explore active graph' })).toBeVisible();
-    cleanup();
-    mount(<ProjectJobs />);
-    expect(await screen.findByText('Full graph build')).toBeVisible();
   });
   it('lets the Owner switch a completed historical graph build back to active', async () => {
     const historical = {

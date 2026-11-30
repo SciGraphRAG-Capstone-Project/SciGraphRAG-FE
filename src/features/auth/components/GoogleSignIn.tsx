@@ -131,6 +131,7 @@ export function GoogleSignIn({ link = false }: { link?: boolean }) {
     <div className="page-stack">
       {!ready && <span role="status">Loading Google sign-in…</span>}
       <div
+        className="google-button-host"
         ref={element}
         aria-label={link ? 'Link Google account' : 'Google sign-in'}
         inert={signIn.isPending || auth.loading}

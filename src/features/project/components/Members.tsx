@@ -261,14 +261,14 @@ export function ProjectMembers() {
           columns={[
             {
               title: 'Member',
-              render: (_, member) => member.userDisplayName || member.userEmail || member.userId,
+              render: (_, member) => member.userDisplayName || member.userEmail || 'Project member',
             },
             {
               title: 'Role',
               render: (_, member) =>
                 editable && member.role !== 'OWNER' ? (
                   <Select
-                    aria-label={`Role for ${member.userDisplayName || member.userId}`}
+                    aria-label={`Role for ${member.userDisplayName || member.userEmail || 'Project member'}`}
                     value={member.role}
                     disabled={
                       action.isPending || pendingTransfer.data?.targetMemberId === member.id

@@ -299,7 +299,9 @@ export function BuildDetail() {
                 {
                   key: 'config',
                   label: 'Pipeline configuration',
-                  children: build.data.pipelineConfigId || 'Recorded by the server',
+                  children: build.data.pipelineConfigId
+                    ? 'Recorded for this build'
+                    : 'Recorded by the server',
                 },
                 {
                   key: 'started',

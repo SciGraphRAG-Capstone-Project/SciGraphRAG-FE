@@ -113,7 +113,7 @@ export function CurationRequests() {
                     {item.context.assertion ??
                       item.context.entityName ??
                       item.context.relationName ??
-                      item.targetId}
+                      'Scientific graph item'}
                   </div>
                 </div>
               ),

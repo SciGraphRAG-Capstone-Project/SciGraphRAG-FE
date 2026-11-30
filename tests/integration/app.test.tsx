@@ -127,7 +127,6 @@ describe('application wiring and session isolation', { timeout: 90000 }, () => {
         [`${project}/papers/${fixtureId(31)}`, 'Synthetic scientific source 1'],
         [`${project}/builds`, 'Graph builds'],
         [`${project}/builds/${fixtureId(70)}`, 'Graph build 1'],
-        [`${project}/jobs`, 'Project jobs'],
         [`${project}/graph`, 'Graph explorer'],
         [`${project}/workspace`, 'Research workspace'],
         [`${project}/discovery`, 'Hidden connections'],
@@ -366,7 +365,6 @@ describe('application wiring and session isolation', { timeout: 90000 }, () => {
         `papers/${fixtureId(31)}`,
         'builds',
         `builds/${fixtureId(70)}`,
-        'jobs',
         'graph',
         'workspace',
         'discovery',
@@ -418,7 +416,7 @@ describe('application wiring and session isolation', { timeout: 90000 }, () => {
         member(user, role === 'researcher' ? 'RESEARCHER' : 'CURATOR', draft.project.id),
       );
       await mount(role);
-      await route(`/projects/${draft.project.id}/jobs`, 'Project setup required');
+      await route(`/projects/${draft.project.id}/papers`, 'Project setup required');
       expect(screen.getByRole('alert')).toHaveTextContent('Ask your Project Owner');
       expect(screen.queryByRole('button', { name: 'Activate project' })).not.toBeInTheDocument();
       await route(`/projects/${draft.project.id}/members`, 'Members & permissions');
@@ -463,8 +461,8 @@ describe('application wiring and session isolation', { timeout: 90000 }, () => {
     );
     await route('/admin/domains', 'Scientific domain catalog');
     expect(await screen.findByText('Computer Science')).toBeVisible();
-    await route('/admin/monitor', 'Visible processing jobs');
-    fireEvent.click(screen.getByRole('button', { name: 'Refresh jobs' }));
+    await route('/admin', 'System dashboard');
+    expect(await screen.findByText('Research domains')).toBeVisible();
   });
   it('denies direct permission and session escalation when the server rejects access', async () => {
     await mount('researcher');

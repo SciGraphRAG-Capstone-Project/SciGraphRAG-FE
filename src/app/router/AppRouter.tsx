@@ -30,8 +30,6 @@ const PaperDetail = lazy(() =>
 );
 const Builds = lazy(() => import('@/features/job').then((m) => ({ default: m.GraphBuilds })));
 const BuildDetail = lazy(() => import('@/features/job').then((m) => ({ default: m.BuildDetail })));
-const Jobs = lazy(() => import('@/features/job').then((m) => ({ default: m.ProjectJobs })));
-const Monitor = lazy(() => import('@/features/job').then((m) => ({ default: m.JobList })));
 const Graph = lazy(() => import('@/features/graph').then((m) => ({ default: m.GraphExplorer })));
 const Workspace = lazy(() =>
   import('@/features/graph').then((m) => ({ default: m.ResearchWorkspace })),
@@ -53,6 +51,9 @@ const Ontology = lazy(() =>
   import('@/features/admin').then((m) => ({ default: m.DomainOntology })),
 );
 const Audit = lazy(() => import('@/features/admin').then((m) => ({ default: m.AuditLog })));
+const AdminDashboard = lazy(() =>
+  import('@/features/admin').then((m) => ({ default: m.AdminDashboard })),
+);
 const NotFound = lazy(() => import('@/pages/NotFound'));
 function PendingExport() {
   return (
@@ -116,14 +117,7 @@ export function AppRouter() {
               </ProjectAccess>
             }
           />
-          <Route
-            path="jobs"
-            element={
-              <ProjectAccess permission="PROJECT_VIEW">
-                <Jobs />
-              </ProjectAccess>
-            }
-          />
+          <Route path="jobs" element={<Navigate to=".." replace />} />
           <Route
             path="graph"
             element={
@@ -178,6 +172,14 @@ export function AppRouter() {
         <Route path="invitations" element={<Invitations />} />
         <Route path="project-invitations/:invitationToken" element={<Invitations />} />
         <Route
+          path="admin"
+          element={
+            <RequireAdmin>
+              <AdminDashboard />
+            </RequireAdmin>
+          }
+        />
+        <Route
           path="admin/users"
           element={
             <RequireAdmin>
@@ -209,14 +211,7 @@ export function AppRouter() {
             </RequireAdmin>
           }
         />
-        <Route
-          path="admin/monitor"
-          element={
-            <RequireAdmin>
-              <Monitor />
-            </RequireAdmin>
-          }
-        />
+        <Route path="admin/monitor" element={<Navigate to="/admin" replace />} />
         {['workspace', 'papers', 'graph', 'saved', 'builds', 'jobs', 'curation', 'discovery'].map(
           (path) => (
             <Route key={path} path={path} element={<Navigate to="/projects" replace />} />
