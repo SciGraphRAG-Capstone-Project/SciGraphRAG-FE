@@ -1,5 +1,5 @@
 import { MailOutlined, CheckCircleOutlined, SafetyOutlined } from '@ant-design/icons';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Alert, Button, Form, Input, Space } from 'antd';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { authApi, useAuth } from '@/features/auth';
@@ -64,16 +64,23 @@ function InvitationResponse({ token }: { token: string }) {
   const client = useQueryClient();
   const navigate = useNavigate();
   const { user } = useAuth();
+  const preview = useQuery({
+    queryKey: projectKeys.invitationPreview(token),
+    queryFn: () => projectApi.invitationPreview(token),
+    retry: false,
+  });
   const response = useMutation({
     mutationFn: (accept: boolean) => projectApi.respond(token, accept),
     onSuccess: async (member) => {
       await client.invalidateQueries({ queryKey: projectKeys.all });
+      await client.invalidateQueries({ queryKey: projectKeys.invitationPreview(token) });
       if (member)
         await client.invalidateQueries({ queryKey: projectKeys.detail(member.projectId) });
     },
   });
   const logout = useMutation({ mutationFn: () => authApi.logout(false) });
   const error = response.error instanceof ApiError ? response.error : undefined;
+  const previewError = preview.error instanceof ApiError ? preview.error : undefined;
   const terminal =
     error && ['INVITATION_EXPIRED', 'INVITATION_INVALID_OR_USED'].includes(error.code);
   const expectedError =
@@ -126,10 +133,56 @@ function InvitationResponse({ token }: { token: string }) {
       </div>
     );
   }
+  const invitationStatus = preview.data?.status;
+  const canRespond = invitationStatus === 'PENDING';
+  const unavailable =
+    invitationStatus === 'EXPIRED'
+      ? {
+          title: 'This invitation has expired',
+          description: 'Ask the Project Owner to send you a new invitation.',
+        }
+      : invitationStatus && invitationStatus !== 'PENDING'
+        ? {
+            title: `This invitation was ${displayLabel(invitationStatus).toLowerCase()}`,
+            description:
+              invitationStatus === 'ACCEPTED'
+                ? 'This invitation has already been accepted. Open your projects to continue.'
+                : 'This invitation can no longer be used. Ask the Project Owner for a new one if needed.',
+          }
+        : undefined;
+  const previewExpectedError =
+    previewError?.code === 'INVITATION_EMAIL_MISMATCH'
+      ? {
+          title: 'Use the account that received this invitation',
+          description:
+            'This invitation belongs to a different email address. Switch accounts and sign in with the invited email.',
+        }
+      : previewError?.code === 'INVITATION_INVALID_OR_USED'
+        ? {
+            title: 'This invitation is no longer available',
+            description: 'Check the link or ask the Project Owner to send you a new invitation.',
+          }
+        : undefined;
   return (
     <>
-      <h2>You’re invited to collaborate</h2>
-      <p className="muted">Accept to join the Project with the role assigned by its Owner.</p>
+      <h2>
+        {preview.data
+          ? `You’re invited to collaborate on ${preview.data.projectName}`
+          : 'You’re invited to collaborate'}
+      </h2>
+      {preview.isPending ? (
+        <p className="muted">Loading invitation details…</p>
+      ) : preview.data ? (
+        <p className="muted">
+          Join as <strong>{displayLabel(preview.data.role)}</strong>. This invitation expires{' '}
+          <time dateTime={preview.data.expiresAt}>
+            {new Date(preview.data.expiresAt).toLocaleString()}
+          </time>
+          .
+        </p>
+      ) : (
+        <p className="muted">Review this invitation before responding.</p>
+      )}
       <div className="invitation-account">
         <SafetyOutlined aria-hidden />
         <div>
@@ -157,9 +210,18 @@ function InvitationResponse({ token }: { token: string }) {
           description={expectedError.description}
         />
       )}
+      {(unavailable || previewExpectedError) && (
+        <Alert
+          type="error"
+          showIcon
+          title={(unavailable ?? previewExpectedError)?.title}
+          description={(unavailable ?? previewExpectedError)?.description}
+        />
+      )}
       <MutationFeedback error={expectedError ? undefined : response.error} />
+      <MutationFeedback error={previewExpectedError ? undefined : preview.error} />
       <MutationFeedback error={logout.error} />
-      {!terminal && (
+      {!terminal && canRespond && (
         <Space wrap className="invitation-actions">
           <Button
             type="primary"

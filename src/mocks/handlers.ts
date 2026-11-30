@@ -321,6 +321,24 @@ export const handlers = [
           size,
         ),
       );
+    const invitationPreviewMatch = path.match(/^\/api\/v1\/project-invitations\/([^/]+)$/);
+    if (invitationPreviewMatch && method === 'GET') {
+      const invite = db.invitations.find((item) => item.token === invitationPreviewMatch[1]);
+      if (!invite) return fail(request, 409, 'INVITATION_INVALID_OR_USED');
+      if (invite.email !== db.user.email) return fail(request, 403, 'INVITATION_EMAIL_MISMATCH');
+      const target = db.projects.find((item) => item.project.id === invite.projectId);
+      if (!target) return fail(request, 409, 'INVITATION_INVALID_OR_USED');
+      return ok({
+        projectId: target.project.id,
+        projectName: target.project.name,
+        role: invite.role,
+        status:
+          invite.status === 'PENDING' && Date.parse(invite.expiresAt) <= Date.now()
+            ? 'EXPIRED'
+            : invite.status,
+        expiresAt: invite.expiresAt,
+      });
+    }
     const invitationMatch = path.match(
       /^\/api\/v1\/project-invitations\/([^/]+)\/(accept|decline)$/,
     );
