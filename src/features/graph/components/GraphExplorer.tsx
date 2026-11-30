@@ -34,7 +34,7 @@ function ProjectGraphExplorer() {
   const [searchParams] = useSearchParams();
   const requestedBuildId = searchParams.get('buildId') || undefined;
   const screens = Grid.useBreakpoint();
-  const compact = screens.lg === false;
+  const compact = screens.xl === false;
   const workbench = useRef<HTMLDivElement>(null);
   const inspectorTrigger = useRef<HTMLElement | null>(null);
   const [form] = Form.useForm<{ text?: string }>();
@@ -85,7 +85,7 @@ function ProjectGraphExplorer() {
   function selectFromList(kind: 'entities' | 'relations', id: string, trigger: HTMLElement) {
     inspectorTrigger.current = trigger;
     setSelection({ kind, id });
-    if (!compact)
+    if (!compact && !window.matchMedia('(min-width: 1280px) and (min-height: 900px)').matches)
       workbench.current?.scrollIntoView?.({
         block: 'start',
         behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
@@ -366,14 +366,9 @@ function ProjectGraphExplorer() {
                   )}
                   <p className="small muted">
                     {graph.nodes.length} entities · {graph.edges.length} relations loaded
+                    {isOverview ? ' · Up to 500 entities shown' : ''}
                     {entityType || relationStatus !== 'ALL' ? ' · Filters apply to this view' : ''}
                   </p>
-                  {isOverview && (
-                    <p className="small muted">
-                      All entities from the active graph, up to the 500-entity safety limit. Select
-                      one to explore its sources.
-                    </p>
-                  )}
                 </div>
                 {!query.data.readOnly && (
                   <Space wrap>

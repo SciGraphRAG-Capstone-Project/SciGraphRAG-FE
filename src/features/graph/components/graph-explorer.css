@@ -16,7 +16,10 @@
   display: flex;
   align-items: flex-start;
   gap: 12px;
-  padding: 18px 20px;
+  padding: 10px 16px;
+  position: sticky;
+  top: 72px;
+  z-index: 10;
 }
 .graph-search-bar .ant-form-item {
   flex: 1;
@@ -38,7 +41,7 @@
   justify-content: space-between;
   align-items: center;
   gap: 16px;
-  padding: 16px 20px;
+  padding: 10px 16px;
   border-bottom: 1px solid var(--border);
 }
 .graph-filter-bar p {
@@ -182,9 +185,9 @@
   background: var(--surface);
 }
 .graph-stage-toolbar {
-  padding: 16px 20px;
+  padding: 10px 16px;
   border-bottom: 1px solid var(--border);
-  min-height: 72px;
+  min-height: 58px;
 }
 .graph-stage-toolbar h2 {
   margin: 0 0 4px;
@@ -227,6 +230,40 @@
   color: #d3e1dc;
   text-shadow: 0 1px 4px #07100f;
 }
+.graph-3d-status-key {
+  position: absolute;
+  right: 16px;
+  bottom: 18px;
+  z-index: 1;
+  display: flex;
+  gap: 14px;
+  padding: 9px 12px;
+  border: 1px solid #4c685d;
+  border-radius: 9px;
+  background: #1c302bee;
+  color: #d3e1dc;
+  font-size: 11px;
+  pointer-events: none;
+}
+.graph-3d-status-key span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.graph-3d-status-line {
+  display: inline-block;
+  width: 14px;
+  border-top: 2px solid;
+}
+.graph-3d-status-line.accepted {
+  border-color: #78b69e;
+}
+.graph-3d-status-line.needs-review {
+  border-color: #d3ad6c;
+}
+.graph-3d-status-line.inactive {
+  border-color: #78837f;
+}
 .graph-map-3d .graph-viewport-tools {
   background: #1c302b;
   border-color: #4c685d;
@@ -234,6 +271,22 @@
 }
 .graph-map-3d .graph-viewport-tools .ant-select {
   min-width: 140px;
+}
+.graph-map-3d .graph-viewport-tools .ant-btn,
+.graph-map-3d .graph-viewport-tools .ant-select {
+  background: #29463d;
+  border-color: #547367;
+  color: #f2fbf6;
+  box-shadow: none;
+}
+.graph-map-3d .graph-viewport-tools .ant-btn:hover,
+.graph-map-3d .graph-viewport-tools .ant-select:hover {
+  background: #34564a;
+  border-color: #89bda8;
+  color: #fff;
+}
+.graph-map-3d .graph-viewport-tools .ant-select-suffix {
+  color: #d3e1dc;
 }
 .graph-map-3d .graph-viewport-tools .graph-group-select {
   width: 240px;
@@ -326,6 +379,92 @@
   border-left: 1px solid var(--border);
   scrollbar-width: thin;
   overflow-wrap: anywhere;
+}
+
+@media (max-width: 1599px) {
+  .graph-3d-status-key {
+    display: none;
+  }
+}
+
+@media (min-width: 1280px) and (min-height: 900px) {
+  .app-body:has(.graph-explorer) {
+    height: 100dvh;
+    min-height: 0;
+    overflow: hidden;
+  }
+  .app-body:has(.graph-explorer) #main-content {
+    display: flex;
+    flex: 1 1 0;
+    min-height: 0;
+    overflow: hidden;
+    padding-block: 16px;
+  }
+  .app-body:has(.graph-explorer) .app-footer {
+    display: none;
+  }
+  #main-content > .page-stack:has(.graph-explorer) {
+    flex: 1 1 0;
+    min-height: 0;
+    overflow: hidden;
+  }
+  #main-content > .page-stack > .graph-explorer {
+    flex: 1 1 0;
+    min-height: 0;
+    overflow-y: auto;
+    gap: 12px;
+  }
+  .graph-explorer .graph-search-bar {
+    top: 0;
+    flex: 0 0 auto;
+  }
+  .graph-explorer .graph-workspace {
+    display: flex;
+    flex-direction: column;
+    flex: 1 0 340px;
+    min-height: 340px;
+  }
+  .graph-workspace .graph-filter-bar {
+    flex: 0 0 auto;
+  }
+  .graph-workspace .graph-workbench {
+    flex: 1 1 0;
+    min-height: 0;
+  }
+  .graph-explorer .graph-workspace.has-inspector .graph-workbench {
+    grid-template-columns: 180px minmax(0, 1fr) minmax(250px, 280px);
+    grid-template-areas: 'items canvas inspector';
+  }
+  .graph-workspace .graph-navigator,
+  .graph-workspace .graph-stage {
+    min-height: 0;
+  }
+  .graph-workspace .graph-navigator {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .graph-explorer .graph-workspace.has-inspector .graph-navigator {
+    border-top: 0;
+    border-right: 1px solid var(--border);
+  }
+  .graph-workspace .graph-navigator-scroll {
+    flex: 1 1 0;
+    min-height: 0;
+    max-height: none;
+  }
+  .graph-workspace .graph-map {
+    min-height: 0;
+  }
+  .graph-workspace .graph-stage .live-graph-canvas {
+    height: 100%;
+    min-height: 0;
+  }
+  .graph-workspace .graph-inspector {
+    min-height: 0;
+    max-height: none;
+    overflow-y: auto;
+  }
 }
 .graph-inspector h2 {
   font-size: 21px;

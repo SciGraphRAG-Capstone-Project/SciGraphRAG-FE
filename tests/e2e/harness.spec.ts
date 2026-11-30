@@ -146,6 +146,10 @@ test('graph filters, layout and source inspection stay synchronized without extr
   await expect(page.getByRole('complementary', { name: 'Source inspector' })).toHaveCount(0);
   const initialCanvas = await page.locator('.live-graph-canvas').boundingBox();
   expect(initialCanvas?.width).toBeGreaterThan(700);
+  expect(initialCanvas?.height).toBeGreaterThan(300);
+  const searchBox = await page.getByLabel('Find entity').boundingBox();
+  expect(searchBox?.y).toBeGreaterThanOrEqual(0);
+  expect((initialCanvas?.y ?? 0) + (initialCanvas?.height ?? 0)).toBeLessThanOrEqual(1080);
   await page.getByRole('button', { name: 'Hypothesis C', exact: true }).click();
   await expect(
     page.getByRole('heading', { name: 'Evidence and independent assertions' }),
@@ -154,6 +158,8 @@ test('graph filters, layout and source inspection stay synchronized without extr
   await expect(graph.locator('canvas').first()).toBeVisible();
   await graph.getByText('3D', { exact: true }).click();
   await expect(graph.locator('.live-graph-canvas-3d')).toBeVisible();
+  const canvas3d = await graph.locator('.live-graph-canvas-3d').boundingBox();
+  expect(canvas3d?.height).toBeGreaterThan(300);
   const webgl = await page.evaluate(() => {
     const canvas = document.createElement('canvas');
     return Boolean(canvas.getContext('webgl2') || canvas.getContext('webgl'));
