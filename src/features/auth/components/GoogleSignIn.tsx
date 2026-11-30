@@ -1,12 +1,22 @@
 import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { Alert, Button } from 'antd';
+import { Alert, Button, Form, Input, Modal } from 'antd';
 import { ApiError, session } from '@/shared/api/client';
 import { MutationFeedback } from '@/shared/components/MutationFeedback';
 import { authApi } from '../api';
 import { useAuth } from '../model/auth-context';
 import { googleConnection } from '../model/google-connection';
-import { loadGoogleIdentity, mountGoogleButton } from '../model/google-identity';
+import {
+  googleEmailFromCredential,
+  loadGoogleIdentity,
+  mountGoogleButton,
+} from '../model/google-identity';
+
+interface LinkConfirmation {
+  credential: string;
+  email?: string;
+}
+
 export function GoogleSignIn({ link = false }: { link?: boolean }) {
   const clientId = import.meta.env.VITE_GOOGLE_CLIENT_ID?.trim();
   const element = useRef<HTMLDivElement>(null);
@@ -17,6 +27,24 @@ export function GoogleSignIn({ link = false }: { link?: boolean }) {
   const [failed, setFailed] = useState(false);
   const [ready, setReady] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  const [linkConfirmation, setLinkConfirmation] = useState<LinkConfirmation>();
+  const [linkForm] = Form.useForm<{ email: string; password: string }>();
+  const confirmLink = useMutation({
+    mutationFn: async (input: { email: string; password: string }) => {
+      if (!linkConfirmation) throw new ApiError('SESSION_CHANGED', 401);
+      const signedIn = await authApi.login(input);
+      const user = await authApi.linkGoogle(linkConfirmation.credential);
+      if (user.id !== signedIn.id) throw new ApiError('SESSION_CHANGED', 401);
+      return user;
+    },
+    onSuccess: (user) => {
+      googleConnection.confirm(session.identityVersion());
+      auth.signedIn(user);
+      linkForm.resetFields();
+      setLinkConfirmation(undefined);
+      signIn.reset();
+    },
+  });
   const signIn = useMutation({
     mutationFn: async (credential: string) => {
       if (!link) return authApi.google(credential);
@@ -30,6 +58,18 @@ export function GoogleSignIn({ link = false }: { link?: boolean }) {
         googleConnection.confirm(identityVersion);
         client.setQueryData(['account'], user);
       } else auth.signedIn(user);
+    },
+    onError: (error, credential) => {
+      if (
+        !link &&
+        error instanceof ApiError &&
+        error.status === 409 &&
+        error.code === 'GOOGLE_LINK_REQUIRED'
+      ) {
+        const email = googleEmailFromCredential(credential);
+        setLinkConfirmation({ credential, email });
+        linkForm.setFieldsValue({ email });
+      }
     },
     onSettled: () => {
       busy.current = false;
@@ -96,7 +136,7 @@ export function GoogleSignIn({ link = false }: { link?: boolean }) {
         inert={signIn.isPending || auth.loading}
       />
       <MutationFeedback
-        error={signIn.error}
+        error={linkConfirmation ? undefined : signIn.error}
         errorTitle={
           signIn.error instanceof ApiError &&
           signIn.error.status === 401 &&
@@ -110,6 +150,56 @@ export function GoogleSignIn({ link = false }: { link?: boolean }) {
           link && signIn.isSuccess && 'Google account linked. You can now sign in with Google.'
         }
       />
+      <Modal
+        open={Boolean(linkConfirmation)}
+        title="Link Google to your existing account"
+        okText="Sign in and link Google"
+        confirmLoading={confirmLink.isPending}
+        onOk={() => linkForm.submit()}
+        onCancel={() => {
+          confirmLink.reset();
+          signIn.reset();
+          linkForm.resetFields();
+          setLinkConfirmation(undefined);
+        }}
+        destroyOnHidden
+      >
+        <p>
+          This email already has a SciGraph account. Enter its password to confirm that the account
+          belongs to you. Google will be linked after sign-in.
+        </p>
+        <Form
+          name="google-account-link"
+          form={linkForm}
+          layout="vertical"
+          onFinish={(values) => confirmLink.mutate(values)}
+        >
+          <Form.Item
+            label="Account email"
+            name="email"
+            rules={[{ required: true, type: 'email', max: 254 }]}
+          >
+            <Input autoComplete="email" readOnly={Boolean(linkConfirmation?.email)} />
+          </Form.Item>
+          <Form.Item
+            label="Current password"
+            name="password"
+            rules={[{ required: true, max: 128 }]}
+          >
+            <Input.Password autoComplete="current-password" />
+          </Form.Item>
+        </Form>
+        <MutationFeedback
+          error={confirmLink.error}
+          errorTitle={
+            confirmLink.error instanceof ApiError &&
+            confirmLink.error.status === 401 &&
+            confirmLink.error.code === 'INVALID_CREDENTIALS'
+              ? 'Email or password is incorrect.'
+              : undefined
+          }
+        />
+      </Modal>
     </div>
   );
 }

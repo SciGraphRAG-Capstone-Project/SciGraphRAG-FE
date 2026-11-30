@@ -1,5 +1,5 @@
 import type { Batch, ProcessingVersion, ProjectPaper } from '@/entities/paper/types';
-import type { Invitation, Membership, Project } from '@/entities/project/types';
+import type { Invitation, Membership, OwnershipTransfer, Project } from '@/entities/project/types';
 import type { User } from '@/shared/api/types';
 import type { GraphBuild } from '@/features/job/types';
 import type { FindingResultType } from '@/features/findings/types';
@@ -96,6 +96,7 @@ function initial() {
     curationRequests: [] as CurationRequest[],
     builds: [structuredClone(buildFixture)] as GraphBuild[],
     invitations: [] as (Invitation & { token: string })[],
+    ownershipTransfers: [] as OwnershipTransfer[],
     batches: [] as Batch[],
     idempotency: new Map<string, { fingerprint: string; body: unknown; status: number }>(),
     verified: new Set(demoUsers.map((user) => user.email)),

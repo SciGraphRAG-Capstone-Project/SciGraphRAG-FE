@@ -76,10 +76,14 @@ test('a private Draft activates, locks its domain and restores its recorded Arch
   await dialog.getByRole('button', { name: 'Close', exact: true }).click();
   await page.getByRole('button', { name: 'Archive project', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Unarchive project', exact: true })).toBeVisible();
+  const createdProjectPath = new URL(page.url()).pathname;
   await page.getByRole('button', { name: 'Move to Recycle Bin', exact: true }).click();
   await dialog.getByRole('button', { name: 'Confirm', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Restore project', exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'Restore project', exact: true }).click();
+  await expect(page).toHaveURL('/trash');
+  await page.getByRole('button', { name: 'Restore', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Restore project', exact: true }).click();
+  await route(page, createdProjectPath);
+  await page.getByText('Project settings', { exact: true }).click();
   await expect(page.getByRole('button', { name: 'Unarchive project', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Archive project', exact: true })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Edit project', exact: true })).toHaveCount(0);
@@ -660,7 +664,6 @@ test('Admin manages a Domain and its immutable ontology release', async ({ page 
   await page.getByRole('button', { name: 'New domain' }).click();
   const dialog = page.getByRole('dialog');
   await dialog.getByLabel('Domain name', { exact: true }).fill('Biomedical Research');
-  await dialog.getByLabel('Domain code', { exact: true }).fill('BIOMEDICAL');
   await dialog.getByRole('button', { name: 'Create domain', exact: true }).click();
   const row = page.getByRole('row').filter({ hasText: 'Biomedical Research' });
   await expect(row).toContainText('Draft');
@@ -670,18 +673,28 @@ test('Admin manages a Domain and its immutable ontology release', async ({ page 
   await expect(dialog).toHaveCount(0);
   await expect(page.locator('.ant-message-notice')).toHaveCount(0);
   await page.screenshot({ path: 'artifacts/admin-ui/domains-desktop.png', fullPage: true });
-  await row.getByRole('link', { name: 'Manage ontology' }).click();
+  await row.getByRole('button', { name: 'Manage ontology' }).click();
   await expect(page.getByRole('heading', { name: 'Domain ontology', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'New draft' }).click();
   await dialog.getByLabel('Release version', { exact: true }).fill('1.0');
   await dialog.getByRole('button', { name: 'Add entity type' }).click();
-  await dialog.getByLabel('Entity 1 code', { exact: true }).fill('METHOD');
   await dialog.getByLabel('Entity 1 name', { exact: true }).fill('Research method');
   await dialog.getByRole('button', { name: 'Add relation type' }).click();
-  await dialog.getByLabel('Relation 1 code', { exact: true }).fill('USES');
   await dialog.getByLabel('Relation 1 name', { exact: true }).fill('Uses');
   await dialog.getByRole('button', { name: 'Create draft', exact: true }).click();
   await expect(dialog).toHaveCount(0);
+  await page.getByRole('button', { name: 'Import CSV' }).click();
+  await dialog.getByLabel('Choose CSV file').setInputFiles({
+    name: 'types.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from(
+      'type,name,description\nENTITY,Dataset,Research data\nRELATION,Measures,Measurement',
+    ),
+  });
+  await expect(dialog.getByText('types.csv: 1 entity types and 1 relation types')).toBeVisible();
+  await dialog.getByRole('button', { name: 'Import 2 types' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByText('DATASET', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Publish release' }).click();
   await dialog.getByRole('button', { name: 'OK', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Deactivate release' })).toBeVisible();

@@ -5,12 +5,14 @@ export function RemoteState({
   pending,
   error,
   errorTitle,
+  showErrorDetails = true,
   retry,
   children,
 }: {
   pending?: boolean;
   error?: unknown;
   errorTitle?: string;
+  showErrorDetails?: boolean;
   retry?: () => void;
   children?: ReactNode;
 }) {
@@ -30,7 +32,7 @@ export function RemoteState({
           errorTitle ?? (error instanceof ApiError ? error.message : 'Unable to load this view.')
         }
         description={
-          error instanceof ApiError ? (
+          showErrorDetails && error instanceof ApiError ? (
             <span>
               {error.code}
               {error.correlationId && <> · Reference {error.correlationId}</>}

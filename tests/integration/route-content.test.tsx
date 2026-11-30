@@ -39,6 +39,7 @@ function QueryScreen() {
 test('route titles match current Project routes and unavailable pages', () => {
   for (const [path, title] of Object.entries({
     '/projects': 'Research projects',
+    '/trash': 'Trash',
     '/projects/id': 'Project overview',
     '/projects/id/papers/id': 'Paper details',
     '/projects/id/builds/id': 'Build details',

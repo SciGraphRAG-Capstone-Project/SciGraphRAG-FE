@@ -117,12 +117,18 @@ test('real browser creates, edits, inspects members, recycles and restores its o
       page.getByRole('dialog').getByRole('button', { name: 'Confirm', exact: true }).click(),
     ]);
     expect(recycled.status()).toBe(200);
+    await expect(page).toHaveURL('/trash');
     const [restored] = await Promise.all([
       responseFor('POST', `projects/${projectId}/restore`),
-      page.getByRole('button', { name: 'Restore project', exact: true }).click(),
+      page.getByRole('button', { name: 'Restore', exact: true }).click(),
+      page
+        .getByRole('dialog')
+        .getByRole('button', { name: 'Restore project', exact: true })
+        .click(),
     ]);
     expect(restored.status()).toBe(200);
     expect((await restored.json()).data.status).toBe('DRAFT');
+    await expect(page.getByText(name, { exact: true })).toHaveCount(0);
   } finally {
     // Cleanup is restricted to the unique Project created by this test.
     try {

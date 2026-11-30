@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, App, Button, Card, Empty, Form, Input, Space, Table } from 'antd';
+import { Alert, App, Button, Card, Empty, Space, Table, Typography } from 'antd';
 import { ArrowLeftOutlined, PlusOutlined } from '@ant-design/icons';
 import { flattenDomains } from '@/shared/api/types';
 import { ApiError } from '@/shared/api/client';
@@ -12,6 +12,7 @@ import { useConfirmMutation } from '@/shared/hooks/useConfirmMutation';
 import { adminApi, adminKeys } from '../api';
 import type { DomainOntology as Ontology, OntologyType } from '../types';
 import { OntologyForm } from './OntologyForm';
+import { OntologyImport } from './OntologyImport';
 
 export function DomainOntology() {
   const { domainId = '' } = useParams();
@@ -19,16 +20,18 @@ export function DomainOntology() {
   const { message } = App.useApp();
   const confirm = useConfirmMutation();
   const [version, setVersion] = useState<string>();
-  const [lookup] = Form.useForm<{ version: string }>();
   const [editor, setEditor] = useState<Ontology | 'new'>();
+  const [importVersion, setImportVersion] = useState<string>();
   const domains = useQuery({ queryKey: adminKeys.domains, queryFn: adminApi.domains });
   const releases = useQuery({
     queryKey: [...adminKeys.ontology(domainId), { list: true }],
     queryFn: () => adminApi.releases(domainId),
   });
+  const selectedVersion = version ?? releases.data?.[0]?.releaseVersion;
   const query = useQuery({
-    queryKey: [...adminKeys.ontology(domainId), version],
-    queryFn: () => adminApi.ontology(domainId, version),
+    queryKey: [...adminKeys.ontology(domainId), selectedVersion],
+    queryFn: () => adminApi.ontology(domainId, selectedVersion),
+    enabled: Boolean(selectedVersion),
     retry: false,
   });
   const ontology = query.data;
@@ -47,7 +50,6 @@ export function DomainOntology() {
     onSuccess: async (_result, action) => {
       if (action === 'delete') {
         setVersion(undefined);
-        lookup.resetFields();
       }
       void message.success(action === 'delete' ? 'Draft deleted.' : 'Ontology release updated.');
       await invalidate();
@@ -66,10 +68,12 @@ export function DomainOntology() {
       title,
       content:
         action === 'publish'
-          ? 'The entity and relation definitions become immutable. Create a new release for future changes.'
+          ? 'The entity and relation definitions become immutable. Any currently published release becomes inactive.'
           : action === 'delete'
             ? 'This removes the unpublished draft and its type definitions.'
-            : 'The release definitions and scientific history are preserved.',
+            : action === 'PUBLISHED'
+              ? 'This release becomes the only published ontology. The currently published release becomes inactive.'
+              : 'The release definitions and scientific history are preserved.',
       okButtonProps: { danger: action === 'delete' },
       onOk: () => operation.mutateAsync(action),
     });
@@ -98,7 +102,12 @@ export function DomainOntology() {
           </Button>
         }
       />
-      <Card title="Release history">
+      <Card
+        title="Ontology releases"
+        extra={
+          <Typography.Text type="secondary">Select a version to view its details</Typography.Text>
+        }
+      >
         <RemoteState
           pending={releases.isPending}
           error={releases.error}
@@ -111,18 +120,29 @@ export function DomainOntology() {
             dataSource={releases.data ?? []}
             pagination={{ pageSize: 10, showSizeChanger: false }}
             locale={{ emptyText: 'No ontology releases yet.' }}
+            onRow={(release) => ({
+              onClick: () => setVersion(release.releaseVersion),
+              onKeyDown: (event) => {
+                if (event.key === 'Enter' || event.key === ' ') {
+                  event.preventDefault();
+                  setVersion(release.releaseVersion);
+                }
+              },
+              tabIndex: 0,
+              role: 'button',
+              'aria-label': `View release ${release.releaseVersion}`,
+              'aria-current': release.releaseVersion === selectedVersion ? 'true' : undefined,
+              style: { cursor: 'pointer' },
+            })}
+            rowClassName={(release) =>
+              release.releaseVersion === selectedVersion ? 'ant-table-row-selected' : ''
+            }
             columns={[
               {
                 title: 'Version',
                 dataIndex: 'releaseVersion',
                 render: (value: string) => (
-                  <Button
-                    type="link"
-                    onClick={() => {
-                      setVersion(value);
-                      lookup.setFieldsValue({ version: value });
-                    }}
-                  >
+                  <Button type="link" onClick={() => setVersion(value)}>
                     {value}
                   </Button>
                 ),
@@ -136,44 +156,17 @@ export function DomainOntology() {
           />
         </RemoteState>
       </Card>
-      <Form
-        form={lookup}
-        layout="inline"
-        className="admin-toolbar surface"
-        onFinish={({ version: value }) => setVersion(value.trim())}
-      >
-        <Form.Item
-          name="version"
-          label="Release version"
-          rules={[{ required: true, whitespace: true, max: 100 }]}
-        >
-          <Input maxLength={100} placeholder="Enter a version" />
-        </Form.Item>
-        <Button htmlType="submit" loading={query.isFetching}>
-          Load release
-        </Button>
-        <Button
-          onClick={() => {
-            if (version === undefined) void query.refetch();
-            else setVersion(undefined);
-            lookup.resetFields();
-          }}
-        >
-          Latest release
-        </Button>
-      </Form>
-      {notFound ? (
+      {!releases.isPending && !releases.error && !selectedVersion ? (
         <div className="surface admin-empty">
-          <Empty
-            description={
-              version
-                ? `Release “${version}” was not found.`
-                : 'No ontology release is available for this domain.'
-            }
-          />
-          <p>Create a draft or load another release version.</p>
+          <Empty description="No ontology release is available for this domain." />
+          <p>Create a draft to define entity and relation types.</p>
         </div>
-      ) : (
+      ) : notFound ? (
+        <div className="surface admin-empty">
+          <Empty description={`Release “${selectedVersion}” is no longer available.`} />
+          <p>Select another release from the list or refresh the release list.</p>
+        </div>
+      ) : selectedVersion ? (
         <RemoteState
           pending={query.isPending}
           error={query.error}
@@ -194,6 +187,12 @@ export function DomainOntology() {
                 <Space wrap>
                   {ontology.releaseStatus === 'DRAFT' ? (
                     <>
+                      <Button
+                        disabled={operation.isPending}
+                        onClick={() => setImportVersion(ontology.releaseVersion)}
+                      >
+                        Import CSV
+                      </Button>
                       <Button disabled={operation.isPending} onClick={() => setEditor(ontology)}>
                         Edit draft
                       </Button>
@@ -228,7 +227,7 @@ export function DomainOntology() {
                   )}
                 </Space>
                 {ontology.releaseStatus !== 'DRAFT' && (
-                  <p className="inline-note">
+                  <p className="inline-note ontology-readonly-note">
                     Published type definitions are read-only. Create a new draft to make changes.
                   </p>
                 )}
@@ -260,7 +259,7 @@ export function DomainOntology() {
             </>
           )}
         </RemoteState>
-      )}
+      ) : null}
       {editor && (
         <OntologyForm
           domainId={domainId}
@@ -269,9 +268,21 @@ export function DomainOntology() {
           saved={async (result) => {
             setEditor(undefined);
             setVersion(result.releaseVersion);
-            lookup.setFieldsValue({ version: result.releaseVersion });
             client.setQueryData([...adminKeys.ontology(domainId), result.releaseVersion], result);
             void message.success('Ontology draft saved.');
+            await invalidate();
+          }}
+        />
+      )}
+      {importVersion && (
+        <OntologyImport
+          domainId={domainId}
+          version={importVersion}
+          close={() => setImportVersion(undefined)}
+          saved={async (result) => {
+            setImportVersion(undefined);
+            client.setQueryData([...adminKeys.ontology(domainId), result.releaseVersion], result);
+            void message.success('Ontology types imported.');
             await invalidate();
           }}
         />

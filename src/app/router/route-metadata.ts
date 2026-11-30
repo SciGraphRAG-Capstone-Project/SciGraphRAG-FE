@@ -8,6 +8,7 @@ export function routeTitle(pathname: string): string {
   const tail = normalized.split('/').at(-1) ?? '';
   const titles: Record<string, string> = {
     projects: 'Research projects',
+    trash: 'Trash',
     members: 'Members & permissions',
     papers: 'Paper library',
     builds: 'Graph builds',

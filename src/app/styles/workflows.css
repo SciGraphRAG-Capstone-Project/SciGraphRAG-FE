@@ -1729,6 +1729,9 @@ summary:focus-visible {
 .admin-domain-table .status-tag {
   white-space: nowrap;
 }
+.ontology-readonly-note {
+  margin-top: 16px;
+}
 .invitation-page .page-heading,
 .invitation-card {
   width: 100%;

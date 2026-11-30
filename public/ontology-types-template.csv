@@ -1,0 +1,3 @@
+type,name,description
+ENTITY,Method,Research method
+RELATION,Uses,Uses a method

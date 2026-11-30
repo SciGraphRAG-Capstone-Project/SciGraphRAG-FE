@@ -8,6 +8,26 @@ import { useServerValidation } from '@/shared/hooks/useServerValidation';
 import { adminApi } from '../api';
 import type { CreateDomainInput } from '../types';
 
+function codeFromName(name: string, domains: Domain[]) {
+  const base =
+    name
+      .normalize('NFKD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[đĐ]/g, 'd')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-|-$/g, '')
+      .slice(0, 100)
+      .replace(/-$/g, '') || 'domain';
+  const used = new Set(flattenDomains(domains).map((item) => item.code.toLowerCase()));
+  if (!used.has(base)) return base;
+  for (let suffix = 2; ; suffix += 1) {
+    const ending = `-${suffix}`;
+    const candidate = `${base.slice(0, 100 - ending.length).replace(/-$/g, '')}${ending}`;
+    if (!used.has(candidate)) return candidate;
+  }
+}
+
 export function DomainForm({
   domain,
   domains,
@@ -19,7 +39,7 @@ export function DomainForm({
   close: () => void;
   saved: () => Promise<void>;
 }) {
-  const [form] = Form.useForm<CreateDomainInput>();
+  const [form] = Form.useForm<Omit<CreateDomainInput, 'code'>>();
   const create = useCommand(adminApi.createDomain, saved);
   const update = useMutation({
     mutationFn: (input: CreateDomainInput) =>
@@ -34,7 +54,6 @@ export function DomainForm({
   });
   const command = domain ? update : create;
   useServerValidation(form, command.error, [
-    'code',
     'name',
     'parentId',
     'description',
@@ -59,7 +78,6 @@ export function DomainForm({
         initialValues={
           domain
             ? {
-                code: domain.code,
                 name: domain.name,
                 description: domain.description,
                 parentId: domain.parentId ?? undefined,
@@ -67,7 +85,13 @@ export function DomainForm({
               }
             : { status: 'DRAFT', displayOrder: 0 }
         }
-        onFinish={(input) => command.mutate({ ...input, parentId: input.parentId ?? undefined })}
+        onFinish={(input) =>
+          command.mutate({
+            ...input,
+            code: domain?.code ?? codeFromName(input.name, domains),
+            parentId: input.parentId ?? undefined,
+          })
+        }
       >
         <Form.Item
           name="name"
@@ -75,13 +99,6 @@ export function DomainForm({
           rules={[{ required: true, whitespace: true, max: 200 }]}
         >
           <Input maxLength={200} />
-        </Form.Item>
-        <Form.Item
-          name="code"
-          label="Domain code"
-          rules={[{ required: true, whitespace: true, max: 100 }]}
-        >
-          <Input maxLength={100} />
         </Form.Item>
         <Form.Item name="parentId" label="Parent domain">
           <Select
