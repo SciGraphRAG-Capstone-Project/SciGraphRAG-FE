@@ -194,6 +194,14 @@
 .graph-stage-toolbar .ant-select {
   min-width: 130px;
 }
+.graph-stage-toolbar .ant-segmented {
+  border: 1px solid var(--border);
+}
+.graph-3d-loading {
+  display: grid;
+  min-height: 480px;
+  place-items: center;
+}
 .graph-map {
   position: relative;
   flex: 1;
@@ -208,6 +216,33 @@
     linear-gradient(to right, var(--border) 1px, transparent 1px),
     linear-gradient(to bottom, var(--border) 1px, transparent 1px);
   background-size: 32px 32px;
+}
+.graph-workspace .graph-stage .live-graph-canvas-3d {
+  position: relative;
+  overflow: hidden;
+  background: #142522;
+  background-image: none;
+}
+.graph-map-3d .graph-map-hint {
+  color: #d3e1dc;
+  text-shadow: 0 1px 4px #07100f;
+}
+.graph-map-3d .graph-viewport-tools {
+  background: #1c302b;
+  border-color: #4c685d;
+  box-shadow: 0 8px 24px #00000045;
+}
+.graph-map-3d .graph-viewport-tools .ant-select {
+  min-width: 140px;
+}
+.graph-map-3d .graph-viewport-tools .graph-group-select {
+  width: 240px;
+}
+.graph-3d-unavailable {
+  position: absolute;
+  inset: 24px;
+  height: fit-content;
+  z-index: 1;
 }
 .graph-map-hint {
   position: absolute;
@@ -274,6 +309,10 @@
 }
 .graph-workspace .graph-line.needs-review {
   border-color: var(--status-warning-text);
+}
+.graph-legend-3d .graph-line.needs-review,
+.graph-legend-3d .graph-line.ineligible {
+  border-top-style: solid;
 }
 .graph-line.ineligible {
   border-top-style: dotted;

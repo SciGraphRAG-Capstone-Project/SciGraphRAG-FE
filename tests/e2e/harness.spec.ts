@@ -152,6 +152,31 @@ test('graph filters, layout and source inspection stay synchronized without extr
   ).toBeVisible();
   const graph = page.getByRole('region', { name: 'Graph visualization' });
   await expect(graph.locator('canvas').first()).toBeVisible();
+  await graph.getByText('3D', { exact: true }).click();
+  await expect(graph.locator('.live-graph-canvas-3d')).toBeVisible();
+  const webgl = await page.evaluate(() => {
+    const canvas = document.createElement('canvas');
+    return Boolean(canvas.getContext('webgl2') || canvas.getContext('webgl'));
+  });
+  if (!webgl) {
+    await expect(graph.getByText('3D view is unavailable in this browser')).toBeVisible();
+    await graph.getByRole('button', { name: 'Use 2D view' }).click();
+  } else {
+    await expect(graph.locator('.live-graph-canvas-3d canvas')).toBeVisible();
+    await expect(graph.getByText('3D view is unavailable in this browser')).toHaveCount(0);
+    await graph.getByRole('combobox', { name: '3D graph labels' }).click();
+    await page.getByRole('option', { name: 'All labels' }).click();
+    await graph.getByRole('combobox', { name: '3D graph labels' }).click();
+    await page.getByRole('option', { name: 'Key labels' }).click();
+    await expect(graph.getByRole('button', { name: 'Focus connected group' })).toBeVisible();
+    await graph.getByRole('button', { name: 'Focus connected group' }).click();
+    await graph.getByRole('button', { name: 'Fit graph', exact: true }).click();
+    await expect(
+      page.getByRole('heading', { name: 'Evidence and independent assertions' }),
+    ).toBeVisible();
+    await graph.getByText('2D', { exact: true }).click();
+  }
+  await expect(graph.locator('.live-graph-canvas-3d')).toHaveCount(0);
   await page.getByRole('combobox', { name: 'Relation status', exact: true }).click();
   await page.getByRole('option', { name: 'Needs review relations', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Close inspector' })).toHaveCount(0);

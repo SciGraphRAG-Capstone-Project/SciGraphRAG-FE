@@ -1,12 +1,16 @@
-import { useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import cytoscape, { type Core } from 'cytoscape';
-import { Button, Empty, Select, Space, theme } from 'antd';
+import { Button, Empty, Segmented, Select, Space, Spin, theme } from 'antd';
 import { AimOutlined, MinusOutlined, PlusOutlined } from '@ant-design/icons';
 import type { GraphResult } from '../types';
 import { entityColor, graphConnections, type GraphSelection } from '../graphPresentation';
 import { displayLabel } from '@/shared/lib/presentation';
 
 type LabelMode = 'smart' | 'all' | 'selection';
+type ViewMode = '2d' | '3d';
+const GraphCanvas3D = lazy(() =>
+  import('./GraphCanvas3D').then((module) => ({ default: module.GraphCanvas3D })),
+);
 
 function updateLabels(cy: Core, mode: LabelMode) {
   const zoom = cy.zoom();
@@ -38,11 +42,12 @@ export function GraphCanvas({
   const graph = useRef<Core | null>(null);
   const [layout, setLayout] = useState('cose');
   const [labels, setLabels] = useState<LabelMode>('smart');
+  const [viewMode, setViewMode] = useState<ViewMode>('2d');
   const labelMode = useRef<LabelMode>('smart');
   const { colorText, colorTextSecondary, colorPrimary, colorBgContainer, colorWarning } =
     theme.useToken().token;
   useEffect(() => {
-    if (!canvas.current) return;
+    if (viewMode !== '2d' || !canvas.current) return;
     const connections = graphConnections(data);
     const ranked = [...data.nodes].sort(
       (a, b) =>
@@ -245,6 +250,7 @@ export function GraphCanvas({
     colorPrimary,
     colorBgContainer,
     colorWarning,
+    viewMode,
   ]);
 
   useEffect(() => {
@@ -290,86 +296,118 @@ export function GraphCanvas({
         <div>
           <h2>Explore connections</h2>
           <span className="small muted" aria-live="polite">
-            {data.nodes.length} entities · {data.edges.length} relations in this view
+            {data.nodes.length} entities · {data.edges.length} relations{' '}
+            {viewMode === '3d' ? 'available' : 'in this view'}
           </span>
         </div>
         <Space size={10} wrap>
-          <Select
-            aria-label="Graph layout"
-            value={layout}
-            onChange={setLayout}
+          <Segmented<ViewMode>
+            aria-label="Graph view"
+            value={viewMode}
+            onChange={setViewMode}
             options={[
-              { value: 'cose', label: 'Network' },
-              { value: 'circle', label: 'Circle' },
+              { value: '2d', label: '2D' },
+              { value: '3d', label: '3D' },
             ]}
           />
-          <Select
-            aria-label="Graph labels"
-            value={labels}
-            onChange={setLabels}
-            options={[
-              { value: 'smart', label: 'Smart labels' },
-              { value: 'all', label: 'All labels' },
-              { value: 'selection', label: 'Selected only' },
-            ]}
-          />
+          {viewMode === '2d' && (
+            <>
+              <Select
+                aria-label="Graph layout"
+                value={layout}
+                onChange={setLayout}
+                options={[
+                  { value: 'cose', label: 'Network' },
+                  { value: 'circle', label: 'Circle' },
+                ]}
+              />
+              <Select
+                aria-label="Graph labels"
+                value={labels}
+                onChange={setLabels}
+                options={[
+                  { value: 'smart', label: 'Smart labels' },
+                  { value: 'all', label: 'All labels' },
+                  { value: 'selection', label: 'Selected only' },
+                ]}
+              />
+            </>
+          )}
         </Space>
       </div>
-      <div className="graph-map">
-        {!data.nodes.length && <Empty className="graph-empty" description={emptyDescription} />}
-        <div
-          ref={canvas}
-          className="live-graph-canvas"
-          role="img"
-          aria-label="Project graph; use the entity and relation lists to inspect sources with a keyboard"
-        />
-        {data.nodes.length > 0 && (
-          <p className="graph-map-hint">
-            {selection
-              ? 'Highlighted connections belong to your selection. Select a line to read its evidence.'
-              : 'Select a circle to explore an entity. Select a line to inspect its evidence.'}
-          </p>
-        )}
-        <div className="graph-viewport-tools" aria-label="Graph viewport controls">
-          <Button
-            aria-label="Zoom in"
-            icon={<PlusOutlined />}
-            onClick={() => graph.current?.zoom((graph.current.zoom() ?? 1) * 1.2)}
+      {viewMode === '3d' ? (
+        <Suspense
+          fallback={
+            <div className="graph-3d-loading">
+              <Spin description="Loading 3D view" />
+            </div>
+          }
+        >
+          <GraphCanvas3D
+            data={data}
+            selection={selection}
+            onSelect={onSelect}
+            onReturnTo2D={() => setViewMode('2d')}
+            emptyDescription={emptyDescription}
           />
-          <Button
-            aria-label="Zoom out"
-            icon={<MinusOutlined />}
-            onClick={() => graph.current?.zoom((graph.current.zoom() ?? 1) / 1.2)}
+        </Suspense>
+      ) : (
+        <div className="graph-map">
+          {!data.nodes.length && <Empty className="graph-empty" description={emptyDescription} />}
+          <div
+            ref={canvas}
+            className="live-graph-canvas"
+            role="img"
+            aria-label="Project graph; use the entity and relation lists to inspect sources with a keyboard"
           />
-          <Button
-            aria-label="Fit graph"
-            icon={<AimOutlined />}
-            onClick={() => graph.current?.fit(undefined, 64)}
-          >
-            Fit graph
-          </Button>
-          {selection && (
-            <Button
-              aria-label="Focus selection"
-              onClick={() => {
-                const cy = graph.current;
-                const item = cy?.getElementById(selection.id);
-                if (!cy || !item || item.empty()) return;
-                cy.fit(
-                  selection.kind === 'entities'
-                    ? item.closedNeighborhood()
-                    : item.union(item.connectedNodes()),
-                  80,
-                );
-                cy.zoom(Math.min(cy.zoom(), 1.8));
-              }}
-            >
-              Focus selection
-            </Button>
+          {data.nodes.length > 0 && (
+            <p className="graph-map-hint">
+              {selection
+                ? 'Highlighted connections belong to your selection. Select a line to read its evidence.'
+                : 'Select a circle to explore an entity. Select a line to inspect its evidence.'}
+            </p>
           )}
+          <div className="graph-viewport-tools" aria-label="Graph viewport controls">
+            <Button
+              aria-label="Zoom in"
+              icon={<PlusOutlined />}
+              onClick={() => graph.current?.zoom((graph.current.zoom() ?? 1) * 1.2)}
+            />
+            <Button
+              aria-label="Zoom out"
+              icon={<MinusOutlined />}
+              onClick={() => graph.current?.zoom((graph.current.zoom() ?? 1) / 1.2)}
+            />
+            <Button
+              aria-label="Fit graph"
+              icon={<AimOutlined />}
+              onClick={() => graph.current?.fit(undefined, 64)}
+            >
+              Fit graph
+            </Button>
+            {selection && (
+              <Button
+                aria-label="Focus selection"
+                onClick={() => {
+                  const cy = graph.current;
+                  const item = cy?.getElementById(selection.id);
+                  if (!cy || !item || item.empty()) return;
+                  cy.fit(
+                    selection.kind === 'entities'
+                      ? item.closedNeighborhood()
+                      : item.union(item.connectedNodes()),
+                    80,
+                  );
+                  cy.zoom(Math.min(cy.zoom(), 1.8));
+                }}
+              >
+                Focus selection
+              </Button>
+            )}
+          </div>
         </div>
-      </div>
-      <details className="graph-legend">
+      )}
+      <details className={`graph-legend${viewMode === '3d' ? ' graph-legend-3d' : ''}`}>
         <summary>How to read this graph</summary>
         <div className="graph-type-key" aria-label="Entity types">
           {[...new Set(data.nodes.map((node) => node.nodeType))].sort().map((type) => (
@@ -393,14 +431,15 @@ export function GraphCanvas({
             Inactive / invalid
           </span>
           <span className="muted">
-            Larger circles have more connected entities in this view. Arrows show relation
-            direction. Smart labels show more names as you zoom in. Visible connections are not
-            automatically eligible for trusted answers.
+            Larger nodes have more connected entities in this view. Arrows show relation direction.
+            Visible connections are not automatically eligible for trusted answers.
           </span>
         </div>
       </details>
       <p className="graph-interaction-hint">
-        Drag the background to pan · Scroll to zoom · Drag a circle to rearrange
+        {viewMode === '3d'
+          ? 'Drag to rotate · Scroll to zoom · Right drag to pan · Select an item to inspect evidence'
+          : 'Drag the background to pan · Scroll to zoom · Drag a circle to rearrange'}
       </p>
     </section>
   );
