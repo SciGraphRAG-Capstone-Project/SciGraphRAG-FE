@@ -1,7 +1,9 @@
+import { useState } from 'react';
 import { useConfirmMutation } from '@/shared/hooks/useConfirmMutation';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, Button, Descriptions, Space, Table, Tag } from 'antd';
+import { Alert, Button, Collapse, Descriptions, Modal, Space, Table, Tag, Typography } from 'antd';
+import type { ProcessingVersion } from '@/entities/paper/types';
 import { canResearch } from '@/entities/project/types';
 import { useProject } from '@/entities/project';
 import { PageHeading } from '@/shared/components/PageHeading';
@@ -18,6 +20,7 @@ export function PaperDetail() {
   const navigate = useNavigate();
   const client = useQueryClient();
   const confirmMutation = useConfirmMutation();
+  const [selectedVersion, setSelectedVersion] = useState<ProcessingVersion>();
   const paper = useQuery({
     queryKey: paperKeys.detail(project.id, paperId),
     queryFn: () => paperApi.detail(project.id, paperId),
@@ -167,13 +170,45 @@ export function PaperDetail() {
                 dataSource={versions.data ?? []}
                 pagination={false}
                 columns={[
-                  { title: 'Version', dataIndex: 'versionNumber' },
+                  {
+                    title: 'Version',
+                    dataIndex: 'versionNumber',
+                    render: (value, version) => (
+                      <div className="processing-version-cell">
+                        <strong>Version {value}</strong>
+                        <span>
+                          {version.previousProcessingVersionId
+                            ? 'Reprocessed version'
+                            : 'Initial processing'}
+                        </span>
+                      </div>
+                    ),
+                  },
                   {
                     title: 'Status',
                     dataIndex: 'status',
                     render: (value) => <StatusTag value={value} />,
                   },
+                  { title: 'Pipeline', dataIndex: 'configurationId' },
                   { title: 'Started', dataIndex: 'createdAt', render: displayDate },
+                  {
+                    title: 'Processing time',
+                    dataIndex: 'durationSeconds',
+                    render: (value, version) =>
+                      value === undefined
+                        ? version.status === 'QUEUED'
+                          ? 'Waiting to start'
+                          : 'In progress'
+                        : formatDuration(value),
+                  },
+                  {
+                    title: '',
+                    render: (_, version) => (
+                      <Button type="link" onClick={() => setSelectedVersion(version)}>
+                        View details
+                      </Button>
+                    ),
+                  },
                 ]}
               />
             </RemoteState>
@@ -209,8 +244,264 @@ export function PaperDetail() {
               success={reprocess.isSuccess && 'Reprocessing accepted.'}
             />
           </section>
+          <ProcessingVersionModal
+            value={selectedVersion}
+            versions={versions.data ?? []}
+            onClose={() => setSelectedVersion(undefined)}
+          />
         </div>
       )}
     </RemoteState>
   );
+}
+
+function ProcessingVersionModal({
+  value,
+  versions,
+  onClose,
+}: {
+  value?: ProcessingVersion;
+  versions: ProcessingVersion[];
+  onClose: () => void;
+}) {
+  if (!value) return null;
+  const previous = versions.find((version) => version.id === value.previousProcessingVersionId);
+  const status = processingStatus(value.status);
+  const qualityItems = [
+    ...(value.language
+      ? [{ key: 'language', label: 'Detected language', children: displayLanguage(value.language) }]
+      : []),
+    ...(value.machineReadable !== undefined && value.machineReadable !== null
+      ? [
+          {
+            key: 'machine-readable',
+            label: 'PDF text',
+            children: value.machineReadable
+              ? 'Machine-readable text detected'
+              : 'OCR or image-based extraction required',
+          },
+        ]
+      : []),
+    {
+      key: 'issues',
+      label: 'Quality checks',
+      children: value.issueCodes.length ? (
+        <Space size={[4, 4]} wrap>
+          {value.issueCodes.map((issue) => (
+            <Tag color="orange" key={issue}>
+              {displayLabel(issue)}
+            </Tag>
+          ))}
+        </Space>
+      ) : (
+        'Completed without reported warnings'
+      ),
+    },
+  ];
+  return (
+    <Modal
+      className="processing-version-modal"
+      title={
+        <div className="processing-version-title">
+          <span>Processing version {value.versionNumber}</span>
+          <small>
+            {previous ? `Reprocessed from version ${previous.versionNumber}` : 'Initial processing'}
+          </small>
+        </div>
+      }
+      open
+      footer={null}
+      width={820}
+      onCancel={onClose}
+    >
+      <Alert showIcon type={status.type} title={status.title} description={status.description} />
+
+      <section className="processing-version-section">
+        <h3>Run summary</h3>
+        <Descriptions
+          size="small"
+          column={{ xs: 1, sm: 2 }}
+          items={[
+            {
+              key: 'pipeline',
+              label: 'Processing pipeline',
+              children: value.configurationId,
+            },
+            {
+              key: 'duration',
+              label: 'Total processing time',
+              children:
+                value.durationSeconds === undefined
+                  ? value.status === 'QUEUED'
+                    ? 'Waiting to start'
+                    : 'In progress'
+                  : formatDuration(value.durationSeconds),
+            },
+            { key: 'started', label: 'Started', children: displayDate(value.createdAt) },
+            {
+              key: 'completed',
+              label: 'Completed',
+              children: value.completedAt ? displayDate(value.completedAt) : 'Not completed yet',
+            },
+          ]}
+        />
+      </section>
+
+      <section className="processing-version-section">
+        <h3>Generated outputs</h3>
+        <div className="processing-output-grid">
+          <ProcessingOutput
+            title="Parsed document"
+            description="Structured text extracted from the source PDF."
+            available={value.parseArtifact.available}
+          />
+          <ProcessingOutput
+            title="Searchable chunks"
+            description="Content prepared for graph building and evidence retrieval."
+            available={value.chunkArtifact.available}
+          />
+        </div>
+      </section>
+
+      <section className="processing-version-section">
+        <h3>Processing quality</h3>
+        <Descriptions size="small" column={1} items={qualityItems} />
+      </section>
+
+      <Collapse
+        className="processing-technical-details"
+        size="small"
+        items={[
+          {
+            key: 'technical',
+            label: 'Technical details',
+            children: (
+              <Descriptions
+                size="small"
+                column={1}
+                items={[
+                  {
+                    key: 'job',
+                    label: 'Processing job ID',
+                    children: <CopyableTechnicalValue value={value.jobId} />,
+                  },
+                  {
+                    key: 'source',
+                    label: 'Source ID',
+                    children: <CopyableTechnicalValue value={value.sourceId} />,
+                  },
+                  {
+                    key: 'input',
+                    label: 'Input checksum',
+                    children: <CopyableTechnicalValue value={value.inputSha256} />,
+                  },
+                  ...(value.parseArtifact.sha256
+                    ? [
+                        {
+                          key: 'parse-checksum',
+                          label: 'Parsed document checksum',
+                          children: <CopyableTechnicalValue value={value.parseArtifact.sha256} />,
+                        },
+                      ]
+                    : []),
+                  ...(value.chunkArtifact.sha256
+                    ? [
+                        {
+                          key: 'chunk-checksum',
+                          label: 'Search chunks checksum',
+                          children: <CopyableTechnicalValue value={value.chunkArtifact.sha256} />,
+                        },
+                      ]
+                    : []),
+                ]}
+              />
+            ),
+          },
+        ]}
+      />
+    </Modal>
+  );
+}
+
+function ProcessingOutput({
+  title,
+  description,
+  available,
+}: {
+  title: string;
+  description: string;
+  available: boolean;
+}) {
+  return (
+    <div className="processing-output-card">
+      <div>
+        <strong>{title}</strong>
+        <Tag color={available ? 'green' : 'default'}>{available ? 'Generated' : 'Pending'}</Tag>
+      </div>
+      <span>{description}</span>
+    </div>
+  );
+}
+
+function CopyableTechnicalValue({ value }: { value: string }) {
+  return (
+    <Typography.Text className="processing-technical-value" code copyable={{ text: value }}>
+      {value}
+    </Typography.Text>
+  );
+}
+
+function processingStatus(status: ProcessingVersion['status']): {
+  type: 'success' | 'info' | 'warning' | 'error';
+  title: string;
+  description: string;
+} {
+  switch (status) {
+    case 'READY':
+      return {
+        type: 'success',
+        title: 'Processing completed',
+        description: 'The paper is ready for graph building, search, and evidence retrieval.',
+      };
+    case 'PARTIAL':
+      return {
+        type: 'warning',
+        title: 'Processing completed with warnings',
+        description: 'The available outputs can be used, but review the quality checks below.',
+      };
+    case 'FAILED':
+      return {
+        type: 'error',
+        title: 'Processing failed',
+        description: 'Required outputs were not generated. Reprocess the paper to try again.',
+      };
+    case 'RUNNING':
+      return {
+        type: 'info',
+        title: 'Processing in progress',
+        description: 'The source PDF is being parsed and prepared for research workflows.',
+      };
+    default:
+      return {
+        type: 'info',
+        title: 'Waiting to process',
+        description: 'This version is queued and will start when a worker is available.',
+      };
+  }
+}
+
+function formatDuration(seconds: number) {
+  if (seconds < 60) return `${seconds} sec`;
+  const minutes = Math.floor(seconds / 60);
+  const remaining = seconds % 60;
+  return remaining ? `${minutes} min ${remaining} sec` : `${minutes} min`;
+}
+
+function displayLanguage(language: string) {
+  const names: Record<string, string> = {
+    en: 'English',
+    vi: 'Vietnamese',
+    und: 'Not determined',
+  };
+  return names[language.toLowerCase()] ?? language;
 }

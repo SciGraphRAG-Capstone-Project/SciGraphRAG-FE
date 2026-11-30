@@ -10,7 +10,6 @@ import {
   evidence,
   fixtureId,
   fixturePaper,
-  fixtureTime,
   jobFixture,
   member,
   pageOf,
@@ -369,6 +368,74 @@ export const handlers = [
         snapshot: structuredClone(snapshot),
       });
       return snapshot;
+    }
+    function applyCuration(input: Record<string, unknown>) {
+      const type = String(input.actionType);
+      const assertion = db.assertions.find((item) => item.id === input.targetId);
+      if (type === 'ACCEPT_EXISTING_ASSERTION' || type === 'WITHDRAW_ACCEPTED_ASSERTION') {
+        if (
+          !assertion ||
+          !assertion.active ||
+          !assertion.valid ||
+          (type === 'ACCEPT_EXISTING_ASSERTION' && assertion.status !== 'NEEDS_REVIEW') ||
+          (type === 'WITHDRAW_ACCEPTED_ASSERTION' && assertion.status !== 'ACCEPTED')
+        )
+          return 'INVALID_STATE';
+        assertion.status = type === 'ACCEPT_EXISTING_ASSERTION' ? 'ACCEPTED' : 'NEEDS_REVIEW';
+        db.graph.edges
+          .filter(
+            (edge) =>
+              edge.sourceId === assertion.subjectEntityId &&
+              edge.targetId === assertion.objectEntityId &&
+              edge.relationType === assertion.relationType,
+          )
+          .forEach((edge) => {
+            edge.status = assertion.status;
+          });
+      } else if (type === 'DELETE_EXISTING_ENTITY') {
+        db.graph.nodes = db.graph.nodes.filter((item) => item.id !== input.targetId);
+        db.graph.edges = db.graph.edges.filter(
+          (item) => item.sourceId !== input.targetId && item.targetId !== input.targetId,
+        );
+        db.assertions
+          .filter(
+            (item) =>
+              item.subjectEntityId === input.targetId || item.objectEntityId === input.targetId,
+          )
+          .forEach((item) => {
+            item.active = false;
+          });
+      } else if (type === 'DELETE_EXISTING_RELATION') {
+        const edge = db.graph.edges.find((item) => item.id === input.targetId);
+        if (!edge) return 'NOT_FOUND';
+        db.graph.edges = db.graph.edges.filter((item) => item.id !== edge.id);
+        db.assertions
+          .filter(
+            (item) =>
+              item.subjectEntityId === edge.sourceId && item.objectEntityId === edge.targetId,
+          )
+          .forEach((item) => {
+            item.active = false;
+          });
+      } else if (type === 'MERGE_EXISTING_ENTITIES') {
+        if (
+          input.targetId === input.mergeTargetEntityId ||
+          !db.graph.nodes.some((item) => item.id === input.targetId) ||
+          !db.graph.nodes.some((item) => item.id === input.mergeTargetEntityId)
+        )
+          return 'FAILED_VALIDATION';
+        db.graph.nodes = db.graph.nodes.filter((item) => item.id !== input.targetId);
+        const targetId = String(input.mergeTargetEntityId);
+        db.graph.edges.forEach((edge) => {
+          if (edge.sourceId === input.targetId) edge.sourceId = targetId;
+          if (edge.targetId === input.targetId) edge.targetId = targetId;
+        });
+        db.assertions.forEach((item) => {
+          if (item.subjectEntityId === input.targetId) item.subjectEntityId = targetId;
+          if (item.objectEntityId === input.targetId) item.objectEntityId = targetId;
+        });
+      } else return 'INVALID';
+      return 'APPLIED';
     }
     if (suffix === '' && method === 'GET') return ok(project);
     if (suffix === '' && method === 'PATCH') {
@@ -734,18 +801,41 @@ export const handlers = [
         if (method === 'POST') {
           if (!scientific || !permitted('PAPER_REPROCESS'))
             return fail(request, 403, 'PERMISSION_DENIED');
-          return command(jobFixture, 202);
+          const previous = db.processingVersions
+            .filter((version) => version.projectId === projectId && version.paperId === paperId)
+            .sort((left, right) => right.versionNumber - left.versionNumber)[0];
+          const version = {
+            ...structuredClone(previous),
+            id: crypto.randomUUID(),
+            versionNumber: (previous?.versionNumber ?? 0) + 1,
+            jobId: crypto.randomUUID(),
+            status: 'QUEUED' as const,
+            previousProcessingVersionId: previous?.id,
+            parseArtifact: { available: false },
+            chunkArtifact: { available: false },
+            issueCodes: [],
+            createdAt: new Date().toISOString(),
+            completedAt: undefined,
+            durationSeconds: undefined,
+          };
+          db.processingVersions.push(version);
+          return command(version, 202);
         }
-        return ok([
-          {
-            id: fixtureId(61),
-            paperId,
-            versionNumber: 1,
-            jobId: jobFixture.id,
-            status: 'READY',
-            createdAt: fixtureTime,
-          },
-        ]);
+        return ok(
+          db.processingVersions
+            .filter((version) => version.projectId === projectId && version.paperId === paperId)
+            .sort((left, right) => right.versionNumber - left.versionNumber),
+        );
+      }
+      const processingVersionMatch = suffix.match(/\/processing-versions\/([^/]+)$/);
+      if (processingVersionMatch && method === 'GET') {
+        const version = db.processingVersions.find(
+          (item) =>
+            item.projectId === projectId &&
+            item.paperId === paperId &&
+            item.id === processingVersionMatch[1],
+        );
+        return version ? ok(version) : fail(request, 404, 'RESOURCE_NOT_FOUND');
       }
       if (method === 'DELETE') {
         if (!scientific || !owner) return fail(request, 403, 'PERMISSION_DENIED');
@@ -763,7 +853,7 @@ export const handlers = [
             size,
           ),
         );
-      if (method === 'POST') {
+      if (suffix === '/graph-builds' && method === 'POST') {
         if (!scientific || !owner) return fail(request, 403, 'PERMISSION_DENIED');
         if (
           db.builds.some(
@@ -803,6 +893,27 @@ export const handlers = [
           },
           202,
         );
+      }
+      const activateMatch = suffix.match(/^\/graph-builds\/([^/]+)\/activate$/);
+      if (activateMatch && method === 'POST') {
+        if (!scientific || !owner) return fail(request, 403, 'PERMISSION_DENIED');
+        const target = db.builds.find(
+          (item) => item.projectId === projectId && item.id === activateMatch[1],
+        );
+        if (!target) return fail(request, 404, 'RESOURCE_NOT_FOUND');
+        if (!target.active && target.status !== 'SUPERSEDED')
+          return fail(request, 409, 'BUILD_NOT_READY');
+        db.builds
+          .filter((item) => item.projectId === projectId)
+          .forEach((item) => {
+            item.active = item.id === target.id;
+            if (!item.active && item.status === 'ACTIVE') item.status = 'SUPERSEDED';
+          });
+        target.status = 'ACTIVE';
+        target.active = true;
+        target.activatedAt = new Date().toISOString();
+        db.graph.buildId = target.id;
+        return ok(target);
       }
       const build = db.builds.find(
         (item) =>
@@ -849,7 +960,8 @@ export const handlers = [
             ? 'GRAPH_HIDDEN_PATH_DISCOVER'
             : suffix === '/graph/assertions'
               ? 'GRAPH_REVIEW'
-              : suffix === '/graph/curation-actions'
+              : suffix === '/graph/curation-actions' ||
+                  suffix.startsWith('/graph/curation-requests')
                 ? 'GRAPH_CURATE'
                 : suffix.endsWith('/evidence')
                   ? 'GRAPH_EVIDENCE_VIEW'
@@ -939,11 +1051,7 @@ export const handlers = [
         );
       }
       if (suffix === '/graph/hidden-paths/overview') {
-        if (
-          typeof body.maxHops !== 'number' ||
-          !Number.isInteger(body.maxHops) ||
-          body.maxHops < 1
-        )
+        if (typeof body.maxHops !== 'number' || !Number.isInteger(body.maxHops) || body.maxHops < 1)
           return fail(request, 422, 'VALIDATION_ERROR');
         const eligible = db.assertions.filter(
           (item) => item.status === 'ACCEPTED' && item.active && item.valid,
@@ -1045,72 +1153,224 @@ export const handlers = [
         );
       }
       if (suffix === '/graph/curation-actions') {
-        const type = String(body.actionType);
-        const assertion = db.assertions.find((item) => item.id === body.targetId);
-        if (type === 'ACCEPT_EXISTING_ASSERTION' || type === 'WITHDRAW_ACCEPTED_ASSERTION') {
-          if (
-            !assertion ||
-            !assertion.active ||
-            !assertion.valid ||
-            (type === 'ACCEPT_EXISTING_ASSERTION' && assertion.status !== 'NEEDS_REVIEW') ||
-            (type === 'WITHDRAW_ACCEPTED_ASSERTION' && assertion.status !== 'ACCEPTED')
-          )
+        if (!owner) {
+          const requestId = crypto.randomUUID();
+          db.curationRequests.unshift({
+            requestId,
+            buildId: db.graph.buildId,
+            requestedByMemberId: membership.id,
+            requestedByName: membership.userDisplayName ?? db.user!.displayName,
+            requestedByEmail: membership.userEmail ?? db.user!.email,
+            actionType: body.actionType as (typeof db.curationRequests)[number]['actionType'],
+            targetId: String(body.targetId),
+            ...(body.mergeTargetEntityId
+              ? { mergeTargetEntityId: String(body.mergeTargetEntityId) }
+              : {}),
+            reason: String(body.reason),
+            context: (body.context ?? {}) as (typeof db.curationRequests)[number]['context'],
+            approvalStatus: 'PENDING',
+            applicationStatus: 'RECORDED',
+            createdAt: new Date().toISOString(),
+          });
+          return command({ actionId: requestId, status: 'PENDING_APPROVAL' });
+        }
+        const status = applyCuration(body);
+        if (status === 'INVALID_STATE') return fail(request, 409, 'INVALID_STATE_TRANSITION');
+        if (status === 'NOT_FOUND') return fail(request, 404, 'RESOURCE_NOT_FOUND');
+        if (status === 'INVALID') return fail(request, 422, 'VALIDATION_ERROR');
+        return command({ actionId: crypto.randomUUID(), status });
+      }
+      if (suffix === '/graph/curation-requests' && method === 'GET') {
+        if (!owner) return fail(request, 403, 'PERMISSION_DENIED');
+        const requestStatus = url.searchParams.get('status');
+        return ok(
+          pageOf(
+            db.curationRequests.filter(
+              (item) =>
+                !requestStatus || requestStatus === 'ALL' || item.approvalStatus === requestStatus,
+            ),
+            page,
+            size,
+          ),
+        );
+      }
+      const curationRequestMatch = suffix.match(
+        /^\/graph\/curation-requests\/([^/]+)(?:\/decision)?$/,
+      );
+      if (curationRequestMatch) {
+        if (!owner) return fail(request, 403, 'PERMISSION_DENIED');
+        const item = db.curationRequests.find(
+          (entry) => entry.requestId === curationRequestMatch[1],
+        );
+        if (!item) return fail(request, 404, 'RESOURCE_NOT_FOUND');
+        if (method === 'GET') return ok(item);
+        if (method === 'POST' && suffix.endsWith('/decision')) {
+          if (item.approvalStatus !== 'PENDING')
             return fail(request, 409, 'INVALID_STATE_TRANSITION');
-          assertion.status = type === 'ACCEPT_EXISTING_ASSERTION' ? 'ACCEPTED' : 'NEEDS_REVIEW';
-          db.graph.edges
-            .filter(
-              (edge) =>
-                edge.sourceId === assertion.subjectEntityId &&
-                edge.targetId === assertion.objectEntityId &&
-                edge.relationType === assertion.relationType,
-            )
-            .forEach((edge) => {
-              edge.status = assertion.status;
-            });
-        } else if (type === 'DELETE_EXISTING_ENTITY') {
-          db.graph.nodes = db.graph.nodes.filter((item) => item.id !== body.targetId);
-          db.graph.edges = db.graph.edges.filter(
-            (item) => item.sourceId !== body.targetId && item.targetId !== body.targetId,
-          );
-          db.assertions
-            .filter(
-              (item) =>
-                item.subjectEntityId === body.targetId || item.objectEntityId === body.targetId,
-            )
-            .forEach((item) => {
-              item.active = false;
-            });
-        } else if (type === 'DELETE_EXISTING_RELATION') {
-          const edge = db.graph.edges.find((item) => item.id === body.targetId);
-          if (!edge) return fail(request, 404, 'RESOURCE_NOT_FOUND');
-          db.graph.edges = db.graph.edges.filter((item) => item.id !== edge.id);
-          db.assertions
-            .filter(
-              (item) =>
-                item.subjectEntityId === edge.sourceId && item.objectEntityId === edge.targetId,
-            )
-            .forEach((item) => {
-              item.active = false;
-            });
-        } else if (type === 'MERGE_EXISTING_ENTITIES') {
-          if (
-            body.targetId === body.mergeTargetEntityId ||
-            !db.graph.nodes.some((item) => item.id === body.targetId) ||
-            !db.graph.nodes.some((item) => item.id === body.mergeTargetEntityId)
-          )
-            return command({ actionId: crypto.randomUUID(), status: 'FAILED_VALIDATION' });
-          db.graph.nodes = db.graph.nodes.filter((item) => item.id !== body.targetId);
-          const targetId = String(body.mergeTargetEntityId);
-          db.graph.edges.forEach((edge) => {
-            if (edge.sourceId === body.targetId) edge.sourceId = targetId;
-            if (edge.targetId === body.targetId) edge.targetId = targetId;
-          });
-          db.assertions.forEach((item) => {
-            if (item.subjectEntityId === body.targetId) item.subjectEntityId = targetId;
-            if (item.objectEntityId === body.targetId) item.objectEntityId = targetId;
-          });
-        } else return fail(request, 422, 'VALIDATION_ERROR');
-        return command({ actionId: crypto.randomUUID(), status: 'APPLIED' });
+          item.reviewedByMemberId = membership.id;
+          item.reviewedByName = membership.userDisplayName ?? db.user!.displayName;
+          item.reviewedAt = new Date().toISOString();
+          item.reviewReason = typeof body.reason === 'string' ? body.reason : undefined;
+          if (body.decision === 'REJECT') {
+            item.approvalStatus = 'REJECTED';
+            return command({ actionId: item.requestId, status: 'REJECTED' });
+          }
+          const actionStatus = applyCuration(item as unknown as Record<string, unknown>);
+          item.approvalStatus = 'APPROVED';
+          item.applicationStatus = actionStatus === 'APPLIED' ? 'APPLIED' : 'FAILED_APPLICATION';
+          return command({ actionId: item.requestId, status: item.applicationStatus });
+        }
+      }
+    }
+    if (suffix.startsWith('/chat-sessions')) {
+      if (!permitted('GRAPH_QA')) return fail(request, 403, 'PERMISSION_DENIED');
+      const activeBuild = db.builds.find((item) => item.projectId === projectId && item.active);
+      if (!activeBuild) return fail(request, 404, 'ACTIVE_BUILD_NOT_FOUND');
+      const parts = suffix.split('/').filter(Boolean);
+      if (parts.length === 1 && method === 'GET') {
+        return ok(db.chatSessions.filter((item) => item.projectId === projectId));
+      }
+      if (parts.length === 1 && method === 'POST') {
+        const now = new Date().toISOString();
+        const session = {
+          sessionId: crypto.randomUUID(),
+          projectId,
+          buildId: activeBuild.id,
+          buildNumber: activeBuild.buildNumber,
+          title:
+            typeof body.title === 'string' && body.title.trim()
+              ? body.title.trim()
+              : 'New research chat',
+          status: 'ACTIVE' as const,
+          busy: false,
+          readOnly: false,
+          messageCount: 0,
+          messages: [],
+          createdAt: now,
+          updatedAt: now,
+        };
+        db.chatSessions.unshift(session);
+        return ok(session, 201);
+      }
+      const session = db.chatSessions.find(
+        (item) => item.projectId === projectId && item.sessionId === parts[1],
+      );
+      if (!session) return fail(request, 404, 'RESOURCE_NOT_FOUND');
+      if (parts.length === 2 && method === 'GET') return ok(session);
+      if (parts.length === 2 && method === 'PATCH') {
+        if (body.status === 'ARCHIVED') {
+          session.status = 'ARCHIVED';
+          session.readOnly = true;
+        }
+        return ok(session);
+      }
+      if (parts[2] === 'fork' && method === 'POST') {
+        const inheritedMessages = session.messages.map((message) => ({
+          ...structuredClone(message),
+          inherited: true,
+        }));
+        const forked = {
+          ...structuredClone(session),
+          sessionId: crypto.randomUUID(),
+          buildId: activeBuild.id,
+          buildNumber: activeBuild.buildNumber,
+          title: `${session.title} (fork)`,
+          status: 'ACTIVE' as const,
+          readOnly: false,
+          messageCount: inheritedMessages.length,
+          messages: inheritedMessages,
+          forkedFromSessionId: session.sessionId,
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+        };
+        db.chatSessions.unshift(forked);
+        return ok(forked, 201);
+      }
+      if (parts[2] === 'messages' && method === 'POST') {
+        if (session.buildId !== activeBuild.id) return fail(request, 409, 'BUILD_VERSION_CONFLICT');
+        const supported = db.assertions.filter(
+          (item) => item.status === 'ACCEPTED' && item.active && item.valid,
+        );
+        const question = String(body.content ?? '');
+        const answerMode = body.mode === 'PROJECT' ? 'PROJECT' : 'GRAPH';
+        const answered = supported.length > 0 && !question.toLowerCase().includes('unknown');
+        const answer =
+          answerMode === 'PROJECT'
+            ? `The active build contains ${activeBuild.paperIds.length} Project papers.`
+            : 'The fictional sources support a conditional connection between Method A and Observation B.';
+        const result = researchResult('SCIENTIFIC_QA', {
+          buildId: db.graph.buildId,
+          question,
+          mode: answerMode,
+          generatedAt: new Date().toISOString(),
+          outcome: answered ? 'ANSWERED' : 'INSUFFICIENT_EVIDENCE',
+          ...(answered
+            ? {
+                answer,
+                qualifiers: ['Synthetic evaluation only'],
+                uncertainty:
+                  'This result is fictional and must not be used as scientific evidence.',
+              }
+            : {}),
+          citations:
+            answered && answerMode === 'GRAPH'
+              ? [
+                  {
+                    claimId: supported[0].id,
+                    evidenceUnitId: evidence.id,
+                    paperId: evidence.paperId,
+                    sourceLocation: evidence.sourceLocation,
+                  },
+                ]
+              : [],
+          evidencePaths:
+            answered && answerMode === 'GRAPH'
+              ? [
+                  {
+                    claimId: supported[0].id,
+                    fromEntityId: supported[0].subjectEntityId,
+                    fromEntity: 'Method A',
+                    relation: supported[0].relationType,
+                    toEntityId: supported[0].objectEntityId,
+                    toEntity: 'Observation B',
+                    evidence: supported[0].evidence,
+                  },
+                ]
+              : [],
+          projectSources:
+            answered && answerMode === 'PROJECT' && /paper|build|source/i.test(question)
+              ? activeBuild.paperIds.map((paperId) => ({
+                  paperId,
+                  title:
+                    db.papers.find((item) => item.paper.id === paperId)?.paper.title ?? 'Paper',
+                }))
+              : [],
+        });
+        const now = new Date().toISOString();
+        session.messages.push(
+          {
+            messageId: crypto.randomUUID(),
+            sequence: session.messages.length + 1,
+            role: 'USER',
+            content: question,
+            createdAt: now,
+          },
+          {
+            messageId: crypto.randomUUID(),
+            sequence: session.messages.length + 2,
+            role: 'ASSISTANT',
+            content: answered
+              ? answer
+              : "I couldn't find enough directly supported evidence in the active graph to answer this confidently.",
+            resultId: String(result.resultId),
+            result: result as never,
+            createdAt: now,
+          },
+        );
+        session.messageCount = session.messages.length;
+        session.updatedAt = now;
+        if (session.title === 'New research chat') session.title = question;
+        return command(session);
       }
     }
     if (suffix.startsWith('/findings')) {
@@ -1123,8 +1383,10 @@ export const handlers = [
           typeof body.resultReferenceId !== 'string' ||
           (body.title !== undefined &&
             (typeof body.title !== 'string' || body.title.length > 300)) ||
+          (body.pathRank !== undefined &&
+            (!Number.isInteger(body.pathRank) || Number(body.pathRank) < 1)) ||
           Object.keys(body).some(
-            (key) => !['resultType', 'resultReferenceId', 'title'].includes(key),
+            (key) => !['resultType', 'resultReferenceId', 'title', 'pathRank'].includes(key),
           )
         )
           return fail(request, 422, 'VALIDATION_ERROR');
@@ -1137,9 +1399,24 @@ export const handlers = [
           result.snapshot.buildId !== activeBuild?.id
         )
           return fail(request, 404, 'RESOURCE_NOT_FOUND');
+        const selectedSnapshot = structuredClone(result.snapshot);
+        if (body.resultType === 'HIDDEN_PATH') {
+          if (!Number.isInteger(body.pathRank)) return fail(request, 422, 'VALIDATION_ERROR');
+          const resultPaths = Array.isArray(selectedSnapshot.paths)
+            ? (selectedSnapshot.paths as { rank?: number }[])
+            : [];
+          const selectedPath = resultPaths.find(
+            (path: { rank?: number }) => path.rank === body.pathRank,
+          );
+          if (!selectedPath) return fail(request, 404, 'RESOURCE_NOT_FOUND');
+          selectedSnapshot.paths = [selectedPath];
+          selectedSnapshot.selectedPathRank = body.pathRank;
+        } else if (body.pathRank !== undefined) return fail(request, 422, 'VALIDATION_ERROR');
         const previousFinding = db.findings.find(
           (item) =>
-            item.projectId === projectId && item.snapshot.resultId === body.resultReferenceId,
+            item.projectId === projectId &&
+            item.snapshot.resultId === body.resultReferenceId &&
+            item.snapshot.selectedPathRank === selectedSnapshot.selectedPathRank,
         );
         if (previousFinding)
           return previousFinding.title === body.title
@@ -1150,7 +1427,7 @@ export const handlers = [
           projectId,
           resultType: result.resultType,
           ...(typeof body.title === 'string' ? { title: body.title } : {}),
-          snapshot: structuredClone(result.snapshot),
+          snapshot: selectedSnapshot,
           currentValidity: 'UNABLE_TO_VERIFY',
           createdAt: new Date().toISOString(),
         };

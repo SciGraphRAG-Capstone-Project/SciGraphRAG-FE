@@ -36,6 +36,11 @@ export const jobApi = {
       )
     ).data.data;
   },
+  async activate(id: string, buildId: string) {
+    return (
+      await api.post<Envelope<GraphBuild>>(`${root(id)}/${encodeURIComponent(buildId)}/activate`)
+    ).data.data;
+  },
   async jobs(projectId?: string, page = 0) {
     return (
       await api.get<Envelope<Page<Job>>>('/api/v1/jobs', { params: { projectId, page, size: 20 } })

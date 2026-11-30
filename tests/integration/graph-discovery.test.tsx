@@ -64,6 +64,7 @@ function mount(
   content: ReactNode,
   project = fixtureProject(),
   prepare?: (client: QueryClient) => void,
+  initialEntry = '/',
 ) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, gcTime: 0 }, mutations: { retry: false } },
@@ -73,7 +74,7 @@ function mount(
       <ConfigProvider virtual={false} theme={{ token: { motion: false } }}>
         <App>
           <ProjectContext.Provider value={current}>
-            <MemoryRouter>{content}</MemoryRouter>
+            <MemoryRouter initialEntries={[initialEntry]}>{content}</MemoryRouter>
           </ProjectContext.Provider>
         </App>
       </ConfigProvider>
@@ -103,6 +104,29 @@ async function select(label: string, text: string) {
 }
 
 describe('F14/F15 graph overview', () => {
+  it('opens a historical build as a read-only snapshot without search or traversal', async () => {
+    const historicalBuildId = fixtureId(777);
+    server.use(
+      http.post(queryUrl, async ({ request }) => {
+        expect(new URL(request.url).searchParams.get('buildId')).toBe(historicalBuildId);
+        expect(await request.json()).toEqual({ queryType: 'SEARCH', maxDepth: 1, maxNodes: 500 });
+        return ok({ ...graphFixture, buildId: historicalBuildId, buildNumber: 2, readOnly: true });
+      }),
+    );
+
+    mount(<GraphExplorer />, fixtureProject(), undefined, `/?buildId=${historicalBuildId}`);
+
+    expect(await screen.findByText('Viewing historical graph build 2')).toBeVisible();
+    expect(screen.queryByLabelText('Find entity')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Filter graph items')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Search graph' })).not.toBeInTheDocument();
+    fireEvent.click(await screen.findByRole('button', { name: 'Method A' }));
+    expect(
+      screen.queryByRole('button', { name: 'Explore one-hop neighbors' }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Switch to active build' })).toBeVisible();
+  });
+
   it('loads a bounded overview without a search term and refreshes it after search and exploration', async () => {
     const requests: GraphQuery[] = [];
     server.use(
@@ -337,17 +361,14 @@ describe('F18 remote entity selection', () => {
     expect(screen.getByText(/top 100 evidence-grounded paths/i)).toBeVisible();
     expect(screen.getByText('Top 100 scope · Ranked by score')).toBeVisible();
     expect(screen.getByRole('button', { name: 'Clear search & show overview' })).toBeDisabled();
-    expect(screen.queryByRole('button', { name: 'Save research finding' })).not.toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: 'Save this path' })).toHaveLength(10);
     expect(screen.getAllByRole('heading', { name: '1 evidence-backed hops' })).toHaveLength(10);
     fireEvent.click(screen.getByRole('button', { name: 'Next page' }));
     expect(screen.getAllByRole('heading', { name: '1 evidence-backed hops' })).toHaveLength(10);
     expect(overviewRequests).toEqual([{ maxHops: 3 }]);
     fireEvent.click(screen.getByRole('button', { name: 'Last page' }));
     expect(overviewRequests).toEqual([{ maxHops: 3 }]);
-    expect(screen.getByRole('button', { name: 'Page 10' })).toHaveAttribute(
-      'aria-current',
-      'page',
-    );
+    expect(screen.getByRole('button', { name: 'Page 10' })).toHaveAttribute('aria-current', 'page');
     fireEvent.change(screen.getByRole('spinbutton', { name: 'Maximum hops' }), {
       target: { value: '2' },
     });
@@ -358,7 +379,7 @@ describe('F18 remote entity selection', () => {
     fireEvent.submit(screen.getByRole('button', { name: 'Discover paths' }).closest('form')!);
     expect(await screen.findByText('Selected pair search')).toBeVisible();
     expect(screen.getByRole('button', { name: 'Clear search & show overview' })).toBeEnabled();
-    expect(screen.getByRole('button', { name: 'Save research finding' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Save this path' })).toBeEnabled();
     fireEvent.click(screen.getByRole('button', { name: 'Clear search & show overview' }));
     expect(await screen.findByText('Ranked overview')).toBeVisible();
     await waitFor(() => expect(overviewRequests.at(-1)).toEqual({ maxHops: 2 }));
@@ -685,11 +706,11 @@ describe('F18 remote entity selection', () => {
     await select('Target entity', 'Hypothesis C');
     fireEvent.submit(screen.getByRole('button', { name: 'Discover paths' }).closest('form')!);
     await screen.findByRole('heading', { name: '1 evidence-backed hops' });
-    expect(screen.getByRole('button', { name: 'Save research finding' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Save this path' })).toBeEnabled();
     fireEvent.click(screen.getByRole('button', { name: 'Next page' }));
     expect(await screen.findByText('The active graph has changed')).toBeVisible();
     expect(screen.getAllByRole('heading', { name: '1 evidence-backed hops' })).toHaveLength(1);
-    expect(screen.queryByRole('button', { name: 'Save research finding' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Save this path' })).not.toBeInTheDocument();
     expect(
       screen.queryByRole('navigation', { name: 'Path result pagination' }),
     ).not.toBeInTheDocument();

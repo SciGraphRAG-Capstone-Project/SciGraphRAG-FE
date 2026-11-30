@@ -18,6 +18,11 @@ export function SourceEvidence({
     <div className={paperFocus ? 'hop-evidence-list' : undefined}>
       {items.map((item) => (
         <article key={item.id} className="evidence-quote">
+          {item.paperTitle && (
+            <div className="evidence-paper-title">
+              <FileTextOutlined /> {item.paperTitle}
+            </div>
+          )}
           {paperFocus && (
             <div className="evidence-location">
               {item.sourceLocation.page !== undefined && <Tag>Page {item.sourceLocation.page}</Tag>}

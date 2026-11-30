@@ -246,10 +246,15 @@ describe('server-backed research findings', () => {
     for (const result of [first, second]) {
       const saved = await findingApi.save(
         projectId,
-        { resultType: 'HIDDEN_PATH', resultReferenceId: result.resultId },
+        {
+          resultType: 'HIDDEN_PATH',
+          resultReferenceId: result.resultId,
+          pathRank: result.paths[0].rank,
+        },
         crypto.randomUUID(),
       );
-      expect(saved.snapshot).toEqual(result);
+      expect(saved.snapshot.paths).toEqual([result.paths[0]]);
+      expect(saved.snapshot.selectedPathRank).toBe(result.paths[0].rank);
     }
     await expect(
       findingApi.save(
@@ -264,7 +269,11 @@ describe('server-backed research findings', () => {
     await expect(
       findingApi.save(
         projectId,
-        { resultType: 'HIDDEN_PATH', resultReferenceId: first.resultId },
+        {
+          resultType: 'HIDDEN_PATH',
+          resultReferenceId: first.resultId,
+          pathRank: first.paths[0].rank,
+        },
         crypto.randomUUID(),
       ),
     ).rejects.toMatchObject({ code: 'RESOURCE_NOT_FOUND' });
@@ -276,7 +285,7 @@ describe('research availability and build quality', () => {
     ['ACTIVE_BUILD_NOT_FOUND', 'No active graph yet'],
     ['AI_TIMEOUT', 'Research request timed out'],
     ['AI_SERVICE_UNAVAILABLE', 'Research service unavailable'],
-    ['BUILD_VERSION_CONFLICT', 'The active graph has changed'],
+    ['BUILD_VERSION_CONFLICT', 'A newer graph build is now active'],
   ])('explains %s with a traceable reference and a working retry', (code, title) => {
     let retried = false;
     mount(
@@ -290,7 +299,9 @@ describe('research availability and build quality', () => {
       </ResearchState>,
     );
     expect(screen.getByText(title)).toBeVisible();
-    expect(screen.getByText('Reference research-reference')).toBeVisible();
+    if (code === 'BUILD_VERSION_CONFLICT')
+      expect(screen.queryByText('Reference research-reference')).not.toBeInTheDocument();
+    else expect(screen.getByText('Reference research-reference')).toBeVisible();
     expect(screen.queryByText('Hidden result')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     expect(retried).toBe(true);

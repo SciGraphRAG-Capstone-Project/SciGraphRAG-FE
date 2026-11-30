@@ -10,7 +10,7 @@ import { authApi } from '@/features/auth/api';
 import { CurationWorkspace } from '@/features/curation';
 import { curationApi } from '@/features/curation/api';
 import { FindingDetail, SaveFindingButton } from '@/features/findings';
-import { ResearchWorkspace } from '@/features/graph/components/ResearchWorkspace';
+import { ChatMessageView } from '@/features/graph/components/ResearchWorkspace';
 import { QaCitations } from '@/features/graph/components/QaCitations';
 import {
   assertionFixtures,
@@ -183,9 +183,32 @@ describe('scientific review response compatibility', () => {
 
 describe('incomplete Q&A citations', () => {
   it('keeps the actual answer and paper link while explaining missing citation details', async () => {
+    const sessionId = fixtureId(990);
+    const baseSession = {
+      sessionId,
+      projectId,
+      buildId: fixtureId(70),
+      buildNumber: 1,
+      title: 'New research chat',
+      status: 'ACTIVE',
+      busy: false,
+      readOnly: false,
+      messageCount: 0,
+      messages: [],
+      createdAt: '2026-11-30T00:00:00Z',
+      updatedAt: '2026-11-30T00:00:00Z',
+    } as const;
     server.use(
-      http.post(`${root}/graph/qa`, () =>
-        ok({
+      http.get(`${root}/chat-sessions`, () => ok([])),
+      http.post(`${root}/chat-sessions`, () =>
+        HttpResponse.json(
+          { code: 201, message: 'Chat session created', data: baseSession },
+          { status: 201 },
+        ),
+      ),
+      http.get(`${root}/chat-sessions/${sessionId}`, () => ok(baseSession)),
+      http.post(`${root}/chat-sessions/:sessionId/messages`, () => {
+        const result = {
           resultId: fixtureId(901),
           buildId: fixtureId(70),
           outcome: 'ANSWERED',
@@ -198,15 +221,59 @@ describe('incomplete Q&A citations', () => {
               sourceLocation: {},
             },
           ],
-        }),
-      ),
+        };
+        return ok({
+          ...baseSession,
+          title: 'What does the evidence support?',
+          messageCount: 2,
+          messages: [
+            {
+              messageId: fixtureId(991),
+              sequence: 1,
+              role: 'USER',
+              content: 'What does the evidence support?',
+              createdAt: baseSession.createdAt,
+            },
+            {
+              messageId: fixtureId(992),
+              sequence: 2,
+              role: 'ASSISTANT',
+              content: result.answer,
+              resultId: result.resultId,
+              result,
+              createdAt: baseSession.createdAt,
+            },
+          ],
+        });
+      }),
     );
-    mount(<ResearchWorkspace />);
-    fireEvent.change(screen.getByLabelText('Research question'), {
-      target: { value: 'What does the evidence support?' },
-    });
-    fireEvent.submit(screen.getByRole('button', { name: 'Ask the graph' }).closest('form')!);
-    expect(await screen.findByText('An answer returned by the service.')).toBeVisible();
+    mount(
+      <ChatMessageView
+        message={{
+          messageId: fixtureId(992),
+          sequence: 2,
+          role: 'ASSISTANT',
+          content: 'An answer returned by the service.',
+          resultId: fixtureId(901),
+          createdAt: baseSession.createdAt,
+          result: {
+            resultId: fixtureId(901),
+            buildId: fixtureId(70),
+            outcome: 'ANSWERED',
+            answer: 'An answer returned by the service.',
+            citations: [
+              {
+                claimId: claim.id,
+                paperId: evidence.paperId,
+                evidenceUnitId: '',
+                sourceLocation: {},
+              },
+            ],
+          },
+        }}
+      />,
+    );
+    expect(screen.getByText('An answer returned by the service.')).toBeVisible();
     expect(screen.getByText('Some citation details are unavailable')).toBeVisible();
     expect(screen.getByText('Exact evidence reference unavailable.')).toBeVisible();
     expect(screen.getByText('Source location unavailable.')).toBeVisible();
@@ -271,7 +338,7 @@ describe('missing Finding snapshots', () => {
     );
     mount(<FindingDetail />);
     expect(await screen.findByText('Saved snapshot unavailable')).toBeVisible();
-    expect(screen.getByText('Still supported by current evidence')).toBeVisible();
+    expect(screen.queryByText('Still supported by current evidence')).not.toBeInTheDocument();
     expect(screen.queryByText('Container node')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Reload finding' }));
     expect(await screen.findByText('Original historical answer')).toBeVisible();

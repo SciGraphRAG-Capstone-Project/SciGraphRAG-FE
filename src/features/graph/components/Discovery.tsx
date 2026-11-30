@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
-import { Alert, Button, FloatButton, Form, InputNumber, Tag } from 'antd';
+import { Alert, Button, FloatButton, Form, InputNumber, Tag, Tooltip } from 'antd';
 import { can, canResearch } from '@/entities/project/types';
 import { useProject } from '@/entities/project';
 import { SaveFindingButton } from '@/features/findings';
@@ -532,27 +532,40 @@ function ProjectDiscovery({ buildNumber }: { buildNumber: number }) {
                       <span className="muted small">
                         {evidenceCount} source {evidenceCount === 1 ? 'excerpt' : 'excerpts'}
                       </span>
-                      <Button
-                        type="text"
-                        aria-label={expanded ? 'Hide evidence' : 'View evidence'}
-                        aria-expanded={expanded}
-                        aria-controls={`${pathKey}-details`}
-                        icon={expanded ? <EyeInvisibleOutlined /> : <EyeOutlined />}
-                        onClick={() => togglePath(pathKey)}
-                      >
-                        {expanded ? 'Hide evidence' : 'View evidence'}
-                      </Button>
+                      <Tooltip title={expanded ? 'Hide evidence' : 'View evidence'}>
+                        <Button
+                          type="text"
+                          shape="circle"
+                          className="path-icon-action"
+                          aria-label={expanded ? 'Hide evidence' : 'View evidence'}
+                          aria-expanded={expanded}
+                          aria-controls={`${pathKey}-details`}
+                          icon={expanded ? <EyeInvisibleOutlined /> : <EyeOutlined />}
+                          onClick={() => togglePath(pathKey)}
+                        />
+                      </Tooltip>
+                      {!outdated && (
+                        <SaveFindingButton
+                          resultType="HIDDEN_PATH"
+                          resultReferenceId={activePage.resultId}
+                          pathRank={path.rank}
+                        />
+                      )}
                     </div>
                   </header>
                   <div className="path-chain" aria-label="Candidate path">
                     {path.hops.map((hop, i) => (
                       <span className="path-chain-segment" key={`${hop.assertionId}-${i}`}>
-                        {i === 0 && <span className="path-node">{label(hop.fromEntityId)}</span>}
+                        {i === 0 && (
+                          <span className="path-node">
+                            {hop.fromEntity ?? label(hop.fromEntityId)}
+                          </span>
+                        )}
                         <span className="path-relation">
                           <span>{displayLabel(hop.relationType)}</span>
                           <ArrowRightOutlined />
                         </span>
-                        <span className="path-node">{label(hop.toEntityId)}</span>
+                        <span className="path-node">{hop.toEntity ?? label(hop.toEntityId)}</span>
                       </span>
                     ))}
                   </div>
@@ -564,9 +577,9 @@ function ProjectDiscovery({ buildNumber }: { buildNumber: number }) {
                           <div className="path-hop-heading">
                             <span className="path-hop-number">Hop {number + 1}</span>
                             <h3>
-                              {label(hop.fromEntityId)}
+                              {hop.fromEntity ?? label(hop.fromEntityId)}
                               <span>{displayLabel(hop.relationType)}</span>
-                              {label(hop.toEntityId)}
+                              {hop.toEntity ?? label(hop.toEntityId)}
                             </h3>
                           </div>
                           {hop.evidence.length ? (
@@ -576,9 +589,9 @@ function ProjectDiscovery({ buildNumber }: { buildNumber: number }) {
                               onPaperPreview={(evidence) =>
                                 setPaperPreview({
                                   evidence,
-                                  fromEntity: label(hop.fromEntityId),
+                                  fromEntity: hop.fromEntity ?? label(hop.fromEntityId),
                                   relation: displayLabel(hop.relationType),
-                                  toEntity: label(hop.toEntityId),
+                                  toEntity: hop.toEntity ?? label(hop.toEntityId),
                                   hopNumber: number + 1,
                                 })
                               }
@@ -596,17 +609,6 @@ function ProjectDiscovery({ buildNumber }: { buildNumber: number }) {
               );
             })}
           </div>
-          {mode === 'PAIR_SEARCH' && activePage.paths.length > 0 && !outdated && (
-            <div className="discovery-save-panel">
-              <div className="discovery-save-copy">
-                <strong>Save this result</strong>
-                <p className="muted small">
-                  Keep this selected-pair result and its original evidence in Research findings.
-                </p>
-              </div>
-              <SaveFindingButton resultType="HIDDEN_PATH" resultReferenceId={activePage.resultId} />
-            </div>
-          )}
         </section>
       )}
       <EvidencePaperPreview value={paperPreview} onClose={() => setPaperPreview(undefined)} />

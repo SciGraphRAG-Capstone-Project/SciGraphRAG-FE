@@ -9,14 +9,16 @@ export function GraphNavigator({
   data,
   selection,
   onSelect,
+  readOnly = false,
 }: {
   data: GraphResult;
   selection?: GraphSelection;
   onSelect: (kind: GraphSelection['kind'], id: string, trigger: HTMLElement) => void;
+  readOnly?: boolean;
 }) {
   const [text, setText] = useState('');
   const connections = graphConnections(data);
-  const needle = text.trim().toLocaleLowerCase();
+  const needle = readOnly ? '' : text.trim().toLocaleLowerCase();
   const nodes = data.nodes.filter((node) =>
     [node.label, ...(node.aliases ?? [])].some((label) =>
       label.toLocaleLowerCase().includes(needle),
@@ -32,14 +34,16 @@ export function GraphNavigator({
     <aside className="graph-navigator" aria-label="Graph items">
       <div className="graph-navigator-header">
         <span className="eyebrow">IN THIS VIEW</span>
-        <Input
-          aria-label="Filter graph items"
-          placeholder="Filter this view"
-          prefix={<SearchOutlined />}
-          value={text}
-          allowClear
-          onChange={(event) => setText(event.target.value)}
-        />
+        {!readOnly && (
+          <Input
+            aria-label="Filter graph items"
+            placeholder="Filter this view"
+            prefix={<SearchOutlined />}
+            value={text}
+            allowClear
+            onChange={(event) => setText(event.target.value)}
+          />
+        )}
       </div>
       <div className="graph-navigator-scroll">
         <h2 aria-label="Entities">

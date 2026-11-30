@@ -233,7 +233,9 @@ test('empty graph search and insufficient evidence have recoverable states', asy
   await route(page, `${project}/workspace`);
   await page.getByLabel('Research question').fill('What supports this unknown hypothesis?');
   await page.getByRole('button', { name: 'Ask the graph' }).click();
-  await expect(page.getByText('Insufficient evidence', { exact: true })).toBeVisible();
+  await expect(
+    page.getByText("I couldn't verify this from the active graph", { exact: true }),
+  ).toBeVisible();
   await expect(page.getByRole('link', { name: /Open source paper/ })).toHaveCount(0);
   await page.getByLabel('Research question').fill('What supports observation B?');
   await page.getByRole('button', { name: 'Ask the graph' }).click();
@@ -526,8 +528,8 @@ test('Q&A, discovery continuation and immutable Finding views', async ({ page })
     'page',
   );
   await expect(page.getByRole('button', { name: 'Next page' })).toBeDisabled();
-  await expect(page.getByRole('button', { name: 'Save research finding' })).toHaveCount(1);
-  await page.getByRole('button', { name: 'Save research finding' }).click();
+  await expect(page.getByRole('button', { name: 'Save this path' })).toHaveCount(1);
+  await page.getByRole('button', { name: 'Save this path' }).click();
   await page.getByLabel('Finding title (optional)').fill('Saved path evidence');
   await page.getByRole('button', { name: 'Save finding', exact: true }).click();
   await page.getByRole('link', { name: 'Open saved finding' }).click();
@@ -535,7 +537,6 @@ test('Q&A, discovery continuation and immutable Finding views', async ({ page })
   await expect(page.getByRole('heading', { name: 'Original saved snapshot' })).toBeVisible();
   await page.getByRole('link', { name: 'Research findings', exact: true }).click();
   await page.getByRole('link', { name: 'Historical candidate path' }).click();
-  await expect(page.getByText('No longer supported by the current graph')).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Original saved snapshot' })).toBeVisible();
 });
 for (const [action, type, targetId] of [

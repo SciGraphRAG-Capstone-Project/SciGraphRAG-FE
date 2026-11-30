@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, Button, Form, Grid, Input, Modal, Select, Space, Table } from 'antd';
+import { Alert, App, Button, Form, Grid, Input, Modal, Select, Space, Table } from 'antd';
 import { can, canResearch } from '@/entities/project/types';
 import { useProject } from '@/entities/project';
 import {
@@ -24,6 +24,8 @@ import {
   type ReviewAssertion,
   type CurationAction,
 } from '../api';
+import type { GraphNode } from '@/features/graph/types';
+import { CurationRequests } from './CurationRequests';
 const actionLabels: Record<CurationAction, string> = {
   MERGE_EXISTING_ENTITIES: 'Merge existing entities',
   DELETE_EXISTING_ENTITY: 'Delete existing entity',
@@ -39,14 +41,19 @@ function ProjectCurationWorkspace() {
   const screens = Grid.useBreakpoint();
   const project = useProject();
   const client = useQueryClient();
+  const { message } = App.useApp();
+  const owner = project.currentMembership.role === 'OWNER';
   const [status, setStatus] = useState('NEEDS_REVIEW');
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(0);
   const [selected, setSelected] = useState<ReviewAssertion>();
   const [open, setOpen] = useState(false);
   const [relationSearch, setRelationSearch] = useState('');
+  const [targetEntity, setTargetEntity] = useState<GraphNode>();
+  const [mergeTargetEntity, setMergeTargetEntity] = useState<GraphNode>();
   const [form] = Form.useForm<CurationInput>();
   const actionType = Form.useWatch('actionType', form) as CurationAction | undefined;
+  const targetId = Form.useWatch('targetId', form);
   const assertionAction =
     actionType === 'ACCEPT_EXISTING_ASSERTION' || actionType === 'WITHDRAW_ACCEPTED_ASSERTION';
   const targetStatus = actionType === 'WITHDRAW_ACCEPTED_ASSERTION' ? 'ACCEPTED' : 'NEEDS_REVIEW';
@@ -61,6 +68,23 @@ function ProjectCurationWorkspace() {
     queryFn: () => curationApi.list(project.id, targetStatus, '', 0),
     enabled: open && assertionAction && can(project, 'GRAPH_REVIEW'),
   });
+  const currentAssertion = [
+    ...(targetAssertions.data?.items ?? []),
+    ...(selected ? [selected] : []),
+  ].find((item) => item.assertionId === targetId);
+  const assertionGraphInput = {
+    queryType: 'NEIGHBORHOOD' as const,
+    entityIds: currentAssertion
+      ? [currentAssertion.subjectEntityId, currentAssertion.objectEntityId]
+      : [],
+    maxDepth: 0,
+    maxNodes: 10,
+  };
+  const assertionGraph = useQuery({
+    queryKey: graphKeys.query(project.id, assertionGraphInput),
+    queryFn: ({ signal }) => graphApi.query(project.id, assertionGraphInput, signal),
+    enabled: open && assertionAction && Boolean(currentAssertion) && can(project, 'GRAPH_VIEW'),
+  });
   const graph = useQuery({
     queryKey: graphKeys.query(project.id, graphInput),
     queryFn: ({ signal }) => graphApi.query(project.id, graphInput, signal),
@@ -70,14 +94,36 @@ function ProjectCurationWorkspace() {
       Boolean(relationSearch) &&
       can(project, 'GRAPH_VIEW'),
   });
+  const targetEvidence = useQuery({
+    queryKey: graphKeys.evidence(
+      project.id,
+      actionType === 'DELETE_EXISTING_RELATION' ? 'relations' : 'entities',
+      targetId ?? '',
+      '',
+    ),
+    queryFn: () =>
+      graphApi.evidence(
+        project.id,
+        actionType === 'DELETE_EXISTING_RELATION' ? 'relations' : 'entities',
+        targetId,
+      ),
+    enabled: open && Boolean(targetId) && !assertionAction && can(project, 'GRAPH_EVIDENCE_VIEW'),
+  });
   const action = useCommand(
     (input: CurationInput, key) => curationApi.apply(project.id, input, key),
     async (result) => {
-      if (result.status === 'APPLIED') {
+      if (result.status === 'APPLIED' || result.status === 'PENDING_APPROVAL') {
         setOpen(false);
         setSelected(undefined);
+        setTargetEntity(undefined);
+        setMergeTargetEntity(undefined);
         form.resetFields();
-        await client.invalidateQueries({ queryKey: ['project', project.id] });
+        if (result.status === 'PENDING_APPROVAL') {
+          void message.success('Curation request sent to the Project Owner for approval.');
+        } else {
+          void message.success('Curation action applied.');
+          await client.invalidateQueries({ queryKey: ['project', project.id] });
+        }
       }
     },
   );
@@ -128,14 +174,17 @@ function ProjectCurationWorkspace() {
                 setOpen(true);
               }}
             >
-              Apply curation action
+              {owner ? 'Apply curation action' : 'Request curation action'}
             </Button>
           )
         }
       />
+      {owner && <CurationRequests />}
       <p className="inline-note">
-        Curation preserves source provenance, evidence, and qualifiers. Fresh Full Builds do not
-        carry these actions forward.
+        {owner
+          ? 'Owner actions apply immediately. Curator requests change the graph only after your approval.'
+          : 'Your curation actions are sent to the Project Owner. The graph is not changed until the Owner approves.'}{' '}
+        Fresh Full Builds do not carry these actions forward.
       </p>
       <Space wrap>
         <Select
@@ -257,7 +306,7 @@ function ProjectCurationWorkspace() {
         )}
       </div>
       <Modal
-        title="Apply restricted curation"
+        title={owner ? 'Apply restricted curation' : 'Request restricted curation'}
         open={open && canResearch(project, 'GRAPH_CURATE')}
         destroyOnHidden
         footer={null}
@@ -270,7 +319,20 @@ function ProjectCurationWorkspace() {
           form={form}
           layout="vertical"
           disabled={action.isPending}
-          onFinish={(input) =>
+          onFinish={(input) => {
+            const assertion =
+              targetAssertions.data?.items.find((item) => item.assertionId === input.targetId) ??
+              (selected?.assertionId === input.targetId ? selected : undefined);
+            const relation = graph.data?.edges.find((item) => item.id === input.targetId);
+            const from = graph.data?.nodes.find((item) => item.id === relation?.sourceId);
+            const to = graph.data?.nodes.find((item) => item.id === relation?.targetId);
+            const assertionFrom = assertionGraph.data?.nodes.find(
+              (item) => item.id === assertion?.subjectEntityId,
+            );
+            const assertionTo = assertionGraph.data?.nodes.find(
+              (item) => item.id === assertion?.objectEntityId,
+            );
+            const evidence = assertion?.evidence ?? targetEvidence.data?.evidence ?? [];
             action.mutate({
               actionType: input.actionType,
               targetId: input.targetId,
@@ -278,13 +340,35 @@ function ProjectCurationWorkspace() {
               ...(input.actionType === 'MERGE_EXISTING_ENTITIES'
                 ? { mergeTargetEntityId: input.mergeTargetEntityId }
                 : {}),
-            })
-          }
+              ...(!owner
+                ? {
+                    context: {
+                      entityName: targetEntity?.label ?? assertionFrom?.label,
+                      mergeTargetEntityName: mergeTargetEntity?.label,
+                      relationName: relation?.relationType ?? assertion?.predicate,
+                      assertion: assertion
+                        ? `${assertionFrom?.label ?? assertion.subjectEntityId} → ${displayLabel(assertion.predicate)} → ${assertionTo?.label ?? assertion.objectEntityId}`
+                        : relation
+                          ? `${from?.label ?? relation.sourceId} → ${displayLabel(relation.relationType)} → ${to?.label ?? relation.targetId}`
+                          : undefined,
+                      evidence: evidence.map((item) => ({
+                        paperTitle: item.paperTitle,
+                        text: item.text,
+                        page: item.sourceLocation.page,
+                        section: item.sourceLocation.section,
+                      })),
+                    },
+                  }
+                : {}),
+            });
+          }}
         >
           <Form.Item label="Action" name="actionType" rules={[{ required: true }]}>
             <Select
               onChange={() => {
                 form.resetFields(['targetId', 'mergeTargetEntityId']);
+                setTargetEntity(undefined);
+                setMergeTargetEntity(undefined);
                 setRelationSearch('');
               }}
               options={curationActions.map((value) => ({
@@ -323,6 +407,7 @@ function ProjectCurationWorkspace() {
               <GraphEntitySelect
                 key={actionType}
                 disabled={!actionType || !can(project, 'GRAPH_VIEW')}
+                onEntitySelect={setTargetEntity}
               />
             )}
           </Form.Item>
@@ -341,7 +426,7 @@ function ProjectCurationWorkspace() {
                 },
               ]}
             >
-              <GraphEntitySelect />
+              <GraphEntitySelect onEntitySelect={setMergeTargetEntity} />
             </Form.Item>
           )}
           <Form.Item
@@ -351,27 +436,35 @@ function ProjectCurationWorkspace() {
           >
             <Input.TextArea rows={3} />
           </Form.Item>
-          <Button type="primary" htmlType="submit" loading={action.isPending}>
-            Apply action
+          <Button
+            type="primary"
+            htmlType="submit"
+            loading={action.isPending}
+            disabled={!owner && (targetEvidence.isFetching || assertionGraph.isFetching)}
+          >
+            {owner ? 'Apply action' : 'Send request'}
           </Button>
         </Form>
         <ResearchState
           error={actionType === 'DELETE_EXISTING_RELATION' ? graph.error : undefined}
         />
         <ResearchState error={assertionAction ? targetAssertions.error : undefined} />
+        <ResearchState error={assertionAction ? assertionGraph.error : targetEvidence.error} />
         <ResearchState error={action.error} />
-        {action.isSuccess && action.data.status !== 'APPLIED' && (
-          <Alert
-            role="alert"
-            type="error"
-            title={
-              action.data.status === 'FAILED_VALIDATION'
-                ? 'Scientific validation failed'
-                : 'The action could not be applied'
-            }
-            description="Refresh the target and review its current evidence before trying again."
-          />
-        )}
+        {action.isSuccess &&
+          action.data.status !== 'APPLIED' &&
+          action.data.status !== 'PENDING_APPROVAL' && (
+            <Alert
+              role="alert"
+              type="error"
+              title={
+                action.data.status === 'FAILED_VALIDATION'
+                  ? 'Scientific validation failed'
+                  : 'The action could not be applied'
+              }
+              description="Refresh the target and review its current evidence before trying again."
+            />
+          )}
       </Modal>
     </div>
   );
