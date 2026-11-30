@@ -3,6 +3,7 @@ import type { Domain, Envelope, Page } from '@/shared/api/types';
 import type {
   Project,
   Invitation,
+  InvitationPreview,
   Membership,
   PermissionDefinition,
   PermissionOverride,
@@ -18,6 +19,7 @@ export const projectKeys = {
   detail: (id: string) => ['project', id] as const,
   members: (id: string, page = 0) => ['project', id, 'members', { page }] as const,
   invitations: (id: string, page = 0) => ['project', id, 'invitations', { page }] as const,
+  invitationPreview: (token: string) => ['project-invitation', token, 'preview'] as const,
   permissions: (id: string) => ['project', id, 'permissions'] as const,
   pendingTransfer: (id: string) => ['project', id, 'ownership-transfer', 'pending'] as const,
 };
@@ -84,6 +86,13 @@ export const projectApi = {
   },
   async revoke(id: string, invitationId: string) {
     await api.delete(`${root(id)}/invitations/${encodeURIComponent(invitationId)}`);
+  },
+  async invitationPreview(token: string) {
+    return (
+      await api.get<Envelope<InvitationPreview>>(
+        `/api/v1/project-invitations/${encodeURIComponent(token)}`,
+      )
+    ).data.data;
   },
   async respond(token: string, accept: boolean) {
     const result = await api.post<Envelope<Membership | undefined>>(
