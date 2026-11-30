@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, Button, Descriptions, Space, Steps, Table } from 'antd';
+import { Alert, App, Button, Descriptions, Space, Steps, Table } from 'antd';
 import { canResearch } from '@/entities/project/types';
-import type { ProjectPaper } from '@/entities/paper/types';
+import { paperBuildReady, paperProcessing, type ProjectPaper } from '@/entities/paper/types';
 import { useProject } from '@/entities/project';
-import { paperApi, paperKeys } from '@/features/paper';
+import { paperApi, paperKeys, PaperReadiness } from '@/features/paper';
 import { PageHeading } from '@/shared/components/PageHeading';
 import { RemoteState } from '@/shared/components/RemoteState';
 import { MutationFeedback } from '@/shared/components/MutationFeedback';
@@ -19,6 +19,7 @@ export function GraphBuilds() {
   const project = useProject();
   const navigate = useNavigate();
   const client = useQueryClient();
+  const { message, modal } = App.useApp();
   const [page, setPage] = useState(0);
   const [paperPage, setPaperPage] = useState(0);
   const [selected, setSelected] = useState<string[]>([]);
@@ -45,12 +46,26 @@ export function GraphBuilds() {
     queryKey: paperKeys.list(project.id, paperPage),
     queryFn: () => paperApi.list(project.id, paperPage),
     enabled: allowed,
+    refetchInterval: (q) =>
+      q.state.dataUpdateCount < 150 &&
+      q.state.data?.items.some((item) => paperProcessing(item.status))
+        ? 2000
+        : false,
+    refetchIntervalInBackground: false,
   });
   const start = useCommand(
     (input: BuildInput, key) => jobApi.start(project.id, input, key),
     async (result) => {
       await client.invalidateQueries({ queryKey: ['project', project.id, 'builds'] });
       navigate(`/projects/${project.id}/builds/${result.graphBuild.id}`);
+    },
+  );
+  const activate = useCommand(
+    (buildId: string) => jobApi.activate(project.id, buildId),
+    async () => {
+      await client.invalidateQueries({ queryKey: ['project', project.id, 'builds'] });
+      await client.invalidateQueries({ queryKey: ['project', project.id, 'graph'] });
+      void message.success('Active graph changed successfully.');
     },
   );
   return (
@@ -96,10 +111,38 @@ export function GraphBuilds() {
               render: (value) => <StatusTag value={value} />,
             },
             { title: 'Selected papers', render: (_, build) => build.paperIds.length },
+            { title: 'Started', dataIndex: 'createdAt', render: displayDate },
+            {
+              title: 'Completed',
+              dataIndex: 'completedAt',
+              render: (value) => (value ? displayDate(value) : 'In progress'),
+            },
             { title: 'Active graph', render: (_, build) => (build.active ? 'Yes' : 'No') },
+            {
+              title: '',
+              render: (_, build) =>
+                allowed && !build.active && build.status === 'SUPERSEDED' ? (
+                  <Button
+                    size="small"
+                    loading={activate.isPending && activate.variables === build.id}
+                    onClick={() =>
+                      modal.confirm({
+                        title: `Make build ${build.buildNumber} active?`,
+                        content:
+                          'Graph search, research chat and curation will use this build. The current active build remains available as read-only history.',
+                        okText: 'Make active',
+                        onOk: () => activate.mutateAsync(build.id),
+                      })
+                    }
+                  >
+                    Make active
+                  </Button>
+                ) : null,
+            },
           ]}
         />
       </RemoteState>
+      <MutationFeedback error={activate.error} />
       {allowed && (
         <section className="surface panel">
           <h2>Select Papers for a Full Build</h2>
@@ -119,7 +162,7 @@ export function GraphBuilds() {
                 selectedRowKeys: selected,
                 onChange: (keys) => setSelected(keys.map(String)),
                 getCheckboxProps: (item) => ({
-                  disabled: start.isPending || item.status !== 'READY' || !item.linked,
+                  disabled: start.isPending || !paperBuildReady(item.status) || !item.linked,
                 }),
               }}
               pagination={{
@@ -131,7 +174,11 @@ export function GraphBuilds() {
               }}
               columns={[
                 { title: 'Paper', render: (_, item) => item.paper.title },
-                { title: 'Readiness', dataIndex: 'status' },
+                {
+                  title: 'Readiness',
+                  dataIndex: 'status',
+                  render: (_, item) => <PaperReadiness status={item.status} />,
+                },
               ]}
             />
           </RemoteState>
@@ -172,7 +219,10 @@ export function GraphBuilds() {
 export function BuildDetail() {
   const project = useProject();
   const client = useQueryClient();
+  const { message, modal } = App.useApp();
   const { buildId = '' } = useParams();
+  const allowed =
+    project.currentMembership.role === 'OWNER' && canResearch(project, 'GRAPH_BUILD_INITIATE');
   const build = useQuery({
     queryKey: jobKeys.build(project.id, buildId),
     queryFn: () => jobApi.build(project.id, buildId),
@@ -182,6 +232,15 @@ export function BuildDetail() {
         : false,
     refetchIntervalInBackground: false,
   });
+  const activate = useCommand(
+    () => jobApi.activate(project.id, buildId),
+    async (result) => {
+      client.setQueryData(jobKeys.build(project.id, buildId), result);
+      await client.invalidateQueries({ queryKey: ['project', project.id, 'builds'] });
+      await client.invalidateQueries({ queryKey: ['project', project.id, 'graph'] });
+      void message.success(`Graph build ${result.buildNumber} is now active.`);
+    },
+  );
   useEffect(() => {
     if (!build.data?.active) return;
     for (const resource of ['graph', 'assertions', 'findings'])
@@ -209,7 +268,9 @@ export function BuildDetail() {
                 size="small"
                 current={Math.max(
                   0,
-                  ['QUEUED', 'RUNNING', 'VALIDATING', 'ACTIVE'].indexOf(build.data.status),
+                  ['QUEUED', 'RUNNING', 'VALIDATING', 'ACTIVE'].indexOf(
+                    build.data.status === 'SUPERSEDED' ? 'ACTIVE' : build.data.status,
+                  ),
                 )}
                 items={[
                   { title: 'Queued' },
@@ -241,10 +302,26 @@ export function BuildDetail() {
                   children: build.data.pipelineConfigId || 'Recorded by the server',
                 },
                 {
-                  key: 'date',
-                  label: 'Created',
+                  key: 'started',
+                  label: 'Build started',
                   children: displayDate(build.data.createdAt),
                 },
+                {
+                  key: 'completed',
+                  label: 'Build completed',
+                  children: build.data.completedAt
+                    ? displayDate(build.data.completedAt)
+                    : 'In progress',
+                },
+                ...(build.data.completedAt
+                  ? [
+                      {
+                        key: 'duration',
+                        label: 'Build duration',
+                        children: displayDuration(build.data.createdAt, build.data.completedAt),
+                      },
+                    ]
+                  : []),
               ]}
             />
             <Space>
@@ -255,10 +332,36 @@ export function BuildDetail() {
               >
                 Refresh status
               </Button>
-              {build.data.active && (
-                <Link to={`/projects/${project.id}/graph`}>Explore active graph</Link>
+              {(build.data.status === 'ACTIVE' || build.data.status === 'SUPERSEDED') && (
+                <Link
+                  to={
+                    build.data.active
+                      ? `/projects/${project.id}/graph`
+                      : `/projects/${project.id}/graph?buildId=${encodeURIComponent(build.data.id)}`
+                  }
+                >
+                  {build.data.active ? 'Explore active graph' : 'View historical graph'}
+                </Link>
+              )}
+              {allowed && !build.data.active && build.data.status === 'SUPERSEDED' && (
+                <Button
+                  type="primary"
+                  loading={activate.isPending}
+                  onClick={() =>
+                    modal.confirm({
+                      title: `Make graph build ${build.data.buildNumber} active?`,
+                      content:
+                        'All graph search, chat, hidden connections and curation actions will switch to this build.',
+                      okText: 'Make active',
+                      onOk: () => activate.mutateAsync(),
+                    })
+                  }
+                >
+                  Make active graph
+                </Button>
               )}
             </Space>
+            <MutationFeedback error={activate.error} />
           </section>
           {build.data.qualitySummary && Object.keys(build.data.qualitySummary).length > 0 && (
             <section className="surface panel" aria-label="Build quality">
@@ -293,4 +396,11 @@ export function BuildDetail() {
       )}
     </RemoteState>
   );
+}
+
+function displayDuration(start: string, end: string) {
+  const seconds = Math.max(0, Math.round((Date.parse(end) - Date.parse(start)) / 1000));
+  const minutes = Math.floor(seconds / 60);
+  const remaining = seconds % 60;
+  return minutes ? `${minutes}m ${remaining}s` : `${remaining}s`;
 }

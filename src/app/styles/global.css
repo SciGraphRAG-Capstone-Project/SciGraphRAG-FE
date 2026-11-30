@@ -18,7 +18,7 @@
   --accent: #27665a;
   --accent-soft: #eaf3ee;
   --reading-size: 16px;
-  --page-padding: 32px;
+  --page-padding: 24px;
   --space-1: 8px;
   --space-2: 16px;
   --space-3: 24px;
@@ -443,7 +443,7 @@ p {
 }
 @media (min-width: 1600px) {
   #main-content {
-    padding-inline: 48px;
+    padding-inline: 32px;
   }
 }
 @media (max-width: 1200px) {
@@ -521,8 +521,33 @@ p {
   *,
   *::before,
   *::after {
-    transition-duration: 0.01ms !important;
+    /*
+     * A tiny non-zero duration still creates a CSS transition. rc-trigger
+     * temporarily moves popup elements from -1000vw/-1000vh to measure them;
+     * interpolating that move makes Select/Dropdown overlays stay off-screen.
+     * Disable transitions completely so popup alignment measurements remain
+     * synchronous. Keep a near-zero animation duration: Ant Design's modal
+     * lifecycle listens for animation completion before enabling interaction.
+     */
+    transition: none !important;
     animation-duration: 0.01ms !important;
     scroll-behavior: auto !important;
+  }
+
+  /*
+   * Keep Ant Design overlays measurable even when a browser extension injects
+   * its own global reduced-motion duration after the application stylesheet.
+   * The extra specificity intentionally wins over extension rules such as
+   * `* { transition-duration: 0.01ms !important; }`.
+   */
+  html body .ant-select-dropdown,
+  html body .ant-dropdown,
+  html body .ant-picker-dropdown,
+  html body .ant-cascader-dropdown,
+  html body .ant-tooltip,
+  html body .ant-popover {
+    transition: none !important;
+    transition-property: none !important;
+    transition-duration: 0s !important;
   }
 }

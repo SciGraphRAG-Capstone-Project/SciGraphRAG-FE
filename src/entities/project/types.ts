@@ -71,12 +71,19 @@ export interface Invitation {
   expiresAt: string;
   createdAt: string;
 }
+export interface InvitationPreview {
+  projectId: string;
+  projectName: string;
+  role: Exclude<ProjectRole, 'OWNER'>;
+  status: Invitation['status'];
+  expiresAt: string;
+}
 export interface OwnershipTransfer {
   id: string;
   projectId: string;
   currentOwnerMemberId: string;
   targetMemberId: string;
-  status: 'PENDING_ACCEPTANCE' | 'ACCEPTED';
+  status: 'PENDING_ACCEPTANCE' | 'ACCEPTED' | 'DECLINED' | 'CANCELLED';
   createdAt: string;
   acceptedAt?: string;
 }

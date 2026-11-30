@@ -142,3 +142,22 @@ describe('Google credential dispatch', () => {
     expect(receive).not.toHaveBeenCalled();
   });
 });
+
+describe('Google credential claims', () => {
+  it('reads the normalized email needed for guided local authentication', () => {
+    const payload = btoa(JSON.stringify({ email: ' Researcher@Example.COM ' }))
+      .replace(/\+/g, '-')
+      .replace(/\//g, '_')
+      .replace(/=+$/, '');
+    expect(sdk.googleEmailFromCredential(`header.${payload}.signature`)).toBe(
+      'researcher@example.com',
+    );
+  });
+
+  it.each(['', 'not-a-jwt', 'header.invalid.signature'])(
+    'does not trust an unreadable credential: %s',
+    (credential) => {
+      expect(sdk.googleEmailFromCredential(credential)).toBeUndefined();
+    },
+  );
+});

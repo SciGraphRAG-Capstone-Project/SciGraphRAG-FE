@@ -6,6 +6,7 @@ import type {
   CreateDomainInput,
   DomainInput,
   DomainOntology,
+  OntologyImportInput,
   OntologyInput,
 } from './types';
 const domainsPath = '/api/v1/admin/research-domains';
@@ -54,6 +55,15 @@ export const adminApi = {
   async updateRelease(id: string, input: OntologyInput) {
     return (await api.put<Envelope<DomainOntology>>(releasePath(id, input.releaseVersion), input))
       .data.data;
+  },
+  async importTypes(id: string, version: string, input: OntologyImportInput, key: string) {
+    return (
+      await api.post<Envelope<DomainOntology>>(
+        `${releasePath(id, version)}/import`,
+        input,
+        commandHeaders(key),
+      )
+    ).data.data;
   },
   async deleteRelease(id: string, version: string) {
     await api.delete(releasePath(id, version));

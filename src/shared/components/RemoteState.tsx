@@ -11,6 +11,7 @@ export function RemoteState({
   pending?: boolean;
   error?: unknown;
   errorTitle?: string;
+  showErrorDetails?: boolean;
   retry?: () => void;
   children?: ReactNode;
 }) {

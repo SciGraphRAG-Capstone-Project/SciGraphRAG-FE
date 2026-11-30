@@ -43,9 +43,18 @@ export function Login() {
           description="All previous SciGraph sessions have ended."
         />
       )}
+      {typeof location.state === 'object' && location.state?.emailVerified === true && (
+        <Alert type="success" showIcon title="Email verified. You can now sign in." />
+      )}
       <Form
         form={form}
         layout="vertical"
+        initialValues={{
+          email:
+            typeof location.state === 'object' && typeof location.state?.email === 'string'
+              ? location.state.email
+              : undefined,
+        }}
         onFinish={(values) => login.mutate(values)}
         onValuesChange={() => login.reset()}
       >
@@ -154,6 +163,7 @@ export function Register() {
   );
 }
 export function VerifyEmail() {
+  const navigate = useNavigate();
   const location = useLocation();
   const state = location.state as { email?: string; challenge?: OtpChallenge } | null;
   const [challenge, setChallenge] = useState(state?.challenge);
@@ -165,7 +175,17 @@ export function VerifyEmail() {
   }, []);
   const verify = useMutation({
     mutationFn: authApi.verify,
-    onSuccess: () => form.resetFields(['otp']),
+    onSuccess: (_, input) => {
+      form.resetFields(['otp']);
+      navigate('/login', {
+        replace: true,
+        state: {
+          email: input.email,
+          emailVerified: true,
+          returnTo: returnPath(location.state),
+        },
+      });
+    },
   });
   const resend = useMutation({
     mutationFn: authApi.resend,
@@ -233,6 +253,13 @@ export function VerifyEmail() {
       {expired && <Alert type="warning" title="This code has expired. Request a new code." />}
       <MutationFeedback
         error={verify.error ?? resend.error}
+        showErrorDetails={
+          !(
+            verify.error instanceof ApiError &&
+            verify.error.status === 401 &&
+            verify.error.code === 'INVALID_CREDENTIALS'
+          )
+        }
         errorTitle={
           verify.error instanceof ApiError &&
           verify.error.status === 401 &&
@@ -240,7 +267,6 @@ export function VerifyEmail() {
             ? 'The verification code could not be accepted. Check the code or request a new one.'
             : undefined
         }
-        success={verify.isSuccess && 'Email verified. You can now sign in.'}
       />
       <Link to="/login" state={{ returnTo: returnPath(location.state) }}>
         Back to sign in

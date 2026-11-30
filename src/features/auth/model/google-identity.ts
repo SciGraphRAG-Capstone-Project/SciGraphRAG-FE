@@ -26,6 +26,21 @@ let loading: Promise<GoogleIdentity> | undefined;
 const initialized = new WeakMap<GoogleIdentity, string>();
 const callbacks = new Map<string, (credential: string) => void>();
 
+export function googleEmailFromCredential(credential: string) {
+  try {
+    const payload = credential.split('.')[1];
+    if (!payload) return undefined;
+    const base64 = payload.replace(/-/g, '+').replace(/_/g, '/');
+    const padded = base64.padEnd(Math.ceil(base64.length / 4) * 4, '=');
+    const bytes = Uint8Array.from(atob(padded), (value) => value.charCodeAt(0));
+    const claims = JSON.parse(new TextDecoder().decode(bytes)) as Record<string, unknown>;
+    if (typeof claims.email !== 'string' || !claims.email.trim()) return undefined;
+    return claims.email.trim().toLowerCase();
+  } catch {
+    return undefined;
+  }
+}
+
 function availableIdentity() {
   const identity = window.google?.accounts?.id;
   return typeof identity?.initialize === 'function' && typeof identity.renderButton === 'function'

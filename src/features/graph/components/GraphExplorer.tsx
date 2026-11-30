@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useMemo, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { Alert, Button, Drawer, Empty, Form, Grid, Input, Select, Space } from 'antd';
 import { CloseOutlined, NodeIndexOutlined, SearchOutlined } from '@ant-design/icons';
@@ -23,7 +23,7 @@ import {
 } from '../graphPresentation';
 import './graph-explorer.css';
 const GraphCanvas = lazy(() => import('./GraphCanvas').then((m) => ({ default: m.GraphCanvas })));
-const overviewQuery: GraphQuery = { queryType: 'SEARCH', maxDepth: 1, maxNodes: 100 };
+const overviewQuery: GraphQuery = { queryType: 'SEARCH', maxDepth: 1, maxNodes: 500 };
 
 export function GraphExplorer() {
   const project = useProject();
@@ -31,6 +31,8 @@ export function GraphExplorer() {
 }
 function ProjectGraphExplorer() {
   const project = useProject();
+  const [searchParams] = useSearchParams();
+  const requestedBuildId = searchParams.get('buildId') || undefined;
   const screens = Grid.useBreakpoint();
   const compact = screens.lg === false;
   const workbench = useRef<HTMLDivElement>(null);
@@ -43,8 +45,8 @@ function ProjectGraphExplorer() {
   const [relationStatus, setRelationStatus] = useState<RelationFilter>('ALL');
   const isOverview = input.queryType === 'SEARCH' && !input.text;
   const query = useQuery({
-    queryKey: graphKeys.query(project.id, input),
-    queryFn: ({ signal }) => graphApi.query(project.id, input, signal),
+    queryKey: graphKeys.query(project.id, input, requestedBuildId),
+    queryFn: ({ signal }) => graphApi.query(project.id, input, signal, requestedBuildId),
     enabled: can(project, 'GRAPH_VIEW'),
     staleTime: 0,
   });
@@ -64,7 +66,7 @@ function ProjectGraphExplorer() {
       selection?.id ?? '',
       query.data?.buildId ?? '',
     ),
-    queryFn: () => graphApi.evidence(project.id, selection!.kind, selection!.id),
+    queryFn: () => graphApi.evidence(project.id, selection!.kind, selection!.id, requestedBuildId),
     enabled: Boolean(selection) && can(project, 'GRAPH_EVIDENCE_VIEW'),
   });
   if (!can(project, 'GRAPH_VIEW'))
@@ -175,20 +177,22 @@ function ProjectGraphExplorer() {
                   <p className="muted small">No paper mentions recorded.</p>
                 )}
               </section>
-              <Button
-                block
-                onClick={() => {
-                  clearSelectionAndFilters();
-                  setInput({
-                    queryType: 'NEIGHBORHOOD',
-                    entityIds: [node.id],
-                    maxDepth: 1,
-                    maxNodes: 100,
-                  });
-                }}
-              >
-                Explore one-hop neighbors
-              </Button>
+              {!query.data?.readOnly && (
+                <Button
+                  block
+                  onClick={() => {
+                    clearSelectionAndFilters();
+                    setInput({
+                      queryType: 'NEIGHBORHOOD',
+                      entityIds: [node.id],
+                      maxDepth: 1,
+                      maxNodes: 100,
+                    });
+                  }}
+                >
+                  Explore one-hop neighbors
+                </Button>
+              )}
             </>
           )}
           {can(project, 'GRAPH_EVIDENCE_VIEW') ? (
@@ -257,50 +261,70 @@ function ProjectGraphExplorer() {
     <div className="page-stack graph-explorer">
       <PageHeading
         title="Graph explorer"
-        description="Explore your active graph, then follow a connection back to its scientific evidence."
+        description={
+          query.data?.readOnly
+            ? `Viewing the immutable snapshot of graph build ${query.data.buildNumber ?? ''}.`
+            : 'Explore your active graph, then follow a connection back to its scientific evidence.'
+        }
         actions={
           <span className="graph-scope-badge">
             <NodeIndexOutlined /> Project knowledge graph
           </span>
         }
       />
-      <Form
-        form={form}
-        className="surface graph-search-bar"
-        layout="vertical"
-        onFinish={(values: { text?: string }) => {
-          clearSelectionAndFilters();
-          setInput({ ...overviewQuery, text: values.text!.trim() });
-        }}
-      >
-        <Form.Item
-          label="Find entity"
-          name="text"
-          extra="Use a concept or method name from your papers. Partial names work."
-          rules={[{ required: true, whitespace: true, max: 2000 }]}
-        >
-          <Input
-            prefix={<SearchOutlined />}
-            placeholder="Search a method, dataset, concept…"
-            allowClear
-          />
-        </Form.Item>
-        <Button type="primary" htmlType="submit" loading={!isOverview && query.isFetching}>
-          Search graph
-        </Button>
-        <Button
-          loading={isOverview && query.isFetching}
-          onClick={() => {
-            form.resetFields();
+      {requestedBuildId && (
+        <Alert
+          type="warning"
+          showIcon
+          title={`Viewing historical graph build ${query.data?.buildNumber ?? ''}`}
+          description="Historical builds are read-only. Search, graph traversal, merge, delete and all curation actions are available only on the active build."
+          action={<Link to={`/projects/${project.id}/graph`}>Switch to active build</Link>}
+        />
+      )}
+      {!requestedBuildId && (
+        <Form
+          form={form}
+          className="surface graph-search-bar"
+          layout="vertical"
+          onFinish={(values: { text?: string }) => {
             clearSelectionAndFilters();
-            setResetKey((key) => key + 1);
-            if (isOverview) void query.refetch();
-            else setInput(overviewQuery);
+            setInput({
+              queryType: 'SEARCH',
+              text: values.text!.trim(),
+              maxDepth: 1,
+              maxNodes: 100,
+            });
           }}
         >
-          Reset view
-        </Button>
-      </Form>
+          <Form.Item
+            label="Find entity"
+            name="text"
+            extra="Use a concept or method name from your papers. Partial names work."
+            rules={[{ required: true, whitespace: true, max: 2000 }]}
+          >
+            <Input
+              prefix={<SearchOutlined />}
+              placeholder="Search a method, dataset, concept…"
+              allowClear
+            />
+          </Form.Item>
+          <Button type="primary" htmlType="submit" loading={!isOverview && query.isFetching}>
+            Search graph
+          </Button>
+          <Button
+            loading={isOverview && query.isFetching}
+            onClick={() => {
+              form.resetFields();
+              clearSelectionAndFilters();
+              setResetKey((key) => key + 1);
+              if (isOverview) void query.refetch();
+              else setInput(overviewQuery);
+            }}
+          >
+            Reset view
+          </Button>
+        </Form>
+      )}
       <ResearchState
         pending={query.isPending}
         error={query.error}
@@ -346,49 +370,52 @@ function ProjectGraphExplorer() {
                   </p>
                   {isOverview && (
                     <p className="small muted">
-                      Up to 100 entities from the active graph. Select one to explore its sources.
+                      All entities from the active graph, up to the 500-entity safety limit. Select
+                      one to explore its sources.
                     </p>
                   )}
                 </div>
-                <Space wrap>
-                  <Select
-                    aria-label="Entity type"
-                    value={entityType}
-                    options={[
-                      { value: '', label: 'All entity types' },
-                      ...[...new Set(query.data.nodes.map((item) => item.nodeType))]
-                        .sort()
-                        .map((type) => ({ value: type, label: displayLabel(type) })),
-                    ]}
-                    onChange={(value) => {
-                      setEntityType(value);
-                      setSelection(undefined);
-                    }}
-                  />
-                  <Select
-                    aria-label="Relation status"
-                    value={relationStatus}
-                    options={[
-                      { value: 'ALL', label: 'All relation statuses' },
-                      { value: 'ACCEPTED', label: 'Accepted relations' },
-                      { value: 'NEEDS_REVIEW', label: 'Needs review relations' },
-                    ]}
-                    onChange={(value) => {
-                      setRelationStatus(value);
-                      setSelection(undefined);
-                    }}
-                  />
-                  {(entityType || relationStatus !== 'ALL') && (
-                    <Button
-                      type="text"
-                      onClick={() => {
-                        clearSelectionAndFilters();
+                {!query.data.readOnly && (
+                  <Space wrap>
+                    <Select
+                      aria-label="Entity type"
+                      value={entityType}
+                      options={[
+                        { value: '', label: 'All entity types' },
+                        ...[...new Set(query.data.nodes.map((item) => item.nodeType))]
+                          .sort()
+                          .map((type) => ({ value: type, label: displayLabel(type) })),
+                      ]}
+                      onChange={(value) => {
+                        setEntityType(value);
+                        setSelection(undefined);
                       }}
-                    >
-                      Clear filters
-                    </Button>
-                  )}
-                </Space>
+                    />
+                    <Select
+                      aria-label="Relation status"
+                      value={relationStatus}
+                      options={[
+                        { value: 'ALL', label: 'All relation statuses' },
+                        { value: 'ACCEPTED', label: 'Accepted relations' },
+                        { value: 'NEEDS_REVIEW', label: 'Needs review relations' },
+                      ]}
+                      onChange={(value) => {
+                        setRelationStatus(value);
+                        setSelection(undefined);
+                      }}
+                    />
+                    {(entityType || relationStatus !== 'ALL') && (
+                      <Button
+                        type="text"
+                        onClick={() => {
+                          clearSelectionAndFilters();
+                        }}
+                      >
+                        Clear filters
+                      </Button>
+                    )}
+                  </Space>
+                )}
               </div>
               <div className="graph-workbench" key={resetKey}>
                 <GraphNavigator
@@ -396,6 +423,7 @@ function ProjectGraphExplorer() {
                   data={visible}
                   selection={selection}
                   onSelect={selectFromList}
+                  readOnly={query.data.readOnly}
                 />
                 <Suspense fallback={<RemoteState pending />}>
                   <GraphCanvas

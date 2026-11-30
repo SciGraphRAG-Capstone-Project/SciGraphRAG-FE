@@ -5,7 +5,31 @@ import { MutationFeedback } from '@/shared/components/MutationFeedback';
 import { useCommand } from '@/shared/hooks/useCommand';
 import { useServerValidation } from '@/shared/hooks/useServerValidation';
 import { adminApi } from '../api';
-import type { DomainOntology, OntologyInput } from '../types';
+import type { DomainOntology, OntologyInput, OntologyTypeInput } from '../types';
+
+function completeTypeCodes(items: OntologyTypeInput[]) {
+  const used = new Set(items.map((item) => item.code?.toUpperCase()).filter(Boolean));
+  return items.map((item) => {
+    if (item.code) return item;
+    const base =
+      item.name
+        .normalize('NFKD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/[đĐ]/g, 'd')
+        .toUpperCase()
+        .replace(/[^A-Z0-9]+/g, '_')
+        .replace(/^_|_$/g, '')
+        .slice(0, 100)
+        .replace(/_$/g, '') || 'TYPE';
+    let code = base;
+    for (let suffix = 2; used.has(code); suffix += 1) {
+      const ending = `_${suffix}`;
+      code = `${base.slice(0, 100 - ending.length).replace(/_$/g, '')}${ending}`;
+    }
+    used.add(code);
+    return { ...item, code };
+  });
+}
 
 function TypeFields({ name, label }: { name: 'entityTypes' | 'relationTypes'; label: string }) {
   return (
@@ -22,15 +46,10 @@ function TypeFields({ name, label }: { name: 'entityTypes' | 'relationTypes'; la
                 <legend>
                   {label} type {index + 1}
                 </legend>
+                <Form.Item {...field} name={[index, 'code']} hidden>
+                  <Input />
+                </Form.Item>
                 <div className="admin-form-grid">
-                  <Form.Item
-                    {...field}
-                    name={[index, 'code']}
-                    label="Code"
-                    rules={[{ required: true, whitespace: true, max: 100 }]}
-                  >
-                    <Input maxLength={100} aria-label={`${label} ${index + 1} code`} />
-                  </Form.Item>
                   <Form.Item
                     {...field}
                     name={[index, 'name']}
@@ -67,7 +86,7 @@ function TypeFields({ name, label }: { name: 'entityTypes' | 'relationTypes'; la
               block
               type="dashed"
               icon={<PlusOutlined aria-hidden="true" />}
-              onClick={() => add({ code: '', name: '', description: '' })}
+              onClick={() => add({ name: '', description: '' })}
             >
               Add {label.toLowerCase()} type
             </Button>
@@ -126,7 +145,13 @@ export function OntologyForm({
               }
             : { entityTypes: [], relationTypes: [] }
         }
-        onFinish={(input) => command.mutate(input)}
+        onFinish={(input) =>
+          command.mutate({
+            ...input,
+            entityTypes: completeTypeCodes(input.entityTypes),
+            relationTypes: completeTypeCodes(input.relationTypes),
+          })
+        }
       >
         <Alert
           role="note"

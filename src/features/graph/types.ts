@@ -2,6 +2,7 @@ export type AssertionStatus = 'ACCEPTED' | 'NEEDS_REVIEW';
 export interface EvidenceUnit {
   id: string;
   paperId: string;
+  paperTitle?: string;
   processingVersionId: string;
   sourceLocation: {
     page?: number;
@@ -56,6 +57,8 @@ export interface GraphEdge {
 }
 export interface GraphResult {
   buildId: string;
+  buildNumber?: number;
+  readOnly?: boolean;
   nodes: GraphNode[];
   edges: GraphEdge[];
   truncated: boolean;
@@ -72,12 +75,23 @@ export interface QaResult {
   buildId: string;
   outcome: 'ANSWERED' | 'INSUFFICIENT_EVIDENCE';
   answer?: string;
+  question?: string;
+  mode?: 'PROJECT' | 'GRAPH';
+  generatedAt?: string;
   metrics?: string[];
   datasets?: string[];
   experimentalConditions?: string[];
   qualifiers?: string[];
   uncertainty?: string;
   retrievalSummary?: Record<string, unknown>;
+  evidencePaths?: QaEvidencePath[];
+  projectSources?: {
+    paperId: string;
+    title: string;
+    publicationYear?: number;
+    doi?: string;
+    arxivId?: string;
+  }[];
   citations: {
     claimId: string;
     evidenceUnitId: string;
@@ -85,14 +99,50 @@ export interface QaResult {
     sourceLocation: EvidenceUnit['sourceLocation'];
   }[];
 }
+export interface QaEvidencePath {
+  claimId: string;
+  fromEntityId?: string;
+  fromEntity: string;
+  relation: string;
+  toEntityId?: string;
+  toEntity: string;
+  evidence: EvidenceUnit[];
+}
+export interface ChatMessage {
+  messageId: string;
+  sequence: number;
+  role: 'USER' | 'ASSISTANT';
+  content: string;
+  resultId?: string;
+  result?: QaResult;
+  inherited?: boolean;
+  createdAt: string;
+}
+export interface ChatSession {
+  sessionId: string;
+  projectId: string;
+  buildId: string;
+  buildNumber: number;
+  title: string;
+  status: 'ACTIVE' | 'ARCHIVED';
+  forkedFromSessionId?: string;
+  busy: boolean;
+  readOnly: boolean;
+  messageCount: number;
+  messages: ChatMessage[];
+  createdAt: string;
+  updatedAt: string;
+}
 export interface HiddenPath {
   rank: number;
   score: number;
   explanation?: string;
   hops: {
     fromEntityId: string;
+    fromEntity?: string;
     relationType: string;
     toEntityId: string;
+    toEntity?: string;
     assertionId: string;
     evidence: EvidenceUnit[];
   }[];

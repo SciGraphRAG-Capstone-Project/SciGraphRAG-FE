@@ -24,6 +24,10 @@ export interface OntologyInput {
   entityTypes: OntologyTypeInput[];
   relationTypes: OntologyTypeInput[];
 }
+export interface OntologyImportInput {
+  entityTypes: Pick<OntologyTypeInput, 'name' | 'description'>[];
+  relationTypes: Pick<OntologyTypeInput, 'name' | 'description'>[];
+}
 export interface DomainOntology extends Omit<OntologyInput, 'entityTypes' | 'relationTypes'> {
   domainId: string;
   releaseStatus: 'DRAFT' | 'PUBLISHED' | 'INACTIVE';

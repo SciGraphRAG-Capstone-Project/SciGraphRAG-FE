@@ -7,12 +7,20 @@ import { App, ConfigProvider } from 'antd';
 import { http, HttpResponse } from 'msw';
 import { server } from '@/mocks/server';
 import { mockState, resetMockState } from '@/mocks/state';
-import { demoUsers, domain, fixtureId, fixtureProject, fixturePaper } from '@/mocks/fixtures';
+import {
+  buildFixture,
+  demoUsers,
+  domain,
+  fixtureId,
+  fixturePaper,
+  fixtureProject,
+  fixtureTime,
+} from '@/mocks/fixtures';
 import { session, ApiError } from '@/shared/api/client';
 import { AuthContext } from '@/features/auth/model/auth-context';
 import { authApi } from '@/features/auth/api';
 import { ProjectContext, type Project } from '@/entities/project';
-import { ProjectList, ProjectDetail } from '@/features/project/components/Projects';
+import { ProjectList, ProjectTrash, ProjectDetail } from '@/features/project/components/Projects';
 import { ProjectMembers, Invitations } from '@/features/project';
 import { PaperLibrary } from '@/features/paper/components/PaperLibrary';
 import { AddPapers } from '@/features/paper/components/AddPapers';
@@ -153,6 +161,24 @@ describe('Project and membership UI', () => {
     expect(await screen.findByRole('link', { name: 'My new research' })).toBeVisible();
     expect(screen.queryByLabelText(/topic/i)).not.toBeInTheDocument();
   });
+  it('keeps recycled Projects out of the main list and never exposes purged Projects', async () => {
+    mockState.projects[0].project.status = 'RECYCLE_BIN';
+    mockState.projects[0].project.name = 'Recoverable research';
+    mockState.projects[0].project.deletedAt = '2026-11-07T08:00:00Z';
+    mockState.projects[0].project.purgeAfter = '2026-12-07T08:00:00Z';
+    mockState.projects[1].project.status = 'PURGED';
+    mockState.projects[1].project.name = 'Permanently deleted research';
+
+    mount(<ProjectList />);
+    await screen.findByRole('heading', { name: 'Research projects' });
+    expect(screen.queryByText('Recoverable research')).not.toBeInTheDocument();
+    expect(screen.queryByText('Permanently deleted research')).not.toBeInTheDocument();
+
+    cleanup();
+    mount(<ProjectTrash />);
+    expect(await screen.findByText('Recoverable research')).toBeVisible();
+    expect(screen.queryByText('Permanently deleted research')).not.toBeInTheDocument();
+  });
   it('refreshes an empty shared Domain catalog without reloading or losing Draft inputs', async () => {
     mockState.domains = [];
     mount(<ProjectList />);
@@ -210,7 +236,7 @@ describe('Project and membership UI', () => {
     await submit('Save changes');
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });
-  it('keeps archived/recycled lifecycle restrictions visible', async () => {
+  it('keeps archived lifecycle restrictions visible and manages recycled Projects in Trash', async () => {
     const project = fixtureProject();
     project.status = 'ARCHIVED';
     mount(<ProjectDetail />, { project });
@@ -219,10 +245,13 @@ describe('Project and membership UI', () => {
     expect(screen.getByRole('button', { name: 'Unarchive project' })).toBeVisible();
     cleanup();
     project.status = 'RECYCLE_BIN';
+    project.deletedAt = '2026-11-07T08:00:00Z';
     project.purgeAfter = '2026-12-07T08:00:00Z';
-    mount(<ProjectDetail />, { project });
-    fireEvent.click(screen.getByText('Project settings'));
-    expect(screen.getByRole('button', { name: 'Restore project' })).toBeEnabled();
+    mockState.projects[0].project = structuredClone(project);
+    mount(<ProjectTrash />);
+    expect(await screen.findByRole('heading', { name: 'Trash' })).toBeVisible();
+    expect(await screen.findByText(project.name)).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Restore' })).toBeEnabled();
     expect(screen.getByRole('button', { name: 'Permanently delete' })).toBeVisible();
   });
   it('changes an existing Domain selection while the Project is still Draft', async () => {
@@ -261,16 +290,131 @@ describe('Project and membership UI', () => {
     // The component context is fixed in this focused test; a real route re-reads Project data.
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });
-  it('shows only customizable permission inputs and requires override reasons', async () => {
+  it('shows only customizable permission inputs and allows an override without a reason', async () => {
     mount(<ProjectMembers />);
     const permissions = await screen.findAllByRole('button', { name: 'Permissions' });
     fireEvent.click(permissions[0]);
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).queryByLabelText(/graph build initiate/i)).not.toBeInTheDocument();
     expect(within(dialog).queryByLabelText(/member manage/i)).not.toBeInTheDocument();
-    await waitFor(() => expect(within(dialog).getByLabelText(/graph qa \(default/i)).toBeVisible());
+    await waitFor(() =>
+      expect(within(dialog).getByLabelText(/graph qa permission/i)).toBeVisible(),
+    );
+    expect(within(dialog).queryByText('INHERIT')).not.toBeInTheDocument();
+    fireEvent.mouseDown(within(dialog).getByLabelText(/graph qa permission/i));
+    fireEvent.click(await screen.findByRole('option', { name: 'Allow' }));
+    expect(within(dialog).getByLabelText('Reason for override (optional)')).toBeVisible();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Save permission overrides' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  });
+  it('lets the Owner request an ownership transfer from a member row', async () => {
+    mount(<ProjectMembers />);
+    const transferButtons = await screen.findAllByRole('button', { name: 'Transfer ownership' });
+    fireEvent.click(transferButtons[0]);
+    const dialog = await screen.findByRole('dialog', {
+      name: /transfer ownership to demo researcher/i,
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Send transfer request' }));
+
+    expect(
+      await screen.findByText(/waiting for demo researcher to accept ownership/i),
+    ).toBeVisible();
+    expect(mockState.ownershipTransfers).toHaveLength(1);
+    expect(mockState.ownershipTransfers[0].targetMemberId).toBe(
+      mockState.projects[0].members[1].id,
+    );
+  });
+  it('treats an omitted pending transfer payload as no active transfer', async () => {
+    server.use(
+      http.get('http://localhost:8080/api/v1/projects/:projectId/ownership-transfers/pending', () =>
+        HttpResponse.json({ code: 200, message: 'Success' }),
+      ),
+    );
+
+    mount(<ProjectMembers />);
+
+    expect(await screen.findAllByRole('button', { name: 'Transfer ownership' })).not.toHaveLength(
+      0,
+    );
+    expect(
+      screen.queryByText('Ownership transfer status is temporarily unavailable'),
+    ).not.toBeInTheDocument();
+  });
+  it('lets the selected member accept Project ownership', async () => {
+    const record = mockState.projects[0];
+    const currentOwner = record.members[0];
+    const target = record.members[1];
+    mockState.ownershipTransfers.push({
+      id: fixtureId(98),
+      projectId: record.project.id,
+      currentOwnerMemberId: currentOwner.id,
+      targetMemberId: target.id,
+      status: 'PENDING_ACCEPTANCE',
+      createdAt: '2026-11-30T00:00:00Z',
+    });
+    await authApi.login({ email: demoUsers[1].email, password: 'Research123!' });
+    mount(<ProjectMembers />, {
+      project: { ...record.project, currentMembership: target },
+      user: demoUsers[1],
+    });
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Accept ownership' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Accept Project ownership?' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Accept ownership' }));
+
+    await waitFor(() => expect(target.role).toBe('OWNER'));
+    expect(currentOwner.role).toBe('RESEARCHER');
+    expect(mockState.ownershipTransfers[0].status).toBe('ACCEPTED');
+  });
+  it('lets the selected member decline Project ownership', async () => {
+    const record = mockState.projects[0];
+    const currentOwner = record.members[0];
+    const target = record.members[1];
+    mockState.ownershipTransfers.push({
+      id: fixtureId(98),
+      projectId: record.project.id,
+      currentOwnerMemberId: currentOwner.id,
+      targetMemberId: target.id,
+      status: 'PENDING_ACCEPTANCE',
+      createdAt: '2026-11-30T00:00:00Z',
+    });
+    await authApi.login({ email: demoUsers[1].email, password: 'Research123!' });
+    mount(<ProjectMembers />, {
+      project: { ...record.project, currentMembership: target },
+      user: demoUsers[1],
+    });
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Decline' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Decline Project ownership?' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Decline ownership' }));
+
+    await waitFor(() => expect(mockState.ownershipTransfers[0].status).toBe('DECLINED'));
+    expect(target.role).toBe('RESEARCHER');
+    expect(currentOwner.role).toBe('OWNER');
+    expect(screen.queryByRole('button', { name: 'Accept ownership' })).not.toBeInTheDocument();
+  });
+  it('lets the current Owner cancel a pending ownership transfer', async () => {
+    const record = mockState.projects[0];
+    const currentOwner = record.members[0];
+    const target = record.members[1];
+    mockState.ownershipTransfers.push({
+      id: fixtureId(98),
+      projectId: record.project.id,
+      currentOwnerMemberId: currentOwner.id,
+      targetMemberId: target.id,
+      status: 'PENDING_ACCEPTANCE',
+      createdAt: '2026-11-30T00:00:00Z',
+    });
+    mount(<ProjectMembers />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Cancel transfer' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Cancel ownership transfer?' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel transfer' }));
+
+    await waitFor(() => expect(mockState.ownershipTransfers[0].status).toBe('CANCELLED'));
+    expect(await screen.findAllByRole('button', { name: 'Transfer ownership' })).not.toHaveLength(
+      0,
+    );
   });
   it('invites by email and shows server expiration without a Resend action', async () => {
     mount(<ProjectMembers />);
@@ -510,6 +654,20 @@ describe('Paper, job and graph UI', { timeout: 60000 }, () => {
       await screen.findByRole('heading', { name: 'Synthetic scientific source 1' }),
     ).toBeVisible();
     expect(await screen.findByText('Synthetic test fixture sharing permission')).toBeVisible();
+    fireEvent.click(await screen.findByRole('button', { name: 'View details' }));
+    const processingDetails = await screen.findByRole('dialog');
+    expect(within(processingDetails).getByText('paper-pipeline-v1')).toBeInTheDocument();
+    expect(within(processingDetails).getByText('Detected language')).toBeInTheDocument();
+    expect(
+      within(processingDetails).queryByText(mockState.processingVersions[0].jobId),
+    ).not.toBeInTheDocument();
+    fireEvent.click(within(processingDetails).getByText('Technical details'));
+    await waitFor(() =>
+      expect(
+        within(processingDetails).getByText(mockState.processingVersions[0].jobId),
+      ).toBeVisible(),
+    );
+    fireEvent.click(within(processingDetails).getByRole('button', { name: 'Close' }));
     fireEvent.click(screen.getByRole('button', { name: 'Reprocess paper' }));
     expect(await screen.findByText('Reprocessing accepted.')).toBeVisible();
   });
@@ -533,17 +691,85 @@ describe('Paper, job and graph UI', { timeout: 60000 }, () => {
     mount(<ProjectJobs />);
     expect(await screen.findByText('Full graph build')).toBeVisible();
   });
+  it('lets the Owner switch a completed historical graph build back to active', async () => {
+    const historical = {
+      ...structuredClone(buildFixture),
+      id: fixtureId(71),
+      buildNumber: 2,
+      status: 'SUPERSEDED' as const,
+      active: false,
+      completedAt: fixtureTime,
+    };
+    mockState.builds.push(historical);
+    mount(<BuildDetail />, { path: `/builds/${historical.id}`, route: '/builds/:buildId' });
+    fireEvent.click(await screen.findByRole('button', { name: 'Make active graph' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Make active' }));
+    expect(await screen.findByText('Graph build 2 is now active.')).toBeVisible();
+    expect(historical.active).toBe(true);
+    expect(mockState.builds.find((item) => item.id === buildFixture.id)?.active).toBe(false);
+  });
   it('renders answer citations, qualifiers and insufficient-evidence outcomes', async () => {
     mount(<ResearchWorkspace />);
+    fireEvent.click((await screen.findAllByRole('button', { name: /New chat/ }))[0]);
+    await screen.findByLabelText('Research question');
     await fill('Research question', 'What supports observation B?');
     await submit('Ask the graph');
     expect(await screen.findByText(/The fictional sources support/)).toBeVisible();
     expect(screen.getByRole('button', { name: 'Save research finding' })).toBeEnabled();
-    expect(screen.getByRole('link', { name: /Open source paper/ })).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'View evidence' }));
+    expect(screen.getByRole('button', { name: 'View evidence in paper' })).toBeVisible();
     await fill('Research question', 'unknown evidence');
     await submit('Ask the graph');
-    expect(await screen.findByText('Insufficient evidence')).toBeVisible();
-    expect(screen.getByRole('button', { name: 'Save research finding' })).toBeEnabled();
+    expect(await screen.findByText("I couldn't verify this from the active graph")).toBeVisible();
+    expect(screen.getAllByRole('button', { name: 'Save research finding' })).toHaveLength(1);
+  });
+  it('moves a stale conversation to the current graph without exposing technical IDs', async () => {
+    const previousBuild = mockState.builds.find((build) => build.active)!;
+    previousBuild.active = false;
+    previousBuild.status = 'SUPERSEDED';
+    const currentBuild = {
+      ...structuredClone(buildFixture),
+      id: fixtureId(72),
+      buildNumber: 2,
+      active: true,
+      status: 'ACTIVE' as const,
+      completedAt: fixtureTime,
+    };
+    mockState.builds.push(currentBuild);
+    const sessionId = fixtureId(991);
+    mockState.chatSessions.push({
+      sessionId,
+      projectId: fixtureProject().id,
+      buildId: previousBuild.id,
+      buildNumber: previousBuild.buildNumber,
+      title: 'Earlier graph conversation',
+      status: 'ACTIVE',
+      busy: false,
+      readOnly: false,
+      messageCount: 0,
+      messages: [],
+      createdAt: fixtureTime,
+      updatedAt: fixtureTime,
+    });
+
+    mount(<ResearchWorkspace />);
+    expect(await screen.findByText('Earlier graph conversation')).toBeVisible();
+    await screen.findByLabelText('Research question');
+    await fill('Research question', 'Compare the current evidence');
+    await submit('Ask the graph');
+
+    expect(await screen.findByText('A newer graph build is now active')).toBeVisible();
+    expect(
+      screen.getByText('This chat is linked to Graph build 1, which is now read-only.'),
+    ).toBeVisible();
+    expect(screen.queryByText(sessionId)).not.toBeInTheDocument();
+    fireEvent.click(await screen.findByRole('button', { name: 'Continue with Build 2' }));
+
+    await waitFor(() =>
+      expect(screen.queryByText('A newer graph build is now active')).not.toBeInTheDocument(),
+    );
+    expect(screen.getByLabelText('Research question')).toHaveValue('Compare the current evidence');
+    expect(screen.getAllByText('Graph build 2').length).toBeGreaterThan(0);
   });
   it('inspects graph sources and one-hop neighbors without changing evidence', async () => {
     mount(<GraphExplorer />);
@@ -570,18 +796,38 @@ describe('Paper, job and graph UI', { timeout: 60000 }, () => {
     ).toBeVisible();
   });
   it('keeps discovery inputs restricted and uses server continuation', async () => {
+    const createUrl = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:evidence-preview');
+    const revokeUrl = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => undefined);
     mount(<Discovery />);
     await chooseEntity('Source entity', 'Method A');
     await chooseEntity('Target entity', 'Hypothesis C');
     expect(screen.queryByLabelText('Relation filter')).not.toBeInTheDocument();
     await submit('Discover paths');
+    expect(await screen.findByText('Selected pair search')).toBeVisible();
     expect(await screen.findByRole('heading', { name: '2 evidence-backed hops' })).toBeVisible();
     expect(await screen.findAllByText('Observation B')).not.toHaveLength(0);
-    fireEvent.click(screen.getByRole('button', { name: 'Show more paths' }));
+    expect(
+      screen.queryByRole('button', { name: 'View evidence in paper' }),
+    ).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'View evidence' }));
+    fireEvent.click(screen.getAllByRole('button', { name: 'View evidence in paper' })[0]);
+    await waitFor(() => expect(screen.getByRole('dialog')).toBeVisible());
     await waitFor(() =>
-      expect(screen.getAllByRole('heading', { name: '2 evidence-backed hops' })).toHaveLength(2),
+      expect(screen.getByTitle('Evidence PDF preview').getAttribute('src')).toMatch(
+        /^blob:evidence-preview#page=/,
+      ),
     );
-    expect(screen.queryByRole('button', { name: 'Show more paths' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Maximize preview' }));
+    expect(screen.getByRole('button', { name: 'Restore preview size' })).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Next page' }));
+    await waitFor(() =>
+      expect(screen.getAllByRole('heading', { name: '2 evidence-backed hops' })).toHaveLength(1),
+    );
+    expect(screen.getByRole('button', { name: 'Page 2' })).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByRole('button', { name: 'Next page' })).toBeDisabled();
+    createUrl.mockRestore();
+    revokeUrl.mockRestore();
   });
   it('curates an existing assertion without Reject, Split or content editing', async () => {
     mount(<CurationWorkspace />);
@@ -595,6 +841,59 @@ describe('Paper, job and graph UI', { timeout: 60000 }, () => {
     await waitFor(() =>
       expect(screen.queryByRole('button', { name: 'Requires review' })).not.toBeInTheDocument(),
     );
+  });
+  it('queues Curator changes for Owner approval before mutating the graph', async () => {
+    await authApi.login({ email: demoUsers[2].email, password: 'Research123!' });
+    const curatorProject = fixtureProject(demoUsers[2], 'CURATOR');
+    mount(<CurationWorkspace />, { project: curatorProject, user: demoUsers[2] });
+    fireEvent.click(await screen.findByRole('button', { name: 'Requires review' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Accept assertion' }));
+    expect(
+      await screen.findByRole('dialog', { name: 'Request restricted curation' }),
+    ).toBeInTheDocument();
+    await fill('Reason', 'The source evidence supports this assertion');
+    await submit('Send request');
+    expect(
+      await screen.findByText('Curation request sent to the Project Owner for approval.'),
+    ).toBeVisible();
+    expect(mockState.assertions[2].status).toBe('NEEDS_REVIEW');
+    expect(mockState.curationRequests).toHaveLength(1);
+
+    cleanup();
+    await authApi.login({ email: demoUsers[0].email, password: 'Research123!' });
+    mount(<CurationWorkspace />);
+    expect(await screen.findByText('Demo Curator')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'View request details' }));
+    const requestDialog = await screen.findByRole('dialog', { name: 'Curation request details' });
+    expect(
+      within(requestDialog).getByText('The source evidence supports this assertion'),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Approve and apply request' }));
+    expect(await screen.findByText('Request approved and graph action applied.')).toBeVisible();
+    expect(mockState.assertions[2].status).toBe('ACCEPTED');
+  });
+  it('keeps the graph unchanged when the Owner rejects a Curator request', async () => {
+    await authApi.login({ email: demoUsers[2].email, password: 'Research123!' });
+    const curatorProject = fixtureProject(demoUsers[2], 'CURATOR');
+    mount(<CurationWorkspace />, { project: curatorProject, user: demoUsers[2] });
+    fireEvent.click(await screen.findByRole('button', { name: 'Requires review' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Accept assertion' }));
+    await fill('Reason', 'Please review this evidence before accepting the assertion');
+    await submit('Send request');
+    await screen.findByText('Curation request sent to the Project Owner for approval.');
+
+    cleanup();
+    await authApi.login({ email: demoUsers[0].email, password: 'Research123!' });
+    mount(<CurationWorkspace />);
+    fireEvent.click(await screen.findByRole('button', { name: 'View request details' }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Owner review note' }), {
+      target: { value: 'The submitted evidence is not sufficient.' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Reject request' }));
+
+    expect(await screen.findByText('Request rejected. The graph was not changed.')).toBeVisible();
+    expect(mockState.assertions[2].status).toBe('NEEDS_REVIEW');
+    expect(mockState.curationRequests[0].approvalStatus).toBe('REJECTED');
   });
   it('selects an accepted withdrawal target independently of the Needs Review queue', async () => {
     mount(<CurationWorkspace />);
@@ -647,23 +946,23 @@ describe('Paper, job and graph UI', { timeout: 60000 }, () => {
     expect(await screen.findByText('Inactive')).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: 'Requires review' }));
     expect(await screen.findByRole('heading', { name: 'Assertion evidence' })).toBeVisible();
-    expect(screen.queryByRole('button', { name: 'Accept assertion' })).not.toBeInTheDocument();
   });
-  it('opens historical Finding snapshots with three separate support indicators', async () => {
+  it('opens historical Finding snapshots without a support-status banner', async () => {
     mount(<FindingList />);
     expect(await screen.findByRole('link', { name: 'Evidence-supported result' })).toBeVisible();
     cleanup();
-    for (const [index, title] of [
+    const statusTitles = [
       'Still supported by current evidence',
       'No longer supported by the current graph',
       'Current support could not be verified',
-    ].entries()) {
+    ];
+    for (const index of [0, 1, 2]) {
       mount(<FindingDetail />, {
         path: `/findings/${fixtureId(130 + index)}`,
         route: '/findings/:findingId',
       });
-      expect(await screen.findByText(title)).toBeVisible();
-      expect(screen.getByRole('heading', { name: 'Original saved snapshot' })).toBeVisible();
+      expect(await screen.findByRole('heading', { name: 'Original saved snapshot' })).toBeVisible();
+      statusTitles.forEach((title) => expect(screen.queryByText(title)).not.toBeInTheDocument());
       expect(
         screen.queryByRole('button', { name: /rerun|refresh result|delete/i }),
       ).not.toBeInTheDocument();
@@ -690,11 +989,17 @@ describe('Account and access UI', () => {
     await submit('Create account');
     await waitFor(() => expect(screen.getByLabelText('Email')).toHaveValue(''));
     cleanup();
-    mount(<VerifyEmail />, { user: null });
+    mount(<VerifyEmail />, {
+      user: null,
+      path: '/verify-email',
+      route: '/verify-email',
+    });
     await fill('Email', 'new@example.test');
     await fill('Verification code', '123456');
     await submit('Verify email');
-    expect(await screen.findByText('Email verified. You can now sign in.')).toBeVisible();
+    await waitFor(() =>
+      expect(screen.queryByRole('heading', { name: 'Verify your email' })).not.toBeInTheDocument(),
+    );
     const registered = mockState.users.find((user) => user.email === 'new@example.test')!;
     expect(registered).toMatchObject({ status: 'ACTIVE', systemRole: 'RESEARCHER' });
     expect(

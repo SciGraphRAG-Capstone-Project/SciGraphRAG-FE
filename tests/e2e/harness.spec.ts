@@ -51,6 +51,8 @@ test('collapsed navigation remains named, visible, and usable', async ({ page })
 test('a private Draft activates, locks its domain and restores its recorded Archived state', async ({
   page,
 }) => {
+  // Popup alignment must also work for users who request reduced motion.
+  await page.emulateMedia({ reducedMotion: 'reduce' });
   await login(page);
   await page.getByRole('button', { name: 'New project' }).click();
   const dialog = page.getByRole('dialog');
@@ -74,10 +76,14 @@ test('a private Draft activates, locks its domain and restores its recorded Arch
   await dialog.getByRole('button', { name: 'Close', exact: true }).click();
   await page.getByRole('button', { name: 'Archive project', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Unarchive project', exact: true })).toBeVisible();
+  const createdProjectPath = new URL(page.url()).pathname;
   await page.getByRole('button', { name: 'Move to Recycle Bin', exact: true }).click();
   await dialog.getByRole('button', { name: 'Confirm', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Restore project', exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'Restore project', exact: true }).click();
+  await expect(page).toHaveURL('/trash');
+  await page.getByRole('button', { name: 'Restore', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Restore project', exact: true }).click();
+  await route(page, createdProjectPath);
+  await page.getByText('Project settings', { exact: true }).click();
   await expect(page.getByRole('button', { name: 'Unarchive project', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Archive project', exact: true })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Edit project', exact: true })).toHaveCount(0);
@@ -231,7 +237,9 @@ test('empty graph search and insufficient evidence have recoverable states', asy
   await route(page, `${project}/workspace`);
   await page.getByLabel('Research question').fill('What supports this unknown hypothesis?');
   await page.getByRole('button', { name: 'Ask the graph' }).click();
-  await expect(page.getByText('Insufficient evidence', { exact: true })).toBeVisible();
+  await expect(
+    page.getByText("I couldn't verify this from the active graph", { exact: true }),
+  ).toBeVisible();
   await expect(page.getByRole('link', { name: /Open source paper/ })).toHaveCount(0);
   await page.getByLabel('Research question').fill('What supports observation B?');
   await page.getByRole('button', { name: 'Ask the graph' }).click();
@@ -541,11 +549,15 @@ test('Q&A, discovery continuation and immutable Finding views', async ({ page })
     .click();
   await page.getByRole('button', { name: 'Discover paths' }).click();
   await expect(page.getByRole('heading', { name: '2 evidence-backed hops' })).toHaveCount(1);
-  await page.getByRole('button', { name: 'Show more paths' }).click();
-  await expect(page.getByRole('heading', { name: '2 evidence-backed hops' })).toHaveCount(2);
-  await expect(page.getByRole('button', { name: 'Show more paths' })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Save research finding' })).toHaveCount(2);
-  await page.getByRole('button', { name: 'Save research finding' }).nth(1).click();
+  await page.getByRole('button', { name: 'Next page' }).click();
+  await expect(page.getByRole('heading', { name: '2 evidence-backed hops' })).toHaveCount(1);
+  await expect(page.getByRole('button', { name: 'Page 2' })).toHaveAttribute(
+    'aria-current',
+    'page',
+  );
+  await expect(page.getByRole('button', { name: 'Next page' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Save this path' })).toHaveCount(1);
+  await page.getByRole('button', { name: 'Save this path' }).click();
   await page.getByLabel('Finding title (optional)').fill('Saved path evidence');
   await page.getByRole('button', { name: 'Save finding', exact: true }).click();
   await page.getByRole('link', { name: 'Open saved finding' }).click();
@@ -553,7 +565,6 @@ test('Q&A, discovery continuation and immutable Finding views', async ({ page })
   await expect(page.getByRole('heading', { name: 'Original saved snapshot' })).toBeVisible();
   await page.getByRole('link', { name: 'Research findings', exact: true }).click();
   await page.getByRole('link', { name: 'Historical candidate path' }).click();
-  await expect(page.getByText('No longer supported by the current graph')).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Original saved snapshot' })).toBeVisible();
 });
 for (const [action, type, targetId] of [
@@ -680,7 +691,6 @@ test('Admin manages a Domain and its immutable ontology release', async ({ page 
   await page.getByRole('button', { name: 'New domain' }).click();
   const dialog = page.getByRole('dialog');
   await dialog.getByLabel('Domain name', { exact: true }).fill('Biomedical Research');
-  await dialog.getByLabel('Domain code', { exact: true }).fill('BIOMEDICAL');
   await dialog.getByRole('button', { name: 'Create domain', exact: true }).click();
   const row = page.getByRole('row').filter({ hasText: 'Biomedical Research' });
   await expect(row).toContainText('Draft');
@@ -690,18 +700,28 @@ test('Admin manages a Domain and its immutable ontology release', async ({ page 
   await expect(dialog).toHaveCount(0);
   await expect(page.locator('.ant-message-notice')).toHaveCount(0);
   await page.screenshot({ path: 'artifacts/admin-ui/domains-desktop.png', fullPage: true });
-  await row.getByRole('link', { name: 'Manage ontology' }).click();
+  await row.getByRole('button', { name: 'Manage ontology' }).click();
   await expect(page.getByRole('heading', { name: 'Domain ontology', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'New draft' }).click();
   await dialog.getByLabel('Release version', { exact: true }).fill('1.0');
   await dialog.getByRole('button', { name: 'Add entity type' }).click();
-  await dialog.getByLabel('Entity 1 code', { exact: true }).fill('METHOD');
   await dialog.getByLabel('Entity 1 name', { exact: true }).fill('Research method');
   await dialog.getByRole('button', { name: 'Add relation type' }).click();
-  await dialog.getByLabel('Relation 1 code', { exact: true }).fill('USES');
   await dialog.getByLabel('Relation 1 name', { exact: true }).fill('Uses');
   await dialog.getByRole('button', { name: 'Create draft', exact: true }).click();
   await expect(dialog).toHaveCount(0);
+  await page.getByRole('button', { name: 'Import CSV' }).click();
+  await dialog.getByLabel('Choose CSV file').setInputFiles({
+    name: 'types.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from(
+      'type,name,description\nENTITY,Dataset,Research data\nRELATION,Measures,Measurement',
+    ),
+  });
+  await expect(dialog.getByText('types.csv: 1 entity types and 1 relation types')).toBeVisible();
+  await dialog.getByRole('button', { name: 'Import 2 types' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByText('DATASET', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Publish release' }).click();
   await dialog.getByRole('button', { name: 'OK', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Deactivate release' })).toBeVisible();

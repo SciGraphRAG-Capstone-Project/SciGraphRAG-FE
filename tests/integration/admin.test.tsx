@@ -104,10 +104,10 @@ describe('Admin Domain catalog', () => {
     expect(await screen.findByText('Computer Science')).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: 'New domain' }));
     fill('Domain name', 'Life Sciences');
-    fill('Domain code', 'LIFE_SCIENCES');
+    expect(screen.queryByLabelText('Domain code')).not.toBeInTheDocument();
     submit('Create domain');
     expect(await screen.findByText('Life Sciences')).toBeVisible();
-    expect(mockState.domains.find((item) => item.code === 'LIFE_SCIENCES')?.status).toBe('DRAFT');
+    expect(mockState.domains.find((item) => item.code === 'life-sciences')?.status).toBe('DRAFT');
     await choose('Domain status filter', 'Draft');
     expect(screen.queryByText('Computer Science')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Edit Life Sciences' }));
@@ -122,10 +122,26 @@ describe('Admin Domain catalog', () => {
     fill('Domain name', 'Life Science');
     submit('Save domain');
     expect(await screen.findByText('Life Science')).toBeVisible();
+    expect(mockState.domains.find((item) => item.name === 'Life Science')?.code).toBe(
+      'life-sciences',
+    );
     expect(mockState.auditEvents.some((event) => event.action === 'DOMAIN_UPDATED')).toBe(true);
     fill('Search domains', 'unmatched');
     expect(await screen.findByText('No domains match these filters.')).toBeVisible();
   }, 90000);
+  it('generates distinct codes for domains with the same name', async () => {
+    mount(<DomainCatalog />);
+    await screen.findByText('Computer Science');
+    for (const code of ['a', 'a-2']) {
+      fireEvent.click(screen.getByRole('button', { name: 'New domain' }));
+      fill('Domain name', 'A');
+      submit('Create domain');
+      await waitFor(() => expect(mockState.domains.some((item) => item.code === code)).toBe(true));
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+      await screen.findByText(code);
+    }
+    expect(mockState.domains.filter((item) => item.name === 'A')).toHaveLength(2);
+  });
   it.each([
     { status: 'DRAFT', action: 'Activate', nextAction: 'Deactivate', nextStatus: 'ACTIVE' },
     { status: 'ACTIVE', action: 'Deactivate', nextAction: 'Reactivate', nextStatus: 'INACTIVE' },
@@ -162,7 +178,6 @@ describe('Admin Domain catalog', () => {
     mount(<DomainCatalog />);
     fireEvent.click(await screen.findByRole('button', { name: 'New domain' }));
     fill('Domain name', 'Biology');
-    fill('Domain code', 'BIO');
     submit('Create domain');
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'The request could not be completed. Please try again.',
@@ -230,6 +245,44 @@ describe('New administration lists', () => {
   });
 });
 describe('Admin ontology lifecycle', () => {
+  it('keeps only the newly published release active', async () => {
+    const previous = seedRelease('PUBLISHED');
+    const draft = {
+      ...previous,
+      releaseVersion: '2.0',
+      releaseStatus: 'DRAFT' as const,
+      entityTypes: [{ ...previous.entityTypes[0], id: fixtureId(62) }],
+    };
+    mockState.ontologies.set(domain.id, [previous, draft]);
+    ontologyPage();
+    fireEvent.click(await screen.findByRole('button', { name: 'Publish release' }));
+    await confirm();
+    await waitFor(() => expect(draft.releaseStatus).toBe('PUBLISHED'));
+    expect(previous.releaseStatus).toBe('INACTIVE');
+  });
+  it('previews CSV and appends imported types without removing existing types', async () => {
+    seedRelease();
+    ontologyPage();
+    fireEvent.click(await screen.findByRole('button', { name: 'Import CSV' }));
+    const dialog = screen.getByRole('dialog');
+    const csv =
+      'type,name,description\nENTITY,Method,Another method\nRELATION,Measures,Measurement';
+    const file = new File([csv], 'types.csv', { type: 'text/csv' });
+    Object.defineProperty(file, 'text', { value: async () => csv });
+    fireEvent.change(within(dialog).getByLabelText('Choose CSV file'), {
+      target: { files: [file] },
+    });
+    await waitFor(() =>
+      expect(
+        within(dialog).getByText('types.csv: 1 entity types and 1 relation types'),
+      ).toBeVisible(),
+    );
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Import 2 types' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    const release = mockState.ontologies.get(domain.id)![0];
+    expect(release.entityTypes.map((item) => item.code)).toEqual(['METHOD', 'METHOD_2']);
+    expect(release.relationTypes.map((item) => item.code)).toEqual(['USES', 'MEASURES']);
+  });
   it('creates a versioned draft with entity/relation fields and can cancel changes', async () => {
     ontologyPage();
     expect(
@@ -238,20 +291,24 @@ describe('Admin ontology lifecycle', () => {
     fireEvent.click(screen.getByRole('button', { name: 'New draft' }));
     fill('Release version', '2.0');
     fireEvent.click(screen.getByRole('button', { name: 'Add entity type' }));
-    fill('Entity 1 code', 'METHOD');
     fill('Entity 1 name', 'Method');
     fill('Entity 1 description', 'Research method');
+    fireEvent.click(screen.getByRole('button', { name: 'Add entity type' }));
+    fill('Entity 2 name', 'Method');
     fireEvent.click(screen.getByRole('button', { name: 'Add relation type' }));
-    fill('Relation 1 code', 'USES');
     fill('Relation 1 name', 'Uses');
     fireEvent.click(screen.getByRole('button', { name: 'Remove relation type 1' }));
     fireEvent.click(screen.getByRole('button', { name: 'Add relation type' }));
-    fill('Relation 1 code', 'USES');
     fill('Relation 1 name', 'Uses');
     submit('Create draft');
     expect(await screen.findByRole('button', { name: 'Edit draft' })).toBeVisible();
     expect(await screen.findByText('Research method')).toBeVisible();
     expect(mockState.ontologies.get(domain.id)?.[0].releaseVersion).toBe('2.0');
+    expect(mockState.ontologies.get(domain.id)?.[0].entityTypes.map((item) => item.code)).toEqual([
+      'METHOD',
+      'METHOD_2',
+    ]);
+    expect(mockState.ontologies.get(domain.id)?.[0].relationTypes[0].code).toBe('USES');
     fireEvent.click(screen.getByRole('button', { name: 'Edit draft' }));
     expect(within(screen.getByRole('dialog')).getByLabelText('Release version')).toBeDisabled();
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }));
@@ -266,6 +323,7 @@ describe('Admin ontology lifecycle', () => {
     await waitFor(() =>
       expect(screen.getAllByText('Research method', { selector: 'td' })[0]).toBeVisible(),
     );
+    expect(mockState.ontologies.get(domain.id)?.[0].entityTypes[0].code).toBe('METHOD');
     fireEvent.click(screen.getByRole('button', { name: 'Publish release' }));
     await confirm();
     fireEvent.click(await screen.findByRole('button', { name: 'Deactivate release' }));
@@ -277,20 +335,17 @@ describe('Admin ontology lifecycle', () => {
     expect(screen.queryByRole('button', { name: 'Delete draft' })).not.toBeInTheDocument();
     expect(screen.getByText(/Published type definitions are read-only/)).toBeVisible();
   }, 90000);
-  it('looks up versions, returns to latest, and deletes only an unpublished draft', async () => {
+  it('selects a release from the list and deletes only an unpublished draft', async () => {
     seedRelease();
     ontologyPage();
     const initialRelease = (await screen.findByText('Release 1.0')).closest<HTMLElement>(
       '.ant-card',
     )!;
     expect(within(initialRelease).getByRole('button', { name: 'Edit draft' })).toBeVisible();
-    const lookup = screen.getByLabelText('Release version').closest('form')!;
-    fireEvent.change(within(lookup).getByLabelText('Release version'), {
-      target: { value: 'missing' },
-    });
-    fireEvent.submit(lookup);
-    expect(await screen.findByText('Release “missing” was not found.')).toBeVisible();
-    fireEvent.click(within(lookup).getByRole('button', { name: 'Latest release' }));
+    expect(screen.queryByRole('textbox', { name: 'Release version' })).not.toBeInTheDocument();
+    const releaseRow = screen.getByRole('button', { name: 'View release 1.0' });
+    expect(releaseRow).toHaveAttribute('aria-current', 'true');
+    fireEvent.click(releaseRow);
     const selectedRelease = (await screen.findByText('Release 1.0')).closest<HTMLElement>(
       '.ant-card',
     )!;
@@ -317,7 +372,7 @@ describe('Admin ontology lifecycle', () => {
   it('handles read failure with retry and accepts an empty draft without inventing type requirements', async () => {
     server.use(
       http.get(
-        `${catalog}/${domain.id}/ontology`,
+        `${catalog}/${domain.id}/ontology/releases`,
         () => HttpResponse.json({ errorCode: 'READ_FAILED' }, { status: 500 }),
         { once: true },
       ),

@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { App, ConfigProvider } from 'antd';
@@ -135,6 +135,24 @@ describe('Google connection knowledge and Profile UX', () => {
     expect(renderings).toBe(loginRenderings);
   });
 
+  it('authenticates the existing local account before linking Google', async () => {
+    mount('/login');
+    await continueWithGoogle();
+    const dialog = await screen.findByRole('dialog', {
+      name: 'Link Google to your existing account',
+    });
+    fireEvent.change(within(dialog).getByLabelText('Account email'), {
+      target: { value: demoUsers[0].email },
+    });
+    fireEvent.change(within(dialog).getByLabelText('Current password'), {
+      target: { value: 'Research123!' },
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Sign in and link Google' }));
+    expect(await screen.findByRole('heading', { name: 'Research projects' })).toBeVisible();
+    expect(mockState.googleLinks.get('synthetic-subject-0')).toBe(demoUsers[0].id);
+    expect(googleConnection.connected()).toBe(true);
+  });
+
   it('offers optional setup for unknown status and records only successful explicit linking', async () => {
     await passwordAccount();
     mount();
@@ -189,6 +207,23 @@ describe('Google connection knowledge and Profile UX', () => {
 });
 
 describe('Authentication errors explain the current action', () => {
+  it('returns to sign in after email verification succeeds', async () => {
+    const email = demoUsers[0].email;
+    mockState.otpExpires.set(email, Date.now() + 600_000);
+    mount('/verify-email');
+    fireEvent.change(screen.getByLabelText('Email', { exact: true }), {
+      target: { value: email },
+    });
+    fireEvent.change(screen.getByLabelText('Verification code'), {
+      target: { value: '123456' },
+    });
+    fireEvent.submit(screen.getByRole('button', { name: 'Verify email' }).closest('form')!);
+
+    expect(await screen.findByRole('heading', { name: 'Sign in to SciGraph' })).toBeVisible();
+    expect(screen.getByText('Email verified. You can now sign in.')).toBeVisible();
+    expect(screen.getByLabelText('Email', { exact: true })).toHaveValue(email);
+  });
+
   it('explains a rejected Google login without claiming that the existing account needs linking', async () => {
     rejectGoogle();
     mount('/login');

@@ -26,20 +26,30 @@ const messages: Record<string, { title: string; description: string }> = {
     description: 'Research could not be completed. Try again when the service is available.',
   },
   BUILD_VERSION_CONFLICT: {
-    title: 'The active graph has changed',
-    description: 'Refresh this view and run the research again using the current graph.',
+    title: 'A newer graph build is now active',
+    description:
+      'This conversation is still preserved, but new questions must use the current active graph.',
   },
 };
+
+export interface BuildConflictContext {
+  previousBuildNumber?: number;
+  activeBuildNumber?: number;
+  continuing?: boolean;
+  onContinue?: () => void;
+}
 
 export function ResearchState({
   error,
   pending,
   retry,
+  buildConflict,
   children,
 }: {
   error?: unknown;
   pending?: boolean;
   retry?: () => void;
+  buildConflict?: BuildConflictContext;
   children?: ReactNode;
 }) {
   const project = useProject();
@@ -51,15 +61,34 @@ export function ResearchState({
       </RemoteState>
     );
   const missingBuild = error instanceof ApiError && error.code === 'ACTIVE_BUILD_NOT_FOUND';
+  const changedBuild = error instanceof ApiError && error.code === 'BUILD_VERSION_CONFLICT';
+  const previousBuild = buildConflict?.previousBuildNumber;
+  const activeBuild = buildConflict?.activeBuildNumber;
   return (
     <Alert
+      className={changedBuild ? 'chat-build-change-alert' : undefined}
       role="alert"
       showIcon
       type={missingBuild ? 'info' : 'warning'}
       title={message.title}
       description={
-        <>
-          <p>{message.description}</p>
+        <div className={changedBuild ? 'chat-build-change-copy' : undefined}>
+          {changedBuild ? (
+            <>
+              <span>
+                {previousBuild
+                  ? `This chat is linked to Graph build ${previousBuild}, which is now read-only.`
+                  : message.description}
+              </span>
+              <span>
+                {activeBuild
+                  ? `Continue with Graph build ${activeBuild} to use its latest evidence.`
+                  : 'Continue with the active graph to use the latest evidence.'}
+              </span>
+            </>
+          ) : (
+            <p>{message.description}</p>
+          )}
           {missingBuild &&
             (project.currentMembership.role === 'OWNER' &&
             canResearch(project, 'GRAPH_BUILD_INITIATE') ? (
@@ -69,14 +98,22 @@ export function ResearchState({
             ) : (
               <p>Ask your Project Owner to prepare an active graph.</p>
             ))}
-        </>
+        </div>
       }
       action={
-        retry && (
+        changedBuild && buildConflict?.onContinue ? (
+          <Button
+            type="primary"
+            loading={buildConflict.continuing}
+            onClick={buildConflict.onContinue}
+          >
+            {activeBuild ? `Continue with Build ${activeBuild}` : 'Continue with active graph'}
+          </Button>
+        ) : retry ? (
           <Space>
             <Button onClick={retry}>Try again</Button>
           </Space>
-        )
+        ) : null
       }
     />
   );

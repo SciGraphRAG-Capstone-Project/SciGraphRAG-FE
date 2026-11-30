@@ -6,7 +6,8 @@ export interface PaperSearchInput {
   yearTo?: number;
   sources?: [] | [PaperDiscoverySource];
 }
-export type PaperStatus = 'STAGED' | 'VALIDATING' | 'READY' | 'PARTIAL' | 'FAILED' | 'CANCELLED';
+export type PaperStatus =
+  'STAGED' | 'VALIDATING' | 'PROCESSING' | 'READY' | 'PARTIAL' | 'FAILED' | 'CANCELLED';
 export interface Paper {
   id: string;
   projectId: string;
@@ -107,12 +108,26 @@ export interface IngestionAccepted {
 }
 export interface ProcessingVersion {
   id: string;
+  projectId: string;
   paperId: string;
+  sourceId: string;
   versionNumber: number;
   jobId: string;
+  configurationId: string;
+  inputSha256: string;
   status: 'QUEUED' | 'RUNNING' | 'READY' | 'PARTIAL' | 'FAILED';
-  qualitySummary?: Record<string, unknown>;
+  previousProcessingVersionId?: string;
+  parseArtifact: { available: boolean; sha256?: string };
+  chunkArtifact: { available: boolean; sha256?: string };
+  language?: string;
+  machineReadable?: boolean;
+  issueCodes: string[];
   createdAt: string;
+  completedAt?: string;
+  durationSeconds?: number;
 }
 export const batchTerminal = (status: Batch['status']) =>
   !['QUEUED', 'RUNNING', 'CANCEL_REQUESTED'].includes(status);
+export const paperProcessing = (status: PaperStatus) =>
+  status === 'STAGED' || status === 'VALIDATING' || status === 'PROCESSING';
+export const paperBuildReady = (status: PaperStatus) => status === 'READY' || status === 'PARTIAL';

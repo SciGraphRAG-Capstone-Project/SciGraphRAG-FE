@@ -172,7 +172,8 @@ describe('application wiring and session isolation', { timeout: 90000 }, () => {
     expect(await screen.findByRole('button', { name: 'Archive project' })).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: 'Move to Recycle Bin' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Confirm' }));
-    expect(await screen.findByRole('button', { name: 'Restore project' })).toBeEnabled();
+    expect(await screen.findByRole('heading', { name: 'Trash' })).toBeVisible();
+    expect(await screen.findByRole('button', { name: 'Restore' })).toBeEnabled();
     queryClient.setQueryData(['project', fixtureId(10), 'papers'], { privateData: true });
     server.use(
       http.delete(`http://localhost:8080/api/v1/projects/${fixtureId(10)}/permanent-delete`, () =>
@@ -180,7 +181,11 @@ describe('application wiring and session isolation', { timeout: 90000 }, () => {
       ),
     );
     fireEvent.click(screen.getByRole('button', { name: 'Permanently delete' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Confirm' }));
+    fireEvent.click(
+      within(await screen.findByRole('dialog')).getByRole('button', {
+        name: 'Permanently delete',
+      }),
+    );
     await waitFor(() =>
       expect(
         within(screen.getByRole('dialog')).getByText(
@@ -188,11 +193,13 @@ describe('application wiring and session isolation', { timeout: 90000 }, () => {
         ),
       ).toBeVisible(),
     );
-    expect(screen.getByRole('heading', { name: 'Renamed project' })).toBeVisible();
+    expect(screen.getByRole('heading', { name: 'Trash' })).toBeVisible();
     expect(queryClient.getQueryData(['project', fixtureId(10), 'papers'])).toBeDefined();
     server.resetHandlers();
-    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
-    expect(await screen.findByRole('heading', { name: 'Research projects' })).toBeVisible();
+    fireEvent.click(
+      within(screen.getByRole('dialog')).getByRole('button', { name: 'Permanently delete' }),
+    );
+    expect(await screen.findByRole('heading', { name: 'Trash' })).toBeVisible();
     expect(screen.queryByRole('link', { name: 'Renamed project' })).not.toBeInTheDocument();
     expect(
       queryClient
@@ -208,16 +215,17 @@ describe('application wiring and session isolation', { timeout: 90000 }, () => {
     await waitFor(() => expect(mockState.projects[0].members[1].role).toBe('CURATOR'));
     fireEvent.click((await screen.findAllByRole('button', { name: 'Permissions' }))[0]);
     await waitFor(() => expect(screen.getByRole('dialog')).toBeVisible());
-    const select = await screen.findByLabelText(/graph qa \(default/i);
+    const select = await screen.findByLabelText(/graph qa permission/i);
     fireEvent.mouseDown(select);
-    fireEvent.click(await screen.findByRole('option', { name: 'ALLOW' }));
-    await fill('Reason for graph qa', 'Research collaboration approved');
+    fireEvent.click(await screen.findByRole('option', { name: 'Allow' }));
+    await fill('Reason for override (optional)', 'Research collaboration approved');
     await submit('Save permission overrides');
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(mockState.projects[0].members[1].effectivePermissions).toContain('GRAPH_QA');
     fireEvent.click(screen.getAllByRole('button', { name: 'Remove' })[0]);
     fireEvent.click(await screen.findByRole('button', { name: 'OK' }));
     await waitFor(() => expect(mockState.projects[0].members[1].status).toBe('REMOVED'));
+    await waitFor(() => expect(screen.queryByText('Demo Researcher')).not.toBeInTheDocument());
   });
   it('accepts a verified invitation and can then leave the Project', async () => {
     const invitedName = mockState.projects.find((item) => item.project.id === fixtureId(11))!

@@ -1,8 +1,10 @@
-import type { Batch, ProjectPaper } from '@/entities/paper/types';
-import type { Invitation, Membership, Project } from '@/entities/project/types';
+import type { Batch, ProcessingVersion, ProjectPaper } from '@/entities/paper/types';
+import type { Invitation, Membership, OwnershipTransfer, Project } from '@/entities/project/types';
 import type { User } from '@/shared/api/types';
 import type { GraphBuild } from '@/features/job/types';
 import type { FindingResultType } from '@/features/findings/types';
+import type { ChatSession } from '@/features/graph/types';
+import type { CurationRequest } from '@/features/curation/api';
 import type { AuditEvent, DomainOntologyData } from '@/features/admin';
 import {
   assertionFixtures,
@@ -58,6 +60,27 @@ function initial() {
       },
     ] as MockProject[],
     papers: structuredClone(paperFixtures) as ProjectPaper[],
+    processingVersions: [
+      {
+        id: fixtureId(61),
+        projectId: fixtureId(10),
+        paperId: fixtureId(31),
+        sourceId: fixtureId(51),
+        versionNumber: 1,
+        jobId: fixtureId(120),
+        configurationId: 'paper-pipeline-v1',
+        inputSha256: 'a'.repeat(64),
+        status: 'READY',
+        parseArtifact: { available: true, sha256: 'b'.repeat(64) },
+        chunkArtifact: { available: true, sha256: 'c'.repeat(64) },
+        language: 'en',
+        machineReadable: true,
+        issueCodes: [],
+        createdAt: '2026-11-07T07:58:30Z',
+        completedAt: '2026-11-07T08:00:00Z',
+        durationSeconds: 90,
+      },
+    ] as ProcessingVersion[],
     graph: structuredClone(graphFixture),
     assertions: structuredClone(assertionFixtures),
     findings: structuredClone(findingFixtures),
@@ -69,8 +92,11 @@ function initial() {
         snapshot: Record<string, unknown>;
       }
     >(),
+    chatSessions: [] as ChatSession[],
+    curationRequests: [] as CurationRequest[],
     builds: [structuredClone(buildFixture)] as GraphBuild[],
     invitations: [] as (Invitation & { token: string })[],
+    ownershipTransfers: [] as OwnershipTransfer[],
     batches: [] as Batch[],
     idempotency: new Map<string, { fingerprint: string; body: unknown; status: number }>(),
     verified: new Set(demoUsers.map((user) => user.email)),

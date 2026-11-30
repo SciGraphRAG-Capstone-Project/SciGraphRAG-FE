@@ -108,12 +108,21 @@ export const paperApi = {
       )
     ).data.data;
   },
+  async processingVersion(id: string, paperId: string, versionId: string) {
+    return (
+      await api.get<Envelope<ProcessingVersion>>(
+        `${root(id)}/papers/${encodeURIComponent(paperId)}/processing-versions/${encodeURIComponent(versionId)}`,
+      )
+    ).data.data;
+  },
   async reprocess(id: string, paperId: string, key: string) {
-    await api.post(
-      `${root(id)}/papers/${encodeURIComponent(paperId)}/processing-versions`,
-      {},
-      commandHeaders(key),
-    );
+    return (
+      await api.post<Envelope<ProcessingVersion>>(
+        `${root(id)}/papers/${encodeURIComponent(paperId)}/processing-versions`,
+        {},
+        commandHeaders(key),
+      )
+    ).data.data;
   },
   async content(id: string, paperId: string, download: boolean) {
     const blob = (

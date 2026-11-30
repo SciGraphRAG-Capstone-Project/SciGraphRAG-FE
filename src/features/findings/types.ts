@@ -3,6 +3,7 @@ export interface SaveFindingInput {
   resultType: FindingResultType;
   resultReferenceId: string;
   title?: string;
+  pathRank?: number;
 }
 export interface Finding {
   findingId: string;
@@ -13,4 +14,6 @@ export interface Finding {
   currentValidity: 'STILL_SUPPORTED' | 'NO_LONGER_SUPPORTED' | 'UNABLE_TO_VERIFY';
   validityCheckedAt?: string;
   createdAt: string;
+  savedByName?: string;
+  savedByEmail?: string;
 }

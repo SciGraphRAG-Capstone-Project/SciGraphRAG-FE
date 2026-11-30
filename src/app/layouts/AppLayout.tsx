@@ -18,6 +18,7 @@ import {
   NodeIndexOutlined,
   TeamOutlined,
   DashboardOutlined,
+  DeleteOutlined,
   UserOutlined,
   ApartmentOutlined,
   ArrowLeftOutlined,
@@ -61,8 +62,19 @@ export function AppLayout() {
       icon: <AppstoreOutlined />,
       group: 'Workspace',
     },
+    {
+      key: '/trash',
+      label: 'Trash',
+      icon: <DeleteOutlined />,
+      group: 'Workspace',
+    },
   ];
-  if (id && project.data && can(project.data, 'PROJECT_VIEW')) {
+  if (
+    id &&
+    project.data &&
+    !['RECYCLE_BIN', 'PURGED'].includes(project.data.status) &&
+    can(project.data, 'PROJECT_VIEW')
+  ) {
     const base = `/projects/${id}`;
     navigation.push(
       { key: base, label: 'Project overview', icon: <FolderOpenOutlined />, group: 'Workspace' },

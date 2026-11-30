@@ -20,11 +20,14 @@ export interface GraphBuild {
   paperIds: string[];
   jobId: string;
   buildNumber: number;
-  status: 'QUEUED' | 'RUNNING' | 'VALIDATING' | 'ACTIVE' | 'FAILED';
+  status: 'QUEUED' | 'RUNNING' | 'VALIDATING' | 'ACTIVE' | 'SUPERSEDED' | 'FAILED';
   active: boolean;
   createdAt: string;
+  completedAt?: string;
+  activatedAt?: string;
+  graphSchemaVersion?: string;
   pipelineConfigId?: string;
   qualitySummary?: Record<string, unknown>;
 }
 export const buildTerminal = (status: GraphBuild['status']) =>
-  status === 'ACTIVE' || status === 'FAILED';
+  status === 'ACTIVE' || status === 'SUPERSEDED' || status === 'FAILED';
