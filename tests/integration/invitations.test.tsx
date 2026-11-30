@@ -75,7 +75,7 @@ describe('F24 / WF11 invitation UX', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
     expect(await screen.findByText('Responding as')).toBeVisible();
     expect(screen.getByText(demoUsers[1].email)).toBeVisible();
-    expect(screen.getByRole('button', { name: 'Accept invitation' })).toBeEnabled();
+    expect(await screen.findByRole('button', { name: 'Accept invitation' })).toBeEnabled();
     expect(mockState.invitations[0].status).toBe('PENDING');
   });
   it('keeps an invalid entry on the form with actionable validation', async () => {
@@ -90,7 +90,7 @@ describe('F24 / WF11 invitation UX', () => {
     mount();
     const key = projectKeys.list(undefined, 0);
     client.setQueryData(key, { items: [] });
-    fireEvent.click(screen.getByRole('button', { name: 'Accept invitation' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Accept invitation' }));
     expect(await screen.findByRole('heading', { name: 'You’ve joined the Project' })).toBeVisible();
     expect(client.getQueryState(key)?.isInvalidated).toBe(true);
     expect(mockState.invitations[0].status).toBe('ACCEPTED');
@@ -100,7 +100,7 @@ describe('F24 / WF11 invitation UX', () => {
   });
   it('distinguishes declining from joining and resets the next invitation screen', async () => {
     mount();
-    fireEvent.click(screen.getByRole('button', { name: 'Decline invitation' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Decline invitation' }));
     expect(await screen.findByRole('heading', { name: 'Invitation declined' })).toBeVisible();
     expect(screen.queryByRole('button', { name: 'Open project' })).not.toBeInTheDocument();
     expect(mockState.invitations[0].status).toBe('DECLINED');
@@ -111,7 +111,7 @@ describe('F24 / WF11 invitation UX', () => {
   it('explains an email mismatch without claiming access or hiding recovery', async () => {
     mockState.invitations[0].email = demoUsers[2].email;
     mount();
-    fireEvent.click(screen.getByRole('button', { name: 'Accept invitation' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Use the account that received');
     expect(await screen.findByRole('alert')).toHaveTextContent('Use the account that received');
     expect(screen.getByRole('alert')).not.toHaveTextContent('INVITATION_EMAIL_MISMATCH');
     expect(screen.getByRole('button', { name: 'Switch account' })).toBeEnabled();
@@ -126,7 +126,7 @@ describe('F24 / WF11 invitation UX', () => {
         ),
       );
       mount();
-      fireEvent.click(screen.getByRole('button', { name: 'Accept invitation' }));
+      fireEvent.click(await screen.findByRole('button', { name: 'Accept invitation' }));
       expect(await screen.findByRole('alert')).toHaveTextContent('new invitation');
       expect(screen.getByRole('alert')).not.toHaveTextContent(fixtureId(901));
       expect(screen.getByRole('alert')).not.toHaveTextContent(code);
@@ -148,7 +148,7 @@ describe('F24 / WF11 invitation UX', () => {
       }),
     );
     mount();
-    fireEvent.click(screen.getByRole('button', { name: 'Accept invitation' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Accept invitation' }));
     await waitFor(() =>
       expect(screen.getByRole('button', { name: 'Decline invitation' })).toBeDisabled(),
     );

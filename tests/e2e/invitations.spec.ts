@@ -81,8 +81,10 @@ test('an invitation survives sign-in and switching to the invited account', asyn
   await signIn(page, 'owner@demo.scigraph.test');
   await expect(page).toHaveURL(`/project-invitations/${token}`);
   await invitationFixture(page);
-  await page.getByRole('button', { name: 'Accept invitation', exact: true }).click();
-  await expect(page.getByRole('alert')).toContainText('Switch to the account that received it.');
+  await expect(page.getByRole('alert')).toContainText(
+    'Use the account that received this invitation',
+  );
+  await expect(page.getByRole('button', { name: 'Accept invitation', exact: true })).toHaveCount(0);
   await page.getByRole('button', { name: 'Switch account', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Sign in to SciGraph' })).toBeVisible();
   await signIn(page);

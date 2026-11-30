@@ -69,13 +69,13 @@ test('a private Draft activates, locks its domain and restores its recorded Arch
   await page.getByRole('button', { name: 'Activate project', exact: true }).click();
   await expect(dialog.getByText(/will be locked/)).toBeVisible();
   await dialog.getByRole('button', { name: 'Activate project', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Archive project', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Archive project/ })).toBeEnabled();
   await page.getByRole('button', { name: 'Edit project', exact: true }).click();
   await expect(dialog.getByText(/research domain is locked/)).toBeVisible();
   await expect(dialog.getByLabel('Research domain', { exact: true })).toHaveCount(0);
   await dialog.getByRole('button', { name: 'Close', exact: true }).click();
-  await page.getByRole('button', { name: 'Archive project', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Unarchive project', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: /Archive project/ }).click();
+  await expect(page.getByRole('button', { name: /Unarchive project/ })).toBeEnabled();
   const createdProjectPath = new URL(page.url()).pathname;
   await page.getByRole('button', { name: 'Move to Recycle Bin', exact: true }).click();
   await dialog.getByRole('button', { name: 'Confirm', exact: true }).click();
@@ -185,7 +185,7 @@ test('graph filters, layout and source inspection stay synchronized without extr
   );
   await expect(graph.locator('canvas').first()).toBeVisible();
   expect(queries).toEqual([
-    { queryType: 'SEARCH', maxDepth: 1, maxNodes: 100 },
+    { queryType: 'SEARCH', maxDepth: 1, maxNodes: 500 },
     { queryType: 'SEARCH', text: 'Hypothesis', maxDepth: 1, maxNodes: 100 },
   ]);
   const refreshed = page.waitForResponse((response) => response.url().endsWith('/graph/query'));
@@ -193,7 +193,7 @@ test('graph filters, layout and source inspection stay synchronized without extr
   expect((await refreshed).request().postDataJSON()).toEqual({
     queryType: 'SEARCH',
     maxDepth: 1,
-    maxNodes: 100,
+    maxNodes: 500,
   });
   await expect(page.getByText('PROJECT OVERVIEW', { exact: true })).toBeVisible();
   await expect(page.getByRole('textbox', { name: 'Filter graph items' })).toHaveValue('');
@@ -235,6 +235,7 @@ test('empty graph search and insufficient evidence have recoverable states', asy
   await expect(page.getByLabel('Find entity')).toHaveValue('');
   await expect(page.getByRole('button', { name: 'Method A', exact: true })).toBeVisible();
   await route(page, `${project}/workspace`);
+  await page.getByRole('button', { name: 'New chat' }).first().click();
   await page.getByLabel('Research question').fill('What supports this unknown hypothesis?');
   await page.getByRole('button', { name: 'Ask the graph' }).click();
   await expect(
@@ -243,7 +244,8 @@ test('empty graph search and insufficient evidence have recoverable states', asy
   await expect(page.getByRole('link', { name: /Open source paper/ })).toHaveCount(0);
   await page.getByLabel('Research question').fill('What supports observation B?');
   await page.getByRole('button', { name: 'Ask the graph' }).click();
-  await expect(page.getByRole('link', { name: /Open source paper/ }).first()).toBeVisible();
+  await page.getByRole('button', { name: 'View evidence' }).click();
+  await expect(page.getByRole('button', { name: 'View evidence in paper' }).first()).toBeVisible();
 });
 
 test('theme preference persists and rendered buttons and metadata remain readable', async ({
@@ -404,7 +406,7 @@ test('entity mentions and remote Discovery selection beyond the first 100 nodes'
     );
   });
   await route(page, `${project}/graph`);
-  await expect(page.getByText('Showing a bounded graph view', { exact: true })).toBeVisible();
+  await expect(page.getByText(/up to the 500-entity safety limit/i)).toBeVisible();
   await page.getByRole('button', { name: 'Method A', exact: true }).click();
   const mentions = page.getByRole('region', { name: 'Paper mentions' });
   await expect(mentions.getByRole('link', { name: 'Open mentioning paper 1' })).toHaveAttribute(
@@ -513,6 +515,7 @@ test('a Draft recovers when Admin makes a shared Domain available', async ({ pag
 test('Q&A, discovery continuation and immutable Finding views', async ({ page }) => {
   await login(page);
   await route(page, `${project}/workspace`);
+  await page.getByRole('button', { name: 'New chat' }).first().click();
   await page.getByLabel('Research question').fill('What supports observation B?');
   await page.getByRole('button', { name: 'Ask the graph' }).click();
   await expect(page.getByText(/The fictional sources support/)).toBeVisible();
@@ -657,9 +660,9 @@ test('Researcher and Curator get only their Project capabilities', async ({ page
   await page.getByRole('button', { name: 'Requires review', exact: true }).click();
   await page.getByRole('button', { name: 'Accept assertion', exact: true }).click();
   await page.getByLabel('Reason', { exact: true }).fill('Evidence checked against the source');
-  await page.getByRole('button', { name: 'Apply action' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Send request' }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Requires review', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Requires review', exact: true })).toBeVisible();
 });
 test('Admin stays outside private Projects and removed/blocked scopes stay closed', async ({
   page,
