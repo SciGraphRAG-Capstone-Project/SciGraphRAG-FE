@@ -169,6 +169,7 @@ export function PaperDetail() {
                 rowKey="id"
                 dataSource={versions.data ?? []}
                 pagination={false}
+                scroll={{ x: 680 }}
                 columns={[
                   {
                     title: 'Version',

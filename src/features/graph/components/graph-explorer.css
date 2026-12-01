@@ -223,8 +223,53 @@
 .graph-workspace .graph-stage .live-graph-canvas-3d {
   position: relative;
   overflow: hidden;
-  background: #142522;
+  background: #102126;
   background-image: none;
+}
+.graph-3d-labels {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.graph-3d-node-label {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  max-width: 180px;
+  padding: 5px 8px;
+  border: 1px solid #8eb4aa40;
+  border-radius: 6px;
+  background: #102126e8;
+  box-shadow: 0 2px 12px #00000025;
+  color: #e4f1ed;
+  font-size: 12px;
+  line-height: 18px;
+  visibility: hidden;
+  white-space: nowrap;
+}
+.graph-3d-node-label > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.graph-3d-node-label > i {
+  flex: 0 0 6px;
+  height: 6px;
+  border-radius: 50%;
+}
+.graph-3d-node-label.is-highlighted {
+  z-index: 1;
+  max-width: 240px;
+  border-color: #b4e4d9;
+  background: #24473fee;
+  color: #fff;
+  font-weight: 600;
+}
+.graph-3d-node-label.is-dimmed {
+  opacity: 0.22;
 }
 .graph-map-3d .graph-map-hint {
   color: #d3e1dc;

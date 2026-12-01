@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
-import { Button, Modal, Space } from 'antd';
+import { Button, Space } from 'antd';
 import { can } from '@/entities/project/types';
 import type { ProjectPaper } from '@/entities/paper/types';
 import { useProject } from '@/entities/project';
 import { MutationFeedback } from '@/shared/components/MutationFeedback';
+import { DocumentPreviewModal } from '@/shared/components/DocumentPreviewModal';
 import { paperApi } from '../api';
 export function PaperContent({ item }: { item: ProjectPaper }) {
   const project = useProject();
@@ -53,12 +54,10 @@ export function PaperContent({ item }: { item: ProjectPaper }) {
         </p>
       )}
       <MutationFeedback error={content.error} />
-      <Modal
+      <DocumentPreviewModal
         title="Authorized source preview"
-        width={900}
         open={Boolean(url)}
-        footer={null}
-        onCancel={() => {
+        onClose={() => {
           if (url) {
             URL.revokeObjectURL(url);
             urls.current.delete(url);
@@ -66,12 +65,8 @@ export function PaperContent({ item }: { item: ProjectPaper }) {
           setUrl(undefined);
         }}
       >
-        <iframe
-          title="Paper PDF preview"
-          src={url}
-          style={{ width: '100%', height: '65vh', border: 0 }}
-        />
-      </Modal>
+        <iframe title="Paper PDF preview" src={url} className="document-preview-frame" />
+      </DocumentPreviewModal>
     </>
   );
 }

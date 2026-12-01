@@ -436,6 +436,125 @@ test('single candidate import and reference batch cancellation stay separate', a
   await page.getByRole('button', { name: 'Preview full text' }).click();
   await expect(page.getByRole('dialog').locator('iframe')).toHaveAttribute('src', /^blob:/);
 });
+test('dense 3D graph labels stay separated and selected neighbors stand out', async ({ page }) => {
+  await page.setViewportSize({ width: 1720, height: 1080 });
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  await login(page);
+  await page.evaluate(async () => {
+    const modulePath = '/src/mocks/state.ts';
+    const { mockState } = (await import(modulePath)) as {
+      mockState: {
+        graph: {
+          nodes: { id: string; label: string; nodeType: string }[];
+          edges: { id: string; sourceId: string; targetId: string }[];
+        };
+      };
+    };
+    const node = mockState.graph.nodes[0];
+    const edge = mockState.graph.edges[0];
+    mockState.graph.nodes = Array.from({ length: 48 }, (_, index) => ({
+      ...node,
+      id: `visual-entity-${index}`,
+      label: `Scientific concept ${index + 1}`,
+      nodeType: ['METHOD', 'DATASET', 'CONCEPT'][index % 3],
+    }));
+    mockState.graph.edges = Array.from({ length: 72 }, (_, index) => ({
+      ...edge,
+      id: `visual-relation-${index}`,
+      sourceId: `visual-entity-${index % 48}`,
+      targetId: `visual-entity-${index < 48 ? (index + 1) % 48 : (index * 7 + 5) % 48}`,
+    }));
+  });
+  await route(page, `${project}/graph`);
+  await expect(page.getByText('PROJECT OVERVIEW', { exact: true })).toBeVisible();
+  const graph = page.getByRole('region', { name: 'Graph visualization' });
+  await expect(graph.getByRole('combobox', { name: 'Graph layout', exact: true })).toBeVisible();
+  await expect(graph.locator('.live-graph-canvas-3d')).toHaveCount(0);
+  await graph.getByText('3D', { exact: true }).click();
+  const webgl = await page.evaluate(() =>
+    Boolean(document.createElement('canvas').getContext('webgl2')),
+  );
+  if (!webgl) {
+    await expect(graph.getByText('3D view is unavailable in this browser')).toBeVisible();
+    return;
+  }
+  const labels = graph.locator('.graph-3d-node-label');
+  const rectangles = () =>
+    labels.evaluateAll((elements) =>
+      elements
+        .filter((element) => getComputedStyle(element).visibility === 'visible')
+        .map((element) => element.getBoundingClientRect().toJSON()),
+    );
+  await expect.poll(async () => (await rectangles()).length).toBeGreaterThan(2);
+  const placed = await rectangles();
+  for (const [index, rect] of placed.entries()) {
+    for (const other of placed.slice(index + 1)) {
+      expect(
+        rect.x < other.right &&
+          rect.right > other.x &&
+          rect.y < other.bottom &&
+          rect.bottom > other.y,
+      ).toBe(false);
+    }
+  }
+  await page.getByRole('button', { name: 'Scientific concept 1', exact: true }).click();
+  await expect(graph.locator('.graph-3d-node-label.is-highlighted')).toHaveText(
+    'Scientific concept 1',
+  );
+  await expect
+    .poll(() => graph.locator('.graph-3d-node-label.is-dimmed').count())
+    .toBeGreaterThan(0);
+  await expect(graph.getByRole('button', { name: 'Show spatial guide' })).toHaveCount(0);
+  await graph.getByText('2D', { exact: true }).click();
+  await expect(graph.getByRole('combobox', { name: 'Graph layout', exact: true })).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test('paper preview maximizes and restores without reloading the PDF', async ({ page }) => {
+  await page.setViewportSize({ width: 1720, height: 1080 });
+  await login(page);
+  await route(page, `${project}/papers/${id(31)}`);
+  const previewButton = page.getByRole('button', { name: 'Preview full text' });
+  await previewButton.click();
+  const frame = page.getByTitle('Paper PDF preview');
+  await expect(frame).toBeVisible();
+  const originalFrame = await frame.elementHandle();
+  const source = await frame.getAttribute('src');
+  const normal = await page.getByRole('dialog').evaluate((element) => ({
+    width: (element as HTMLElement).offsetWidth,
+    height: (element as HTMLElement).offsetHeight,
+  }));
+  await page.getByRole('button', { name: 'Maximize preview' }).click();
+  const maximized = await page.getByRole('dialog').evaluate((element) => ({
+    width: (element as HTMLElement).offsetWidth,
+    height: (element as HTMLElement).offsetHeight,
+  }));
+  expect(maximized!.width).toBeGreaterThan(normal!.width);
+  expect(maximized!.height).toBeGreaterThan(normal!.height);
+  expect(await frame.evaluate((element, original) => element === original, originalFrame)).toBe(
+    true,
+  );
+  await expect(frame).toHaveAttribute('src', source!);
+  await page.getByRole('button', { name: 'Restore preview size' }).click();
+  expect(
+    await page.getByRole('dialog').evaluate((element) => (element as HTMLElement).offsetWidth),
+  ).toBe(normal.width);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole('button', { name: 'Maximize preview' }).click();
+  const mobile = await page.getByRole('dialog').boundingBox();
+  expect(mobile!.x).toBeGreaterThanOrEqual(0);
+  expect(mobile!.y + mobile!.height).toBeLessThanOrEqual(844);
+  expect(mobile!.x + mobile!.width).toBeLessThanOrEqual(390);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(
+    true,
+  );
+  await expect(frame).toHaveAttribute('src', source!);
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(previewButton).toBeFocused();
+});
+
 test('entity mentions and remote Discovery selection beyond the first 100 nodes', async ({
   page,
 }) => {
@@ -460,7 +579,7 @@ test('entity mentions and remote Discovery selection beyond the first 100 nodes'
     );
   });
   await route(page, `${project}/graph`);
-  await expect(page.getByText(/up to the 500-entity safety limit/i)).toBeVisible();
+  await expect(page.getByText(/up to 500 entities shown/i)).toBeVisible();
   await page.getByRole('button', { name: 'Method A', exact: true }).click();
   const mentions = page.getByRole('region', { name: 'Paper mentions' });
   await expect(mentions.getByRole('link', { name: 'Open mentioning paper 1' })).toHaveAttribute(

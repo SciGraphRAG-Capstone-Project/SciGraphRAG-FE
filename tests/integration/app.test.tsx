@@ -342,6 +342,12 @@ describe('application wiring and session isolation', { timeout: 90000 }, () => {
     await waitFor(() =>
       expect(screen.getByTitle('Paper PDF preview')).toHaveAttribute('src', 'blob:synthetic'),
     );
+    const preview = screen.getByTitle('Paper PDF preview');
+    fireEvent.click(screen.getByRole('button', { name: 'Maximize preview' }));
+    expect(screen.getByTitle('Paper PDF preview')).toBe(preview);
+    expect(preview).toHaveAttribute('src', 'blob:synthetic');
+    fireEvent.click(screen.getByRole('button', { name: 'Restore preview size' }));
+    expect(screen.getByTitle('Paper PDF preview')).toBe(preview);
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
     fireEvent.click(screen.getByRole('button', { name: 'Download PDF' }));
     await waitFor(() => expect(HTMLAnchorElement.prototype.click).toHaveBeenCalled());
