@@ -103,8 +103,10 @@ export interface Batch {
 }
 export interface IngestionAccepted {
   ingestionRunId: string;
+  paperId: string;
   method: string;
   status: PaperStatus;
+  outcome: 'CREATED' | 'REUSED' | 'REPLAYED';
 }
 export interface ProcessingVersion {
   id: string;

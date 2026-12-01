@@ -9,7 +9,7 @@ import { authApi } from '@/features/auth/api';
 import { jobApi } from '@/features/job/api';
 import { GraphBuilds } from '@/features/job/components/Builds';
 import type { BuildInput } from '@/features/job/types';
-import { buildFixture, demoUsers, fixtureId, fixtureProject } from '@/mocks/fixtures';
+import { buildFixture, demoUsers, fixtureId, fixturePaper, fixtureProject } from '@/mocks/fixtures';
 import { server } from '@/mocks/server';
 import { mockState, resetMockState } from '@/mocks/state';
 import { session } from '@/shared/api/client';
@@ -78,6 +78,19 @@ it('uses the active graph independently of the visible history page', async () =
   await waitFor(() =>
     expect(requests).toEqual([{ paperIds: [fixtureId(31)], buildMode: 'REBUILD' }]),
   );
+});
+
+it('paginates the Full Build paper selector on the server', async () => {
+  mockState.papers = Array.from({ length: 25 }, (_, index) => fixturePaper(index + 1));
+  mount();
+  expect(await screen.findByText('Synthetic scientific source 1')).toBeVisible();
+  const nextPaperPage = screen
+    .getAllByTitle('Next Page')
+    .find((element) => element.getAttribute('aria-disabled') === 'false');
+  expect(nextPaperPage).toBeDefined();
+  fireEvent.click(nextPaperPage!);
+  expect(await screen.findByText('Synthetic scientific source 11')).toBeVisible();
+  expect(screen.queryByText('Synthetic scientific source 1')).not.toBeInTheDocument();
 });
 
 it('starts BUILD when the active endpoint explicitly reports no resource', async () => {

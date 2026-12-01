@@ -8,7 +8,7 @@ export function paperErrorTitle(error: unknown, batch = false): string | undefin
     case 'UNSUPPORTED_SOURCE':
       return 'This paper has no supported full text. Try an eligible arXiv paper or upload a PDF you may share.';
     case 'PDF_UNREADABLE':
-      return 'The PDF could not be read. Choose a valid PDF with selectable text and a title.';
+      return 'The PDF could not be read. Choose a valid PDF with selectable text.';
     case 'SOURCE_RETRIEVAL_FAILED':
       return 'The paper source is temporarily unavailable. Try again later.';
   }

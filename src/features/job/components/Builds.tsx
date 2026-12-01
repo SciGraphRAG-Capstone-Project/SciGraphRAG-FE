@@ -168,7 +168,7 @@ export function GraphBuilds() {
               pagination={{
                 current: paperPage + 1,
                 total: papers.data?.page.totalElements ?? 0,
-                pageSize: 20,
+                pageSize: 10,
                 showSizeChanger: false,
                 onChange: (value) => setPaperPage(value - 1),
               }}

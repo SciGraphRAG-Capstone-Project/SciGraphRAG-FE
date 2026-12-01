@@ -485,8 +485,10 @@ describe('Paper, job and graph UI', { timeout: 60000 }, () => {
               message: 'Accepted',
               data: {
                 ingestionRunId: fixtureId(450),
+                paperId: fixtureId(451),
                 method: 'SEARCH_CANDIDATE',
                 status: 'READY',
+                outcome: 'CREATED',
               },
             },
             { status: 202 },
@@ -504,7 +506,7 @@ describe('Paper, job and graph UI', { timeout: 60000 }, () => {
     const checkboxes = screen.getAllByRole('checkbox');
     fireEvent.click(checkboxes[checkboxes.length - 1]);
     fireEvent.click(screen.getByRole('button', { name: 'Ingest selected candidates (1)' }));
-    expect(await screen.findByText(/Ingestion accepted/)).toBeVisible();
+    expect(await screen.findByText(/Paper added successfully/)).toBeVisible();
     expect(imports).toEqual([{ method: 'SEARCH_CANDIDATE', reference: fixtureId(150) }]);
     expect(batches).toBe(0);
     expect(mockState.batches).toHaveLength(0);
@@ -588,8 +590,10 @@ describe('Paper, job and graph UI', { timeout: 60000 }, () => {
               message: 'Accepted',
               data: {
                 ingestionRunId: fixtureId(450),
+                paperId: fixtureId(451),
                 method: 'DOI',
                 status: 'READY',
+                outcome: 'CREATED',
               },
             },
             { status: 202 },
@@ -611,7 +615,7 @@ describe('Paper, job and graph UI', { timeout: 60000 }, () => {
     expect(await screen.findByText(/paper source is temporarily unavailable/)).toBeVisible();
     await fill('DOI references — one per line', '10.1234/retry');
     await submit('Ingest single paper');
-    expect(await screen.findByText(/Ingestion accepted/)).toBeVisible();
+    expect(await screen.findByText(/Paper added successfully/)).toBeVisible();
     expect(keys).toHaveLength(2);
     expect(keys[1]).toBe(keys[0]);
     expect(payloads).toEqual(Array(2).fill({ method: 'DOI', reference: '10.1234/retry' }));

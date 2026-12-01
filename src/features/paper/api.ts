@@ -14,7 +14,7 @@ import type {
 const root = (id: string) => `/api/v1/projects/${encodeURIComponent(id)}`;
 export const paperKeys = {
   list: (id: string, page = 0, options: PaperListOptions = {}) =>
-    ['project', id, 'papers', { page, size: 20, ...options }] as const,
+    ['project', id, 'papers', { page, size: 10, ...options }] as const,
   detail: (id: string, paperId: string) => ['project', id, 'papers', paperId] as const,
   libraryEntry: (id: string, paperId: string) =>
     ['project', id, 'papers', paperId, 'library-entry'] as const,
@@ -26,7 +26,7 @@ export const paperApi = {
   async list(id: string, page = 0, options: PaperListOptions = {}, signal?: AbortSignal) {
     return (
       await api.get<Envelope<Page<ProjectPaper>>>(`${root(id)}/papers`, {
-        params: { page, size: 20, ...options },
+        params: { page, size: 10, ...options },
         signal,
       })
     ).data.data;

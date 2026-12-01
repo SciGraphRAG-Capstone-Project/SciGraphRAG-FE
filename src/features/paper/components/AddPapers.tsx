@@ -14,21 +14,56 @@ import { paperApi } from '../api';
 import { paperErrorTitle } from '../model/ingestion-feedback';
 
 type InputMethod = 'UPLOAD_PDF' | 'DOI' | 'ARXIV_ID' | 'SEARCH';
+type UploadState = 'SELECTED' | 'UPLOADING' | 'CREATED' | 'REUSED' | 'REPLAYED' | 'FAILED';
+type UploadItem = {
+  id: string;
+  key: string;
+  file: File;
+  status: UploadState;
+  error?: string;
+};
 type ImportValues = {
   reference?: string;
   query?: string;
   yearFrom?: number;
   yearTo?: number;
 };
-export function AddPapers({ onBatchAccepted }: { onBatchAccepted: (batch: Batch) => void }) {
+const MAX_UPLOAD_FILES = 20;
+const MAX_CONCURRENT_UPLOADS = 4;
+
+export type BatchReferenceDetails = {
+  title: string;
+  doi?: string;
+  arxivId?: string;
+};
+
+async function runWithConcurrency<T>(items: T[], worker: (item: T) => Promise<void>) {
+  let cursor = 0;
+  await Promise.all(
+    Array.from({ length: Math.min(MAX_CONCURRENT_UPLOADS, items.length) }, async () => {
+      while (cursor < items.length) {
+        const item = items[cursor++];
+        await worker(item);
+      }
+    }),
+  );
+}
+
+export function AddPapers({
+  onBatchAccepted,
+}: {
+  onBatchAccepted: (batch: Batch, references: Record<string, BatchReferenceDetails>) => void;
+}) {
   const project = useProject();
   const client = useQueryClient();
   const [open, setOpen] = useState(false);
   const [selectedMethod, setSelectedMethod] = useState<InputMethod>('UPLOAD_PDF');
-  const [file, setFile] = useState<File>();
+  const uploadsRef = useRef<UploadItem[]>([]);
+  const [uploads, setUploads] = useState<UploadItem[]>([]);
   const [fileError, setFileError] = useState('');
   const fileAttempt = useRef(crypto.randomUUID());
   const [selected, setSelected] = useState<string[]>([]);
+  const pendingBatchReferences = useRef<Record<string, BatchReferenceDetails>>({});
   const [form] = Form.useForm<ImportValues>();
   const canIngest = canResearch(project, 'PAPER_INGEST');
   const canSearch = canResearch(project, 'PAPER_SEARCH');
@@ -45,6 +80,47 @@ export function AddPapers({ onBatchAccepted }: { onBatchAccepted: (batch: Batch)
   const method = methods.some((option) => option.value === selectedMethod)
     ? selectedMethod
     : (methods[0]?.value ?? 'SEARCH');
+  function updateUploads(update: (current: UploadItem[]) => UploadItem[]) {
+    const next = update(uploadsRef.current);
+    uploadsRef.current = next;
+    setUploads(next);
+  }
+  const uploadMany = useMutation({
+    mutationFn: async (items: UploadItem[]) => {
+      await runWithConcurrency(items, async (item) => {
+        updateUploads((current) =>
+          current.map((entry) =>
+            entry.id === item.id ? { ...entry, status: 'UPLOADING', error: undefined } : entry,
+          ),
+        );
+        try {
+          const result = await paperApi.upload(project.id, item.file, item.key);
+          updateUploads((current) =>
+            current.map((entry) =>
+              entry.id === item.id ? { ...entry, status: result.outcome } : entry,
+            ),
+          );
+        } catch (error) {
+          updateUploads((current) =>
+            current.map((entry) =>
+              entry.id === item.id
+                ? {
+                    ...entry,
+                    status: 'FAILED',
+                    error:
+                      paperErrorTitle(error) ??
+                      (error instanceof Error ? error.message : 'Upload failed. Try again.'),
+                  }
+                : entry,
+            ),
+          );
+        }
+      });
+    },
+    onSuccess: async () => {
+      await client.invalidateQueries({ queryKey: ['project', project.id, 'papers'] });
+    },
+  });
   const search = useMutation({
     mutationFn: (input: ImportValues) => {
       if (!canSearch) throw new ApiError('PERMISSION_DENIED', 403);
@@ -57,12 +133,8 @@ export function AddPapers({ onBatchAccepted }: { onBatchAccepted: (batch: Batch)
     },
   });
   const ingest = useCommand(
-    async (input: ImportValues & { method: 'UPLOAD_PDF' | ImportMethod; attempt: string }, key) => {
+    async (input: ImportValues & { method: ImportMethod; attempt: string }, key) => {
       if (!canIngest) throw new ApiError('PERMISSION_DENIED', 403);
-      if (input.method === 'UPLOAD_PDF') {
-        if (!file) throw new Error('Choose a machine-readable PDF file.');
-        return paperApi.upload(project.id, file, key);
-      }
       return paperApi.ingest(
         project.id,
         {
@@ -83,11 +155,12 @@ export function AddPapers({ onBatchAccepted }: { onBatchAccepted: (batch: Batch)
       return paperApi.startBatch(project.id, items, key);
     },
     (result) => {
-      onBatchAccepted(result);
+      onBatchAccepted(result, pendingBatchReferences.current);
+      pendingBatchReferences.current = {};
       setSelected([]);
     },
   );
-  const busy = ingest.isPending || search.isPending || batch.isPending;
+  const busy = uploadMany.isPending || ingest.isPending || search.isPending || batch.isPending;
   useServerValidation(form, ingest.error ?? search.error ?? batch.error, [
     'reference',
     'query',
@@ -98,16 +171,21 @@ export function AddPapers({ onBatchAccepted }: { onBatchAccepted: (batch: Batch)
     if (busy) return;
     ingest.reset();
     batch.reset();
-    if (method === 'SEARCH') {
+    if (method === 'UPLOAD_PDF') {
+      const pending = uploadsRef.current.filter(
+        (item) => item.status === 'SELECTED' || item.status === 'FAILED',
+      );
+      if (!pending.length) {
+        setFileError('Choose one or more machine-readable PDF files.');
+        return;
+      }
+      setFileError('');
+      uploadMany.mutate(pending);
+    } else if (method === 'SEARCH') {
       setSelected([]);
       search.mutate(values);
-    } else if (method === 'UPLOAD_PDF' && !file) {
-      setFileError('Choose a machine-readable PDF file.');
     } else {
-      if (
-        method !== 'UPLOAD_PDF' &&
-        values.reference!.trim().split(/\r?\n/).filter(Boolean).length > 1
-      ) {
+      if (values.reference!.trim().split(/\r?\n/).filter(Boolean).length > 1) {
         form.setFields([
           { name: 'reference', errors: ['For multiple references, use Start reference batch.'] },
         ]);
@@ -116,7 +194,7 @@ export function AddPapers({ onBatchAccepted }: { onBatchAccepted: (batch: Batch)
       ingest.mutate({
         ...values,
         reference: values.reference?.trim(),
-        method,
+        method: method as ImportMethod,
         attempt: fileAttempt.current,
       });
     }
@@ -146,8 +224,9 @@ export function AddPapers({ onBatchAccepted }: { onBatchAccepted: (batch: Batch)
         onCancel={() => {
           setOpen(false);
           form.resetFields();
-          setFile(undefined);
+          updateUploads(() => []);
           setFileError('');
+          uploadMany.reset();
           ingest.reset();
           batch.reset();
           search.reset();
@@ -169,8 +248,9 @@ export function AddPapers({ onBatchAccepted }: { onBatchAccepted: (batch: Batch)
             onChange={(value) => {
               setSelectedMethod(value);
               form.resetFields();
-              setFile(undefined);
+              updateUploads(() => []);
               setFileError('');
+              uploadMany.reset();
               batch.reset();
               ingest.reset();
               search.reset();
@@ -189,10 +269,10 @@ export function AddPapers({ onBatchAccepted }: { onBatchAccepted: (batch: Batch)
               <>
                 <Upload
                   accept=".pdf,application/pdf"
-                  maxCount={1}
-                  fileList={
-                    file ? [{ uid: fileAttempt.current, name: file.name, status: 'done' }] : []
-                  }
+                  multiple
+                  disabled={busy}
+                  fileList={[]}
+                  showUploadList={false}
                   beforeUpload={(next) => {
                     if (
                       !next.name.toLowerCase().endsWith('.pdf') ||
@@ -205,24 +285,94 @@ export function AddPapers({ onBatchAccepted }: { onBatchAccepted: (batch: Batch)
                       setFileError('This PDF exceeds the configured upload limit.');
                       return Upload.LIST_IGNORE;
                     }
-                    fileAttempt.current = crypto.randomUUID();
-                    setFile(next);
+                    if (uploadsRef.current.length >= MAX_UPLOAD_FILES) {
+                      setFileError(`Choose at most ${MAX_UPLOAD_FILES} PDF files at a time.`);
+                      return Upload.LIST_IGNORE;
+                    }
+                    const duplicate = uploadsRef.current.some(
+                      (item) =>
+                        item.file.name === next.name &&
+                        item.file.size === next.size &&
+                        item.file.lastModified === next.lastModified,
+                    );
+                    if (duplicate) {
+                      setFileError(`${next.name} is already selected.`);
+                      return Upload.LIST_IGNORE;
+                    }
+                    updateUploads((current) => [
+                      ...current,
+                      {
+                        id: crypto.randomUUID(),
+                        key: crypto.randomUUID(),
+                        file: next,
+                        status: 'SELECTED',
+                      },
+                    ]);
                     setFileError('');
-                    ingest.reset();
+                    uploadMany.reset();
                     return false;
                   }}
-                  onRemove={() => {
-                    setFile(undefined);
-                    setFileError('');
-                    ingest.reset();
-                  }}
                 >
-                  <Button>Choose PDF</Button>
+                  <Button>Choose PDFs</Button>
                 </Upload>
                 {fileError && <Alert role="alert" type="error" title={fileError} />}
+                {uploads.length > 0 && (
+                  <Table<UploadItem>
+                    aria-label="Selected PDF files"
+                    rowKey="id"
+                    size="small"
+                    pagination={false}
+                    dataSource={uploads}
+                    columns={[
+                      {
+                        title: 'PDF file',
+                        render: (_, item) => (
+                          <div>
+                            <div>{item.file.name}</div>
+                            <div className="muted small">
+                              {(item.file.size / 1024 / 1024).toFixed(1)} MB
+                            </div>
+                          </div>
+                        ),
+                      },
+                      {
+                        title: 'Result',
+                        render: (_, item) => (
+                          <div>
+                            <div>{item.status}</div>
+                            {item.error && <div className="muted small">{item.error}</div>}
+                          </div>
+                        ),
+                      },
+                      {
+                        title: 'Action',
+                        width: 100,
+                        render: (_, item) => (
+                          <Button
+                            size="small"
+                            disabled={busy}
+                            onClick={() => {
+                              updateUploads((current) =>
+                                current.filter((entry) => entry.id !== item.id),
+                              );
+                              setFileError('');
+                              uploadMany.reset();
+                            }}
+                          >
+                            Remove
+                          </Button>
+                        ),
+                      },
+                    ]}
+                  />
+                )}
                 <p className="muted small">
                   Machine-readable text is required. Scanned-only PDFs cannot be processed; OCR is
                   unavailable.
+                </p>
+                <p className="muted small">
+                  Select up to {MAX_UPLOAD_FILES} PDFs. Up to {MAX_CONCURRENT_UPLOADS} files upload
+                  at once; each file has an independent result.
                 </p>
                 <p className="muted small">
                   Uploaded papers can be downloaded by all active members of this Project.
@@ -292,10 +442,21 @@ export function AddPapers({ onBatchAccepted }: { onBatchAccepted: (batch: Batch)
               <Button
                 type="primary"
                 htmlType="submit"
-                loading={search.isPending || ingest.isPending}
-                disabled={busy || (method === 'SEARCH' ? !canSearch : !canIngest)}
+                loading={uploadMany.isPending || search.isPending || ingest.isPending}
+                disabled={
+                  busy ||
+                  (method === 'SEARCH' ? !canSearch : !canIngest) ||
+                  (method === 'UPLOAD_PDF' &&
+                    !uploads.some((item) => item.status === 'SELECTED' || item.status === 'FAILED'))
+                }
               >
-                {method === 'SEARCH' ? 'Search candidates' : 'Ingest single paper'}
+                {method === 'SEARCH'
+                  ? 'Search candidates'
+                  : method === 'UPLOAD_PDF'
+                    ? uploads.some((item) => item.status === 'FAILED')
+                      ? `Retry failed PDFs (${uploads.filter((item) => item.status === 'FAILED').length})`
+                      : `Upload selected PDFs (${uploads.filter((item) => item.status === 'SELECTED').length})`
+                    : 'Ingest single paper'}
               </Button>
               {canIngest && method !== 'SEARCH' && method !== 'UPLOAD_PDF' && (
                 <Button
@@ -310,6 +471,7 @@ export function AddPapers({ onBatchAccepted }: { onBatchAccepted: (batch: Batch)
                           .reference!.split('\n')
                           .map((line) => line.trim())
                           .filter(Boolean);
+                        pendingBatchReferences.current = {};
                         batch.mutate(
                           references.map((reference) => ({
                             method: method as ImportMethod,
@@ -333,9 +495,23 @@ export function AddPapers({ onBatchAccepted }: { onBatchAccepted: (batch: Batch)
             )}
             success={
               ingest.isSuccess &&
-              `Ingestion accepted (${ingest.data.status}). Refresh the Library for finalized sources.`
+              (ingest.data.outcome === 'REUSED'
+                ? 'This paper already exists in the Project Library. The existing paper was reused; no duplicate was created.'
+                : ingest.data.outcome === 'REPLAYED'
+                  ? 'This ingestion request was already completed. The existing result was returned.'
+                  : `Paper added successfully (${ingest.data.status}). Refresh the Library for finalized sources.`)
             }
           />
+          {!uploadMany.isPending &&
+            uploads.some((item) =>
+              ['CREATED', 'REUSED', 'REPLAYED', 'FAILED'].includes(item.status),
+            ) && (
+              <Alert
+                role="status"
+                type={uploads.some((item) => item.status === 'FAILED') ? 'warning' : 'success'}
+                title={`${uploads.filter((item) => item.status === 'CREATED').length} created · ${uploads.filter((item) => item.status === 'REUSED').length} reused · ${uploads.filter((item) => item.status === 'REPLAYED').length} replayed · ${uploads.filter((item) => item.status === 'FAILED').length} failed`}
+              />
+            )}
           {search.data && (
             <>
               <Table<Candidate>
@@ -374,6 +550,18 @@ export function AddPapers({ onBatchAccepted }: { onBatchAccepted: (batch: Batch)
                         attempt: fileAttempt.current,
                       });
                     } else {
+                      pendingBatchReferences.current = Object.fromEntries(
+                        (search.data ?? [])
+                          .filter((candidate) => selected.includes(candidate.candidateId))
+                          .map((candidate) => [
+                            candidate.candidateId,
+                            {
+                              title: candidate.title,
+                              doi: candidate.doi,
+                              arxivId: candidate.arxivId,
+                            },
+                          ]),
+                      );
                       batch.mutate(
                         selected.map((reference) => ({ method: 'SEARCH_CANDIDATE', reference })),
                       );
