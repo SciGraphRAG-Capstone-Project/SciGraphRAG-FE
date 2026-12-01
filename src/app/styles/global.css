@@ -16,7 +16,9 @@
   --topbar: #ffffff;
   --text: #172b26;
   --muted: #566760;
-  --border: #cbdcd2;
+  --border: #97aca2;
+  --border-strong: #6f857a;
+  --grid-line: #cbdcd2;
   --accent: #27665a;
   --accent-soft: #eaf3ee;
   --reading-size: 16px;
@@ -36,6 +38,8 @@
   --text: #e6eee9;
   --muted: #a8bbb0;
   --border: #35483e;
+  --border-strong: #71877b;
+  --grid-line: #35483e;
   --accent: #91c7b0;
   --accent-soft: #233d32;
 }
@@ -249,6 +253,7 @@ p {
   padding: 14px 10px;
   border: 1px solid var(--border);
   background: var(--surface);
+  color: var(--text);
   border-radius: 9px;
   display: flex;
   align-items: center;
@@ -412,7 +417,7 @@ p {
   position: relative;
   overflow: hidden;
   min-height: 570px;
-  background-image: radial-gradient(var(--border) 1px, transparent 1px);
+  background-image: radial-gradient(var(--grid-line) 1px, transparent 1px);
   background-size: 20px 20px;
 }
 .graph-canvas {

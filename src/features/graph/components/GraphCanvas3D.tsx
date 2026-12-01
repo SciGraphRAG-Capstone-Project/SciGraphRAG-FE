@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { AimOutlined } from '@ant-design/icons';
-import { Alert, Button, Empty, Select } from 'antd';
+import { Alert, Button, Empty, Select, theme } from 'antd';
 import ForceGraph3D, { type ForceGraphMethods } from 'react-force-graph-3d';
 import { AmbientLight, DirectionalLight, PerspectiveCamera } from 'three';
 import type { GraphResult } from '../types';
@@ -13,6 +13,7 @@ import {
   type SceneLink,
 } from '../graph3DPresentation';
 import { createGraphNodeObjects } from '../graph3DScene';
+import { graph3DTheme } from '../graph3DTheme';
 import { GraphLabels3D } from './GraphLabels3D';
 
 type LabelMode = 'key' | 'all' | 'none';
@@ -56,6 +57,8 @@ export function GraphCanvas3D({
   onReturnTo2D: () => void;
   emptyDescription: string;
 }) {
+  const { colorBgContainer } = theme.useToken().token;
+  const presentation = useMemo(() => graph3DTheme(colorBgContainer), [colorBgContainer]);
   const container = useRef<HTMLDivElement>(null);
   const graph = useRef<ForceGraphMethods<SceneNode, SceneLink> | undefined>(undefined);
   const initiallyFitted = useRef(false);
@@ -256,8 +259,9 @@ export function GraphCanvas3D({
 
   useEffect(() => () => nodeObjects?.dispose(), [nodeObjects]);
   useEffect(() => {
+    nodeObjects?.applyTheme(presentation.dark);
     nodeObjects?.highlight(selection, focusedNodes ?? hoverNeighborhood, hoveredId);
-  }, [nodeObjects, selection, focusedNodes, hoverNeighborhood, hoveredId]);
+  }, [nodeObjects, selection, focusedNodes, hoverNeighborhood, hoveredId, presentation.dark]);
 
   useEffect(() => {
     setViewedGroupId(initialGroupId ?? 'all');
@@ -289,11 +293,22 @@ export function GraphCanvas3D({
   useEffect(() => {
     const instance = graph.current;
     if (!instance || !webglAvailable) return;
-    const key = new DirectionalLight('#ecf5ff', 2.5);
+    const key = new DirectionalLight(presentation.dark ? '#ecf5ff' : '#ffffff', 2.5);
     key.position.set(-100, 150, 200);
-    const rim = new DirectionalLight('#79d4c0', 1.2);
+    const rim = new DirectionalLight('#79d4c0', presentation.dark ? 1.2 : 0.5);
     rim.position.set(120, -80, -100);
-    instance.lights([new AmbientLight('#d5e7f5', 1.6), key, rim]);
+    const ambient = new AmbientLight(presentation.dark ? '#d5e7f5' : '#ffffff', 1.6);
+    instance.lights([ambient, key, rim]);
+    return () => {
+      key.dispose();
+      rim.dispose();
+      ambient.dispose();
+    };
+  }, [presentation.dark, webglAvailable, hasSize]);
+
+  useEffect(() => {
+    const instance = graph.current;
+    if (!instance || !webglAvailable) return;
     const extent = Math.max(100, Math.sqrt(scene.nodes.length) * 45);
     instance.cameraPosition({ x: extent * 0.5, y: extent * 0.25, z: extent * 2.4 });
     instance.d3Force('charge')?.strength(-100);
@@ -311,10 +326,6 @@ export function GraphCanvas3D({
       }
     });
     instance.d3ReheatSimulation();
-    return () => {
-      key.dispose();
-      rim.dispose();
-    };
   }, [scene, webglAvailable, hasSize]);
 
   const fitGraph = useCallback(
@@ -359,7 +370,17 @@ export function GraphCanvas3D({
     : `${groupSummary}. Select an entity to inspect its evidence.`;
 
   return (
-    <div className="graph-map graph-map-3d">
+    <div
+      className="graph-map graph-map-3d"
+      style={
+        {
+          '--graph-3d-background': presentation.background,
+          '--graph-3d-accepted': presentation.accepted,
+          '--graph-3d-warning': presentation.warning,
+          '--graph-3d-inactive': presentation.inactive,
+        } as CSSProperties
+      }
+    >
       <div className="live-graph-canvas live-graph-canvas-3d" ref={container}>
         {!data.nodes.length ? (
           <Empty className="graph-empty" description={emptyDescription} />
@@ -377,7 +398,7 @@ export function GraphCanvas3D({
             graphData={scene}
             width={size.width}
             height={size.height}
-            backgroundColor="#102126"
+            backgroundColor={presentation.background}
             showNavInfo={false}
             controlType="orbit"
             warmupTicks={80}
@@ -394,14 +415,14 @@ export function GraphCanvas3D({
                 !selection &&
                 (typeof link.source === 'string' ? link.source : link.source.id) !== hoveredId &&
                 (typeof link.target === 'string' ? link.target : link.target.id) !== hoveredId)
-                ? '#284148'
+                ? presentation.dimmed
                 : selection?.kind === 'relations' && selection.id === link.id
-                  ? '#ffffff'
+                  ? presentation.selected
                   : !link.active || !link.valid
-                    ? '#78837f'
+                    ? presentation.inactive
                     : link.status === 'NEEDS_REVIEW'
-                      ? '#d3ad6c'
-                      : '#a5cdbf'
+                      ? presentation.warning
+                      : presentation.accepted
             }
             linkLabel={(link) =>
               `${escapeTooltip(displayLabel(link.relationType))} · ${escapeTooltip(displayLabel(link.status))}`
@@ -413,7 +434,7 @@ export function GraphCanvas3D({
                   ? 2.2
                   : 1.25
             }
-            linkOpacity={0.8}
+            linkOpacity={1}
             linkResolution={6}
             linkDirectionalArrowLength={(link) => (focusedLinks?.has(link.id) ? 4.5 : 3)}
             linkDirectionalArrowRelPos={0.78}
@@ -422,7 +443,7 @@ export function GraphCanvas3D({
             }
             linkDirectionalParticleWidth={1.5}
             linkDirectionalParticleSpeed={0.004}
-            linkDirectionalParticleColor="#c8ead9"
+            linkDirectionalParticleColor={presentation.accepted}
             onNodeClick={(node) => onSelect('entities', node.id)}
             onNodeHover={(node) => setHoveredId(node?.id)}
             onLinkClick={(link) => onSelect('relations', link.id)}

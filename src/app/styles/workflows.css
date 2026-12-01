@@ -370,7 +370,7 @@ summary:focus-visible {
 }
 .graph-stage .live-graph-canvas {
   height: 480px;
-  background-image: radial-gradient(var(--border) 1px, transparent 1px);
+  background-image: radial-gradient(var(--grid-line) 1px, transparent 1px);
   background-size: 22px 22px;
 }
 .graph-stage-toolbar {

@@ -1,5 +1,6 @@
 import {
   CanvasTexture,
+  Color,
   Group,
   Mesh,
   MeshStandardMaterial,
@@ -32,6 +33,7 @@ function haloTexture(ring: boolean) {
 }
 
 export function createGraphNodeObjects(nodes: SceneNode[]) {
+  let dark = false;
   const geometry = new SphereGeometry(1, 28, 20);
   const glowTexture = haloTexture(false);
   const outlineTexture = haloTexture(true);
@@ -61,14 +63,34 @@ export function createGraphNodeObjects(nodes: SceneNode[]) {
   });
   return {
     byId: new Map(appearances.map(({ node, object }) => [node.id, object])),
+    applyTheme(nextDark: boolean) {
+      dark = nextDark;
+      for (const { node, material, outline } of appearances) {
+        const color = new Color(
+          node.status === 'NEEDS_REVIEW' ? '#e3b76a' : entityColor(node.nodeType),
+        ).multiplyScalar(dark ? 1 : 0.58);
+        material.color.copy(color);
+        material.emissive.copy(color);
+        material.roughness = dark ? 0.32 : 0.5;
+        outline.material.color.set(dark ? '#ffffff' : '#27665a');
+      }
+    },
     highlight(selection?: GraphSelection, focusedIds?: Set<string>, hoveredId?: string) {
       for (const { node, object, material, glow, outline } of appearances) {
         const selected = selection?.kind === 'entities' && selection.id === node.id;
         const emphasized = selected || node.id === hoveredId;
         const faded = Boolean(focusedIds && !focusedIds.has(node.id));
-        material.opacity = faded ? 0.16 : 1;
-        material.emissiveIntensity = emphasized ? 0.3 : 0.12;
-        glow.material.opacity = faded ? 0.04 : emphasized ? 0.38 : 0.16;
+        material.opacity = faded ? 0.18 : 1;
+        material.emissiveIntensity = emphasized ? (dark ? 0.3 : 0.1) : dark ? 0.12 : 0.025;
+        glow.material.opacity = faded
+          ? 0.02
+          : emphasized
+            ? dark
+              ? 0.38
+              : 0.1
+            : dark
+              ? 0.16
+              : 0.03;
         outline.material.opacity = emphasized ? 0.9 : 0;
         object.scale.setScalar(emphasized ? 1.16 : 1);
       }

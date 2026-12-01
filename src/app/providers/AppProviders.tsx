@@ -28,6 +28,8 @@ export function AppProviders({ children }: { children: ReactNode }) {
       text: palette.text,
       muted: palette.muted,
       border: palette.border,
+      'border-strong': palette.controlBorder,
+      'grid-line': palette.gridLine,
       accent: palette.accent,
       'accent-soft': palette.accentSoft,
     };

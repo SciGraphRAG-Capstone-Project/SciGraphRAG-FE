@@ -314,6 +314,13 @@ test('theme preference persists and rendered buttons and metadata remain readabl
     getComputedStyle(element.closest('.sidebar')!).backgroundColor,
   ]);
   expect(contrast(navigationColors[0], navigationColors[1])).toBeGreaterThanOrEqual(4.5);
+  const projectLabelColors = await sidebar
+    .locator('.project-label strong')
+    .evaluate((element) => [
+      getComputedStyle(element).color,
+      getComputedStyle(element.closest('.project-label')!).backgroundColor,
+    ]);
+  expect(contrast(projectLabelColors[0], projectLabelColors[1])).toBeGreaterThanOrEqual(4.5);
   const selectedNavigationColors = await sidebar
     .getByRole('menuitem', { name: 'Paper library' })
     .evaluate((element) => [
@@ -336,6 +343,74 @@ test('theme preference persists and rendered buttons and metadata remain readabl
   await page.reload();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
 });
+test('light mode panels and control outlines stay distinct across shared screens', async ({
+  page,
+}) => {
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.goto('/login');
+  const loginCard = page.locator('.login-card');
+  await expect(loginCard).toBeVisible();
+  const cardColors = await loginCard.evaluate((element) => {
+    const style = getComputedStyle(element);
+    return [style.borderTopColor, style.backgroundColor];
+  });
+  expect(contrast(cardColors[0], cardColors[1])).toBeGreaterThanOrEqual(2);
+  await login(page);
+  await page.getByRole('button', { name: 'New project', exact: true }).click();
+  const dialogInput = page.getByRole('dialog').getByLabel('Project name', { exact: true });
+  await expect(dialogInput).toBeVisible();
+  const dialogColors = await dialogInput.evaluate((element) => {
+    const style = getComputedStyle(element);
+    return [style.borderTopColor, style.backgroundColor];
+  });
+  expect(contrast(dialogColors[0], dialogColors[1])).toBeGreaterThanOrEqual(3);
+  await page.keyboard.press('Escape');
+  await route(page, `${project}/papers`);
+  const row = page.locator('.ant-table-row td').first();
+  await expect(row).toBeVisible();
+  await expect(row).toHaveCSS('border-bottom-width', '1px');
+  const divider = await row.evaluate((element) => getComputedStyle(element).borderBottomColor);
+  const surface = await page
+    .locator('.surface')
+    .first()
+    .evaluate((element) => getComputedStyle(element).backgroundColor);
+  expect(contrast(divider, surface)).toBeGreaterThanOrEqual(2);
+  await route(page, `${project}/graph`);
+  const search = page.locator('.graph-search-bar');
+  await expect(search).toBeVisible();
+  await expect(search).toHaveCSS('border-top-width', '1px');
+  const colors = await search.evaluate((element) => {
+    const panel = getComputedStyle(element);
+    const input = getComputedStyle(element.querySelector('.ant-input-affix-wrapper')!);
+    return {
+      panel: panel.borderTopColor,
+      surface: panel.backgroundColor,
+      control: input.borderTopColor,
+      inputSurface: input.backgroundColor,
+    };
+  });
+  expect(contrast(colors.panel, colors.surface)).toBeGreaterThanOrEqual(2);
+  expect(contrast(colors.control, colors.inputSurface)).toBeGreaterThanOrEqual(3);
+  expect(contrast(colors.control, colors.surface)).toBeGreaterThan(
+    contrast(colors.panel, colors.surface),
+  );
+  const grid = await page.locator('.live-graph-canvas').evaluate((element) => {
+    const style = getComputedStyle(element);
+    return [style.backgroundImage.match(/rgb\([^)]+\)/)![0], style.backgroundColor];
+  });
+  expect(contrast(grid[0], grid[1])).toBeLessThan(contrast(colors.panel, colors.surface));
+  await route(page, `${project}/workspace`);
+  await page.getByRole('button', { name: 'New chat' }).first().click();
+  const composer = page.locator('.chat-composer-form');
+  await expect(composer).toBeVisible();
+  await expect(composer).toHaveCSS('border-top-width', '1px');
+  const composerColors = await composer.evaluate((element) => {
+    const style = getComputedStyle(element);
+    return [style.borderTopColor, style.backgroundColor];
+  });
+  expect(contrast(composerColors[0], composerColors[1])).toBeGreaterThanOrEqual(3);
+});
+
 test('OWNER creates a private Draft and uses Project-scoped navigation', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
@@ -437,6 +512,7 @@ test('single candidate import and reference batch cancellation stay separate', a
   await expect(page.getByRole('dialog').locator('iframe')).toHaveAttribute('src', /^blob:/);
 });
 test('dense 3D graph labels stay separated and selected neighbors stand out', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'light' });
   await page.setViewportSize({ width: 1720, height: 1080 });
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
@@ -506,6 +582,35 @@ test('dense 3D graph labels stay separated and selected neighbors stand out', as
     .poll(() => graph.locator('.graph-3d-node-label.is-dimmed').count())
     .toBeGreaterThan(0);
   await expect(graph.getByRole('button', { name: 'Show spatial guide' })).toHaveCount(0);
+  const canvas = graph.locator('.live-graph-canvas-3d canvas');
+  const originalCanvas = await canvas.elementHandle();
+  const selectedLabel = graph.locator('.graph-3d-node-label.is-highlighted');
+  for (const appearance of ['light', 'dark', 'light']) {
+    if (appearance !== (await page.locator('html').getAttribute('data-theme'))) {
+      await page.getByRole('button', { name: 'Toggle theme' }).click();
+    }
+    const colors = await graph.locator('.live-graph-canvas-3d').evaluate((element) => {
+      const label = element.querySelector('.graph-3d-node-label.is-highlighted')!;
+      const hint = element.parentElement!.querySelector('.graph-map-hint')!;
+      const button = element.parentElement!.querySelector('button')!;
+      return {
+        background: getComputedStyle(element).backgroundColor,
+        label: [getComputedStyle(label).color, getComputedStyle(label).backgroundColor],
+        hint: getComputedStyle(hint).color,
+        button: [getComputedStyle(button).color, getComputedStyle(button).backgroundColor],
+      };
+    });
+    expect(colors.background).toBe(
+      appearance === 'light' ? 'rgb(244, 247, 248)' : 'rgb(16, 33, 38)',
+    );
+    expect(contrast(colors.label[0], colors.label[1])).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(colors.hint, colors.background)).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(colors.button[0], colors.button[1])).toBeGreaterThanOrEqual(4.5);
+    await expect(selectedLabel).toHaveText('Scientific concept 1');
+    expect(await canvas.evaluate((element, original) => element === original, originalCanvas)).toBe(
+      true,
+    );
+  }
   await graph.getByText('2D', { exact: true }).click();
   await expect(graph.getByRole('combobox', { name: 'Graph layout', exact: true })).toBeVisible();
   expect(errors).toEqual([]);
