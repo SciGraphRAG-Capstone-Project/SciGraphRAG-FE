@@ -17,8 +17,6 @@ import { MutationFeedback } from '@/shared/components/MutationFeedback';
 import { paperApi, paperKeys } from '../api';
 import { StatusTag } from '@/shared/components/StatusTag';
 import { displayLabel } from '@/shared/lib/presentation';
-import { paperErrorTitle } from '../model/ingestion-feedback';
-import { ApiError } from '@/shared/api/client';
 import { AddPapers, type BatchReferenceDetails } from './AddPapers';
 import { LibraryFilters } from './LibraryFilters';
 import { PaperReadiness } from './PaperReadiness';
@@ -244,9 +242,7 @@ function batchOutcome(item: Batch['items'][number]) {
   }
   return (
     <div>
-      <strong>
-        {paperErrorTitle(new ApiError(item.outcomeCode)) ?? displayLabel(item.outcomeCode)}
-      </strong>
+      <strong>{displayLabel(item.outcomeCode)}</strong>
       {item.message && <div className="muted small">{item.message}</div>}
     </div>
   );
