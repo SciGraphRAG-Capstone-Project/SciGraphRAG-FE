@@ -41,13 +41,18 @@ export interface CurationContext {
     section?: string;
   }[];
 }
-export type CurationApprovalStatus = 'PENDING' | 'APPROVED' | 'REJECTED';
+export type CurationApprovalStatus =
+  | 'PENDING_CURATOR'
+  | 'PENDING_OWNER'
+  | 'APPROVED'
+  | 'REJECTED';
 export interface CurationRequest {
   requestId: string;
   buildId: string;
   requestedByMemberId: string;
   requestedByName: string;
   requestedByEmail: string;
+  requestedByRole: 'RESEARCHER' | 'CURATOR';
   actionType: CurationAction;
   targetId: string;
   mergeTargetEntityId?: string;
@@ -57,6 +62,10 @@ export interface CurationRequest {
   applicationStatus:
     'RECORDED' | 'VALIDATING' | 'APPLIED' | 'FAILED_VALIDATION' | 'FAILED_APPLICATION';
   createdAt: string;
+  curatorReviewedByMemberId?: string;
+  curatorReviewedByName?: string;
+  curatorReviewedAt?: string;
+  curatorReviewReason?: string;
   reviewedByMemberId?: string;
   reviewedByName?: string;
   reviewedAt?: string;
@@ -68,6 +77,8 @@ export const curationKeys = {
     ['project', id, 'assertions', { status, query, page }] as const,
   requests: (id: string, status: string, page: number) =>
     ['project', id, 'curation-requests', { status, page }] as const,
+  myRequests: (id: string, status: string, page: number) =>
+    ['project', id, 'my-curation-requests', { status, page }] as const,
 };
 export const curationApi = {
   async list(id: string, status: string, query: string, page: number) {
@@ -81,7 +92,12 @@ export const curationApi = {
       await api.post<
         Envelope<{
           actionId: string;
-          status: 'PENDING_APPROVAL' | 'APPLIED' | 'FAILED_VALIDATION' | 'FAILED_APPLICATION';
+          status:
+            | 'PENDING_CURATOR_REVIEW'
+            | 'PENDING_OWNER_APPROVAL'
+            | 'APPLIED'
+            | 'FAILED_VALIDATION'
+            | 'FAILED_APPLICATION';
         }>
       >(`${root(id)}/curation-actions`, input, commandHeaders(key))
     ).data.data;
@@ -97,6 +113,20 @@ export const curationApi = {
     return (
       await api.get<Envelope<CurationRequest>>(
         `${root(id)}/curation-requests/${encodeURIComponent(requestId)}`,
+      )
+    ).data.data;
+  },
+  async myRequests(id: string, status: string, page: number) {
+    return (
+      await api.get<Envelope<Page<CurationRequest>>>(`${root(id)}/my-curation-requests`, {
+        params: { status, page, size: 20 },
+      })
+    ).data.data;
+  },
+  async myRequest(id: string, requestId: string) {
+    return (
+      await api.get<Envelope<CurationRequest>>(
+        `${root(id)}/my-curation-requests/${encodeURIComponent(requestId)}`,
       )
     ).data.data;
   },

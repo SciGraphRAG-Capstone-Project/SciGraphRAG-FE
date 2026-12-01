@@ -1069,8 +1069,9 @@ export const handlers = [
             ? 'GRAPH_HIDDEN_PATH_DISCOVER'
             : suffix === '/graph/assertions'
               ? 'GRAPH_REVIEW'
-              : suffix === '/graph/curation-actions' ||
-                  suffix.startsWith('/graph/curation-requests')
+              : suffix === '/graph/curation-actions' || suffix.startsWith('/graph/my-curation-requests')
+                ? 'GRAPH_CURATION_REQUEST'
+                : suffix.startsWith('/graph/curation-requests')
                 ? 'GRAPH_CURATE'
                 : suffix.endsWith('/evidence')
                   ? 'GRAPH_EVIDENCE_VIEW'
@@ -1270,6 +1271,7 @@ export const handlers = [
             requestedByMemberId: membership.id,
             requestedByName: membership.userDisplayName ?? db.user!.displayName,
             requestedByEmail: membership.userEmail ?? db.user!.email,
+            requestedByRole: membership.role === 'CURATOR' ? 'CURATOR' : 'RESEARCHER',
             actionType: body.actionType as (typeof db.curationRequests)[number]['actionType'],
             targetId: String(body.targetId),
             ...(body.mergeTargetEntityId
@@ -1277,11 +1279,18 @@ export const handlers = [
               : {}),
             reason: String(body.reason),
             context: (body.context ?? {}) as (typeof db.curationRequests)[number]['context'],
-            approvalStatus: 'PENDING',
+            approvalStatus:
+              membership.role === 'CURATOR' ? 'PENDING_OWNER' : 'PENDING_CURATOR',
             applicationStatus: 'RECORDED',
             createdAt: new Date().toISOString(),
           });
-          return command({ actionId: requestId, status: 'PENDING_APPROVAL' });
+          return command({
+            actionId: requestId,
+            status:
+              membership.role === 'CURATOR'
+                ? 'PENDING_OWNER_APPROVAL'
+                : 'PENDING_CURATOR_REVIEW',
+          });
         }
         const status = applyCuration(body);
         if (status === 'INVALID_STATE') return fail(request, 409, 'INVALID_STATE_TRANSITION');
@@ -1290,32 +1299,89 @@ export const handlers = [
         return command({ actionId: crypto.randomUUID(), status });
       }
       if (suffix === '/graph/curation-requests' && method === 'GET') {
-        if (!owner) return fail(request, 403, 'PERMISSION_DENIED');
+        if (!owner && membership.role !== 'CURATOR')
+          return fail(request, 403, 'PERMISSION_DENIED');
+        const requestStatus = url.searchParams.get('status');
+        return ok(
+          pageOf(
+            db.curationRequests
+              .filter((item) =>
+                owner
+                  ? item.requestedByRole === 'CURATOR' || Boolean(item.curatorReviewedByMemberId)
+                  : item.requestedByRole === 'RESEARCHER',
+              )
+              .filter(
+                (item) =>
+                  !requestStatus ||
+                  requestStatus === 'ALL' ||
+                  (requestStatus === 'PENDING'
+                    ? item.approvalStatus ===
+                      (owner ? 'PENDING_OWNER' : 'PENDING_CURATOR')
+                    : item.approvalStatus === requestStatus),
+              ),
+            page,
+            size,
+          ),
+        );
+      }
+      if (suffix === '/graph/my-curation-requests' && method === 'GET') {
         const requestStatus = url.searchParams.get('status');
         return ok(
           pageOf(
             db.curationRequests.filter(
               (item) =>
-                !requestStatus || requestStatus === 'ALL' || item.approvalStatus === requestStatus,
+                item.requestedByMemberId === membership.id &&
+                (!requestStatus ||
+                  requestStatus === 'ALL' ||
+                  (requestStatus === 'PENDING'
+                    ? item.approvalStatus ===
+                      (membership.role === 'RESEARCHER'
+                        ? 'PENDING_CURATOR'
+                        : 'PENDING_OWNER')
+                    : item.approvalStatus === requestStatus)),
             ),
             page,
             size,
           ),
         );
       }
+      const myCurationRequestMatch = suffix.match(/^\/graph\/my-curation-requests\/([^/]+)$/);
+      if (myCurationRequestMatch && method === 'GET') {
+        const item = db.curationRequests.find(
+          (entry) =>
+            entry.requestId === myCurationRequestMatch[1] &&
+            entry.requestedByMemberId === membership.id,
+        );
+        return item ? ok(item) : fail(request, 404, 'RESOURCE_NOT_FOUND');
+      }
       const curationRequestMatch = suffix.match(
         /^\/graph\/curation-requests\/([^/]+)(?:\/decision)?$/,
       );
       if (curationRequestMatch) {
-        if (!owner) return fail(request, 403, 'PERMISSION_DENIED');
+        if (!owner && membership.role !== 'CURATOR')
+          return fail(request, 403, 'PERMISSION_DENIED');
         const item = db.curationRequests.find(
           (entry) => entry.requestId === curationRequestMatch[1],
         );
         if (!item) return fail(request, 404, 'RESOURCE_NOT_FOUND');
         if (method === 'GET') return ok(item);
         if (method === 'POST' && suffix.endsWith('/decision')) {
-          if (item.approvalStatus !== 'PENDING')
+          const expectedStatus = owner ? 'PENDING_OWNER' : 'PENDING_CURATOR';
+          if (item.approvalStatus !== expectedStatus)
             return fail(request, 409, 'INVALID_STATE_TRANSITION');
+          if (!owner) {
+            item.curatorReviewedByMemberId = membership.id;
+            item.curatorReviewedByName = membership.userDisplayName ?? db.user!.displayName;
+            item.curatorReviewedAt = new Date().toISOString();
+            item.curatorReviewReason =
+              typeof body.reason === 'string' ? body.reason : undefined;
+            if (body.decision === 'REJECT') {
+              item.approvalStatus = 'REJECTED';
+              return command({ actionId: item.requestId, status: 'REJECTED' });
+            }
+            item.approvalStatus = 'PENDING_OWNER';
+            return command({ actionId: item.requestId, status: 'PENDING_OWNER_APPROVAL' });
+          }
           item.reviewedByMemberId = membership.id;
           item.reviewedByName = membership.userDisplayName ?? db.user!.displayName;
           item.reviewedAt = new Date().toISOString();

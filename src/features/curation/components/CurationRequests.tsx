@@ -4,7 +4,14 @@ import { CheckOutlined, CloseOutlined, EyeOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useProject } from '@/entities/project';
 import { displayDate, displayLabel } from '@/shared/lib/presentation';
-import { ResearchState } from '@/features/graph';
+import {
+  EvidencePaperPreview,
+  graphApi,
+  graphKeys,
+  ResearchState,
+  SourceEvidence,
+  type EvidencePaperPreviewValue,
+} from '@/features/graph';
 import { useCommand } from '@/shared/hooks/useCommand';
 import {
   curationApi,
@@ -14,22 +21,90 @@ import {
 } from '../api';
 
 const approvalColors: Record<CurationApprovalStatus, string> = {
-  PENDING: 'gold',
+  PENDING_CURATOR: 'blue',
+  PENDING_OWNER: 'gold',
   APPROVED: 'green',
   REJECTED: 'red',
 };
 
-export function CurationRequests() {
+export function CurationRequests({ mode = 'owner' }: { mode?: 'owner' | 'mine' }) {
   const project = useProject();
+  const mine = mode === 'mine';
+  const reviewerRole = project.currentMembership.role;
+  const pendingStatus = reviewerRole === 'CURATOR' ? 'PENDING_CURATOR' : 'PENDING_OWNER';
   const client = useQueryClient();
   const { message } = App.useApp();
-  const [status, setStatus] = useState('PENDING');
+  const [status, setStatus] = useState(mine ? 'ALL' : 'PENDING');
   const [page, setPage] = useState(0);
   const [selected, setSelected] = useState<CurationRequest>();
+  const [paperPreview, setPaperPreview] = useState<EvidencePaperPreviewValue>();
   const [reviewReason, setReviewReason] = useState('');
   const requests = useQuery({
-    queryKey: curationKeys.requests(project.id, status, page),
-    queryFn: () => curationApi.requests(project.id, status, page),
+    queryKey: mine
+      ? curationKeys.myRequests(project.id, status, page)
+      : curationKeys.requests(project.id, status, page),
+    queryFn: () =>
+      mine
+        ? curationApi.myRequests(project.id, status, page)
+        : curationApi.requests(project.id, status, page),
+    refetchInterval: mine ? 15_000 : false,
+  });
+  const requestDetail = useQuery({
+    queryKey: [
+      'project',
+      project.id,
+      mine ? 'my-curation-request' : 'curation-request',
+      selected?.requestId,
+    ],
+    queryFn: () =>
+      mine
+        ? curationApi.myRequest(project.id, selected!.requestId)
+        : curationApi.request(project.id, selected!.requestId),
+    enabled: Boolean(selected?.requestId),
+  });
+  const displayed = requestDetail.data ?? selected;
+  const entityTargetIds =
+    displayed?.actionType === 'MERGE_EXISTING_ENTITIES' ||
+    displayed?.actionType === 'DELETE_EXISTING_ENTITY'
+      ? [displayed.targetId, displayed.mergeTargetEntityId].filter((value): value is string =>
+          Boolean(value),
+        )
+      : [];
+  const sourceEvidence = useQuery({
+    queryKey: graphKeys.evidence(
+      project.id,
+      'entities',
+      entityTargetIds[0] ?? '',
+      displayed?.buildId ?? '',
+    ),
+    queryFn: () =>
+      graphApi.evidence(project.id, 'entities', entityTargetIds[0]!, displayed!.buildId),
+    enabled: Boolean(entityTargetIds[0] && displayed?.buildId),
+  });
+  const mergeTargetEvidence = useQuery({
+    queryKey: graphKeys.evidence(
+      project.id,
+      'entities',
+      entityTargetIds[1] ?? '',
+      displayed?.buildId ?? '',
+    ),
+    queryFn: () =>
+      graphApi.evidence(project.id, 'entities', entityTargetIds[1]!, displayed!.buildId),
+    enabled: Boolean(entityTargetIds[1] && displayed?.buildId),
+  });
+  const relationEvidence = useQuery({
+    queryKey: graphKeys.evidence(
+      project.id,
+      'relations',
+      displayed?.targetId ?? '',
+      displayed?.buildId ?? '',
+    ),
+    queryFn: () =>
+      graphApi.evidence(project.id, 'relations', displayed!.targetId, displayed!.buildId),
+    enabled: Boolean(
+      displayed &&
+      !['MERGE_EXISTING_ENTITIES', 'DELETE_EXISTING_ENTITY'].includes(displayed.actionType),
+    ),
   });
   const decision = useCommand(
     (input: { requestId: string; decision: 'APPROVE' | 'REJECT'; reason?: string }, key) =>
@@ -44,7 +119,9 @@ export function CurationRequests() {
         input.decision === 'APPROVE'
           ? result.status === 'APPLIED'
             ? 'Request approved and graph action applied.'
-            : 'Request approved. The graph action result is available in its status.'
+            : reviewerRole === 'CURATOR'
+              ? 'Request accepted and forwarded to the Project Owner.'
+              : 'Request approved. The graph action result is available in its status.'
           : 'Request rejected. The graph was not changed.',
       );
       setSelected(undefined);
@@ -52,14 +129,34 @@ export function CurationRequests() {
       await client.invalidateQueries({ queryKey: ['project', project.id] });
     },
   );
-  const evidence = selected?.context.evidence ?? [];
+  const evidence = displayed?.context.evidence ?? [];
+  const sourceEntity = sourceEvidence.data?.target;
+  const mergeTargetEntity = mergeTargetEvidence.data?.target;
+  const hasResolvedEvidence = Boolean(
+    sourceEvidence.data?.evidence.length ||
+    mergeTargetEvidence.data?.evidence.length ||
+    relationEvidence.data?.evidence.length,
+  );
   return (
-    <section className="surface panel" aria-labelledby="curation-requests-title">
+    <section
+      className="surface panel"
+      aria-labelledby={mine ? 'my-curation-requests-title' : 'curation-requests-title'}
+    >
       <div className="section-heading-row">
         <div>
-          <h2 id="curation-requests-title">Curator requests</h2>
+          <h2 id={mine ? 'my-curation-requests-title' : 'curation-requests-title'}>
+            {mine
+              ? 'My graph correction requests'
+              : reviewerRole === 'CURATOR'
+                ? 'Researcher correction requests'
+                : 'Requests awaiting Owner approval'}
+          </h2>
           <p className="muted">
-            Review requested graph changes. The graph changes only after you approve a request.
+            {mine
+              ? `Track Curator and Owner decisions for requests you submitted in ${project.name}.`
+              : reviewerRole === 'CURATOR'
+                ? 'Validate evidence submitted by Researchers, then forward justified corrections to the Owner.'
+                : 'Make the final decision on requests submitted or endorsed by a Curator.'}
           </p>
         </div>
         <Select
@@ -91,16 +188,21 @@ export function CurationRequests() {
             onChange: (value) => setPage(value - 1),
           }}
           locale={{
-            emptyText:
-              status === 'PENDING' ? 'No requests waiting for approval.' : 'No requests found.',
+            emptyText: mine
+              ? 'You have not submitted any curation requests in this Project.'
+              : status === 'PENDING'
+                ? 'No requests waiting for approval.'
+                : 'No requests found.',
           }}
           columns={[
             {
-              title: 'Requested by',
+              title: mine ? 'Project' : 'Requested by',
               render: (_, item) => (
                 <div>
-                  <strong>{item.requestedByName}</strong>
-                  <div className="muted small">{item.requestedByEmail}</div>
+                  <strong>{mine ? project.name : item.requestedByName}</strong>
+                  <div className="muted small">
+                    {mine ? `Graph build request` : item.requestedByEmail}
+                  </div>
                 </div>
               ),
             },
@@ -121,11 +223,35 @@ export function CurationRequests() {
             {
               title: 'Status',
               render: (_, item) => (
-                <Tag color={approvalColors[item.approvalStatus]}>
-                  {displayLabel(item.approvalStatus)}
-                </Tag>
+                <Space size={4} wrap>
+                  <Tag color={approvalColors[item.approvalStatus]}>
+                    {displayLabel(item.approvalStatus)}
+                  </Tag>
+                  {item.approvalStatus === 'APPROVED' && (
+                    <Tag>{displayLabel(item.applicationStatus)}</Tag>
+                  )}
+                </Space>
               ),
             },
+            ...(mine
+              ? [
+                  {
+                    title: 'Review progress',
+                    render: (_: unknown, item: CurationRequest) =>
+                      item.reviewReason || item.curatorReviewReason ? (
+                        <span>{item.reviewReason ?? item.curatorReviewReason}</span>
+                      ) : (
+                        <span className="muted">
+                          {item.approvalStatus === 'PENDING_CURATOR'
+                            ? 'Waiting for Curator review'
+                            : item.approvalStatus === 'PENDING_OWNER'
+                              ? 'Waiting for Owner review'
+                            : 'No response message'}
+                        </span>
+                      ),
+                  },
+                ]
+              : []),
             {
               title: 'Requested',
               responsive: ['md'],
@@ -151,14 +277,18 @@ export function CurationRequests() {
         />
       </ResearchState>
       <Modal
-        title="Curation request details"
+        title={mine ? 'My curation request details' : 'Curation request details'}
         open={Boolean(selected)}
-        width={760}
-        onCancel={() => setSelected(undefined)}
+        width={980}
+        styles={{ body: { maxHeight: '72dvh', overflowY: 'auto' } }}
+        onCancel={() => {
+          setPaperPreview(undefined);
+          setSelected(undefined);
+        }}
         closable={!decision.isPending}
         mask={{ closable: !decision.isPending }}
         footer={
-          selected?.approvalStatus === 'PENDING' ? (
+          !mine && displayed?.approvalStatus === pendingStatus ? (
             <Space>
               <Button
                 danger
@@ -168,7 +298,7 @@ export function CurationRequests() {
                 disabled={decision.isPending}
                 onClick={() =>
                   decision.mutate({
-                    requestId: selected.requestId,
+                    requestId: displayed.requestId,
                     decision: 'REJECT',
                     reason: reviewReason.trim() || undefined,
                   })
@@ -179,85 +309,244 @@ export function CurationRequests() {
               <Button
                 type="primary"
                 icon={<CheckOutlined />}
-                aria-label="Approve and apply request"
+                aria-label={
+                  reviewerRole === 'CURATOR'
+                    ? 'Accept and forward request to Owner'
+                    : 'Approve and apply request'
+                }
                 loading={decision.isPending && decision.variables?.decision === 'APPROVE'}
                 disabled={decision.isPending}
                 onClick={() =>
                   decision.mutate({
-                    requestId: selected.requestId,
+                    requestId: displayed.requestId,
                     decision: 'APPROVE',
                     reason: reviewReason.trim() || undefined,
                   })
                 }
               >
-                Approve and apply
+                {reviewerRole === 'CURATOR' ? 'Forward to Owner' : 'Approve and apply'}
               </Button>
             </Space>
           ) : null
         }
       >
-        {selected && (
+        {displayed && (
           <div className="page-stack compact-stack">
             <Descriptions bordered size="small" column={1}>
-              <Descriptions.Item label="Requested by">
-                {selected.requestedByName} · {selected.requestedByEmail}
+              <Descriptions.Item label={mine ? 'Project' : 'Requested by'}>
+                {mine
+                  ? project.name
+                  : `${displayed.requestedByName} · ${displayed.requestedByEmail}`}
+              </Descriptions.Item>
+              <Descriptions.Item label="Requester role">
+                {displayLabel(displayed.requestedByRole)}
               </Descriptions.Item>
               <Descriptions.Item label="Action">
-                {displayLabel(selected.actionType)}
+                {displayLabel(displayed.actionType)}
               </Descriptions.Item>
-              {selected.context.entityName && (
-                <Descriptions.Item label="Entity">{selected.context.entityName}</Descriptions.Item>
-              )}
-              {selected.context.mergeTargetEntityName && (
-                <Descriptions.Item label="Merge into">
-                  {selected.context.mergeTargetEntityName}
+              {displayed.context.entityName && (
+                <Descriptions.Item label="Source entity">
+                  {displayed.context.entityName}
                 </Descriptions.Item>
               )}
-              {selected.context.relationName && (
+              {!displayed.context.entityName && sourceEntity && (
+                <Descriptions.Item label="Source entity">
+                  <strong>{sourceEntity.name}</strong>
+                  {sourceEntity.type ? ` · ${displayLabel(sourceEntity.type)}` : ''}
+                </Descriptions.Item>
+              )}
+              {displayed.context.mergeTargetEntityName && (
+                <Descriptions.Item label="Target entity">
+                  {displayed.context.mergeTargetEntityName}
+                </Descriptions.Item>
+              )}
+              {!displayed.context.mergeTargetEntityName && mergeTargetEntity && (
+                <Descriptions.Item label="Target entity">
+                  <strong>{mergeTargetEntity.name}</strong>
+                  {mergeTargetEntity.type ? ` · ${displayLabel(mergeTargetEntity.type)}` : ''}
+                </Descriptions.Item>
+              )}
+              {displayed.context.relationName && (
                 <Descriptions.Item label="Relation">
-                  {displayLabel(selected.context.relationName)}
+                  {displayLabel(displayed.context.relationName)}
                 </Descriptions.Item>
               )}
-              {selected.context.assertion && (
+              {displayed.context.assertion && (
                 <Descriptions.Item label="Assertion">
-                  {selected.context.assertion}
+                  {displayed.context.assertion}
                 </Descriptions.Item>
               )}
-              <Descriptions.Item label="Reason">{selected.reason}</Descriptions.Item>
+              {!displayed.context.entityName &&
+                !displayed.context.assertion &&
+                !sourceEntity &&
+                !relationEvidence.data?.assertions.length && (
+                  <Descriptions.Item label="Graph target">
+                    The saved graph target is no longer available in this build.
+                  </Descriptions.Item>
+                )}
+              <Descriptions.Item label="Reason">{displayed.reason}</Descriptions.Item>
               <Descriptions.Item label="Status">
-                <Tag color={approvalColors[selected.approvalStatus]}>
-                  {displayLabel(selected.approvalStatus)}
+                <Tag color={approvalColors[displayed.approvalStatus]}>
+                  {displayLabel(displayed.approvalStatus)}
                 </Tag>
               </Descriptions.Item>
+              <Descriptions.Item label="Application status">
+                {displayLabel(displayed.applicationStatus)}
+              </Descriptions.Item>
+              {displayed.curatorReviewedByName && (
+                <Descriptions.Item label="Curator review">
+                  <strong>{displayed.curatorReviewedByName}</strong>
+                  {displayed.curatorReviewedAt
+                    ? ` · ${displayDate(displayed.curatorReviewedAt)}`
+                    : ''}
+                  {displayed.curatorReviewReason ? ` — ${displayed.curatorReviewReason}` : ''}
+                </Descriptions.Item>
+              )}
+              {displayed.reviewedByName && (
+                <Descriptions.Item label="Reviewed by">
+                  {displayed.reviewedByName}
+                  {displayed.reviewedAt ? ` · ${displayDate(displayed.reviewedAt)}` : ''}
+                </Descriptions.Item>
+              )}
+              {displayed.reviewReason && (
+                <Descriptions.Item label="Review note">{displayed.reviewReason}</Descriptions.Item>
+              )}
             </Descriptions>
-            {evidence.length > 0 && (
-              <section aria-label="Request evidence">
-                <h3>Evidence submitted with this request</h3>
-                {evidence.map((item, index) => (
-                  <article
-                    className="evidence-quote"
-                    key={`${item.paperTitle ?? 'source'}-${index}`}
-                  >
-                    <strong>{item.paperTitle ?? `Evidence ${index + 1}`}</strong>
-                    <p>{item.text}</p>
-                    {(item.page || item.section) && (
-                      <span className="muted small">
-                        {item.page ? `Page ${item.page}` : ''}
-                        {item.page && item.section ? ' · ' : ''}
-                        {item.section}
-                      </span>
-                    )}
-                  </article>
-                ))}
+            {!hasResolvedEvidence &&
+              !sourceEvidence.isFetching &&
+              !mergeTargetEvidence.isFetching && (
+                <section aria-label="Request evidence">
+                  <h3>Evidence saved with this request</h3>
+                  {evidence.length > 0 ? (
+                    <div className="page-stack compact-stack">
+                      {evidence.map((item, index) => (
+                        <article
+                          className="evidence-quote"
+                          key={`${item.paperTitle ?? 'source'}-${index}`}
+                        >
+                          <strong>{item.paperTitle ?? `Evidence ${index + 1}`}</strong>
+                          <p>{item.text}</p>
+                          {(item.page || item.section) && (
+                            <span className="muted small">
+                              {item.page ? `Page ${item.page}` : ''}
+                              {item.page && item.section ? ' · ' : ''}
+                              {item.section}
+                            </span>
+                          )}
+                        </article>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="muted">
+                      No evidence snapshot was stored for this legacy request. Evidence is being
+                      resolved from the graph build that the Curator reviewed.
+                    </p>
+                  )}
+                </section>
+              )}
+            {sourceEvidence.data?.evidence.length ? (
+              <section aria-label="Source entity evidence">
+                <h3>Source entity evidence</h3>
+                <SourceEvidence
+                  items={sourceEvidence.data.evidence}
+                  paperFocus
+                  onPaperPreview={(item) =>
+                    setPaperPreview({
+                      evidence: item,
+                      fromEntity:
+                        displayed.context.entityName ?? sourceEntity?.name ?? 'Source entity',
+                      relation: 'Mentioned in',
+                      toEntity: item.paperTitle ?? 'Source paper',
+                      hopNumber: 1,
+                    })
+                  }
+                />
               </section>
-            )}
-            {selected.approvalStatus === 'PENDING' && (
+            ) : entityTargetIds[0] && !sourceEvidence.isFetching && !sourceEvidence.error ? (
+              <section aria-label="Source entity evidence">
+                <h3>Source entity evidence</h3>
+                <p className="muted">
+                  No traceable paper mention was recorded for this entity in the saved build.
+                  Rebuild the graph to capture entity-level mentions from the source papers.
+                </p>
+              </section>
+            ) : null}
+            {mergeTargetEvidence.data?.evidence.length ? (
+              <section aria-label="Target entity evidence">
+                <h3>Target entity evidence</h3>
+                <SourceEvidence
+                  items={mergeTargetEvidence.data.evidence}
+                  paperFocus
+                  onPaperPreview={(item) =>
+                    setPaperPreview({
+                      evidence: item,
+                      fromEntity:
+                        displayed.context.mergeTargetEntityName ??
+                        mergeTargetEntity?.name ??
+                        'Target entity',
+                      relation: 'Mentioned in',
+                      toEntity: item.paperTitle ?? 'Source paper',
+                      hopNumber: 1,
+                    })
+                  }
+                />
+              </section>
+            ) : entityTargetIds[1] &&
+              !mergeTargetEvidence.isFetching &&
+              !mergeTargetEvidence.error ? (
+              <section aria-label="Target entity evidence">
+                <h3>Target entity evidence</h3>
+                <p className="muted">
+                  No traceable paper mention was recorded for this entity in the saved build.
+                  Rebuild the graph to capture entity-level mentions from the source papers.
+                </p>
+              </section>
+            ) : null}
+            {relationEvidence.data?.evidence.length ? (
+              <section aria-label="Relation evidence">
+                <h3>Relation or assertion evidence</h3>
+                <SourceEvidence
+                  items={relationEvidence.data.evidence}
+                  paperFocus
+                  onPaperPreview={(item) =>
+                    setPaperPreview({
+                      evidence: item,
+                      fromEntity: displayed.context.entityName ?? 'Source entity',
+                      relation: displayLabel(
+                        displayed.context.relationName ?? 'Supports assertion',
+                      ),
+                      toEntity: displayed.context.mergeTargetEntityName ?? 'Target entity',
+                      hopNumber: 1,
+                    })
+                  }
+                />
+              </section>
+            ) : null}
+            <ResearchState
+              pending={
+                requestDetail.isFetching ||
+                sourceEvidence.isFetching ||
+                mergeTargetEvidence.isFetching ||
+                relationEvidence.isFetching
+              }
+              error={
+                requestDetail.error ??
+                sourceEvidence.error ??
+                mergeTargetEvidence.error ??
+                relationEvidence.error
+              }
+            />
+            {!mine && displayed.approvalStatus === pendingStatus && (
               <Input.TextArea
-                aria-label="Owner review note"
+                aria-label={`${displayLabel(reviewerRole)} review note`}
                 value={reviewReason}
                 maxLength={5000}
                 rows={3}
-                placeholder="Optional note for the Curator"
+                placeholder={
+                  reviewerRole === 'CURATOR'
+                    ? 'Explain why this request should be forwarded or rejected'
+                    : 'Optional final decision note for the Curator and Researcher'
+                }
                 onChange={(event) => setReviewReason(event.target.value)}
               />
             )}
@@ -265,6 +554,7 @@ export function CurationRequests() {
           </div>
         )}
       </Modal>
+      <EvidencePaperPreview value={paperPreview} onClose={() => setPaperPreview(undefined)} />
     </section>
   );
 }

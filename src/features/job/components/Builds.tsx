@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react';
+﻿import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, App, Button, Descriptions, Space, Steps, Table } from 'antd';
+import { Alert, App, Button, Descriptions, Space, Steps, Table, Timeline } from 'antd';
 import { canResearch } from '@/entities/project/types';
 import { paperBuildReady, paperProcessing, type ProjectPaper } from '@/entities/paper/types';
 import { useProject } from '@/entities/project';
@@ -273,12 +273,20 @@ export function BuildDetail() {
                   ),
                 )}
                 items={[
-                  { title: 'Queued' },
-                  { title: 'Processing' },
-                  { title: 'Validating' },
-                  { title: 'Active' },
+                  { title: 'Queued', description: stageTime(build.data, 'QUEUED') },
+                  { title: 'Processing', description: stageTime(build.data, 'RUNNING') },
+                  { title: 'Validating', description: stageTime(build.data, 'VALIDATING') },
+                  { title: 'Active', description: stageTime(build.data, 'ACTIVE') },
                 ]}
               />
+            </section>
+          )}
+          {(build.data.stageHistory?.length ?? 0) > 0 && (
+            <section className="surface panel build-stage-history-panel">
+              <h3>Build stage history</h3>
+              <Timeline items={build.data.stageHistory?.map((stage) => ({
+                children: <><strong>{stageLabel(stage.status)}</strong><span className="muted"> · {displayDate(stage.enteredAt)}</span></>,
+              }))} />
             </section>
           )}
           <section className="surface panel">
@@ -405,4 +413,19 @@ function displayDuration(start: string, end: string) {
   const minutes = Math.floor(seconds / 60);
   const remaining = seconds % 60;
   return minutes ? `${minutes}m ${remaining}s` : `${remaining}s`;
+}
+
+function stageTime(build: GraphBuild, status: NonNullable<GraphBuild['stageHistory']>[number]['status']) {
+  const stage = build.stageHistory?.find((item) => item.status === status);
+  return stage ? displayDate(stage.enteredAt) : undefined;
+}
+
+function stageLabel(status: NonNullable<GraphBuild['stageHistory']>[number]['status']) {
+  return ({
+    QUEUED: 'Queued',
+    RUNNING: 'Processing',
+    VALIDATING: 'Validating',
+    ACTIVE: 'Active',
+    FAILED: 'Failed',
+  })[status];
 }

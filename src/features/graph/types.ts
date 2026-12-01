@@ -30,6 +30,12 @@ export interface EvidenceResult {
   buildId: string;
   targetType: string;
   targetId: string;
+  target?: {
+    id: string;
+    name: string;
+    type: string;
+    aliases?: string[];
+  };
   evidence: EvidenceUnit[];
   assertions: ScientificAssertion[];
 }

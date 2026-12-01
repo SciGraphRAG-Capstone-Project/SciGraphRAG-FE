@@ -43,6 +43,8 @@ const researcher: PermissionCode[] = [
   'GRAPH_EVIDENCE_VIEW',
   'GRAPH_QA',
   'GRAPH_HIDDEN_PATH_DISCOVER',
+  'GRAPH_REVIEW',
+  'GRAPH_CURATION_REQUEST',
   'FINDING_VIEW',
   'FINDING_MANAGE',
 ];
@@ -53,6 +55,7 @@ const curator: PermissionCode[] = [
   'GRAPH_VIEW',
   'GRAPH_EVIDENCE_VIEW',
   'GRAPH_REVIEW',
+  'GRAPH_CURATION_REQUEST',
   'GRAPH_CURATE',
   'FINDING_VIEW',
 ];

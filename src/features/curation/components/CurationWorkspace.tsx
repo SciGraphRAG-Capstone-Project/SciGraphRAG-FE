@@ -43,6 +43,7 @@ function ProjectCurationWorkspace() {
   const client = useQueryClient();
   const { message } = App.useApp();
   const owner = project.currentMembership.role === 'OWNER';
+  const curator = project.currentMembership.role === 'CURATOR';
   const [status, setStatus] = useState('NEEDS_REVIEW');
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(0);
@@ -62,7 +63,12 @@ function ProjectCurationWorkspace() {
     queryFn: () => curationApi.list(project.id, status, search, page),
     enabled: can(project, 'GRAPH_REVIEW'),
   });
-  const graphInput = { queryType: 'SEARCH' as const, text: relationSearch, maxNodes: 100 };
+  const graphInput = {
+    queryType: 'SEARCH' as const,
+    text: relationSearch || undefined,
+    maxDepth: 1,
+    maxNodes: 500,
+  };
   const targetAssertions = useQuery({
     queryKey: curationKeys.list(project.id, targetStatus, '', 0),
     queryFn: () => curationApi.list(project.id, targetStatus, '', 0),
@@ -77,7 +83,7 @@ function ProjectCurationWorkspace() {
     entityIds: currentAssertion
       ? [currentAssertion.subjectEntityId, currentAssertion.objectEntityId]
       : [],
-    maxDepth: 0,
+    maxDepth: 1,
     maxNodes: 10,
   };
   const assertionGraph = useQuery({
@@ -91,7 +97,6 @@ function ProjectCurationWorkspace() {
     enabled:
       open &&
       actionType === 'DELETE_EXISTING_RELATION' &&
-      Boolean(relationSearch) &&
       can(project, 'GRAPH_VIEW'),
   });
   const targetEvidence = useQuery({
@@ -112,14 +117,25 @@ function ProjectCurationWorkspace() {
   const action = useCommand(
     (input: CurationInput, key) => curationApi.apply(project.id, input, key),
     async (result) => {
-      if (result.status === 'APPLIED' || result.status === 'PENDING_APPROVAL') {
+      if (
+        result.status === 'APPLIED' ||
+        result.status === 'PENDING_CURATOR_REVIEW' ||
+        result.status === 'PENDING_OWNER_APPROVAL'
+      ) {
         setOpen(false);
         setSelected(undefined);
         setTargetEntity(undefined);
         setMergeTargetEntity(undefined);
         form.resetFields();
-        if (result.status === 'PENDING_APPROVAL') {
-          void message.success('Curation request sent to the Project Owner for approval.');
+        if (result.status !== 'APPLIED') {
+          void message.success(
+            result.status === 'PENDING_CURATOR_REVIEW'
+              ? 'Correction request sent to the Project Curators for scientific review.'
+              : 'Curation request sent to the Project Owner for final approval.',
+          );
+          await client.invalidateQueries({
+            queryKey: ['project', project.id, 'my-curation-requests'],
+          });
         } else {
           void message.success('Curation action applied.');
           await client.invalidateQueries({ queryKey: ['project', project.id] });
@@ -136,10 +152,12 @@ function ProjectCurationWorkspace() {
     );
   const targets =
     actionType === 'DELETE_EXISTING_RELATION'
-      ? graph.data?.edges.map((item) => ({
-          value: item.id,
-          label: `${graph.data.nodes.find((node) => node.id === item.sourceId)?.label ?? 'Source'} → ${displayLabel(item.relationType)} → ${graph.data.nodes.find((node) => node.id === item.targetId)?.label ?? 'Target'}`,
-        }))
+      ? graph.data?.edges
+          .filter((item) => item.status === 'ACCEPTED' && item.active && item.valid)
+          .map((item) => ({
+            value: item.id,
+            label: `${graph.data.nodes.find((node) => node.id === item.sourceId)?.label ?? 'Source'} → ${displayLabel(item.relationType)} → ${graph.data.nodes.find((node) => node.id === item.targetId)?.label ?? 'Target'}`,
+          }))
       : [
           ...new Map(
             [...(targetAssertions.data?.items ?? []), ...(selected ? [selected] : [])].map(
@@ -164,7 +182,7 @@ function ProjectCurationWorkspace() {
         title="Scientific review"
         description="Inspect existing assertions, evidence and qualifiers before restricted curation."
         actions={
-          canResearch(project, 'GRAPH_CURATE') && (
+          canResearch(project, 'GRAPH_CURATION_REQUEST') && (
             <Button
               type="primary"
               onClick={() => {
@@ -180,10 +198,14 @@ function ProjectCurationWorkspace() {
         }
       />
       {owner && <CurationRequests />}
+      {curator && <CurationRequests />}
+      {!owner && can(project, 'GRAPH_CURATION_REQUEST') && <CurationRequests mode="mine" />}
       <p className="inline-note">
         {owner
-          ? 'Owner actions apply immediately. Curator requests change the graph only after your approval.'
-          : 'Your curation actions are sent to the Project Owner. The graph is not changed until the Owner approves.'}{' '}
+          ? 'Owner actions apply immediately. Requests escalated by a Curator change the graph only after your approval.'
+          : curator
+            ? 'Review Researcher requests before forwarding them to the Owner. Your own requests go directly to the Owner.'
+            : 'Your correction requests are reviewed by a Curator, then sent to the Owner for final approval.'}{' '}
         Fresh Full Builds do not carry these actions forward.
       </p>
       <Space wrap>
@@ -286,7 +308,7 @@ function ProjectCurationWorkspace() {
             <h3>Experimental qualifiers</h3>
             <RecordedValue value={selected.qualifiers ?? {}} />
             <SourceEvidence items={selected.evidence} />
-            {canResearch(project, 'GRAPH_CURATE') &&
+            {canResearch(project, 'GRAPH_CURATION_REQUEST') &&
               selected.valid &&
               (selected.status === 'NEEDS_REVIEW' || selected.active) && (
                 <Button
@@ -311,7 +333,7 @@ function ProjectCurationWorkspace() {
       </div>
       <Modal
         title={owner ? 'Apply restricted curation' : 'Request restricted curation'}
-        open={open && canResearch(project, 'GRAPH_CURATE')}
+        open={open && canResearch(project, 'GRAPH_CURATION_REQUEST')}
         destroyOnHidden
         footer={null}
         closable={!action.isPending}
@@ -457,7 +479,8 @@ function ProjectCurationWorkspace() {
         <ResearchState error={action.error} />
         {action.isSuccess &&
           action.data.status !== 'APPLIED' &&
-          action.data.status !== 'PENDING_APPROVAL' && (
+          action.data.status !== 'PENDING_CURATOR_REVIEW' &&
+          action.data.status !== 'PENDING_OWNER_APPROVAL' && (
             <Alert
               role="alert"
               type="error"
