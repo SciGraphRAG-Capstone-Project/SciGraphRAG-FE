@@ -769,6 +769,21 @@ summary:focus-visible {
 .chat-project-sources h3 {
   margin: 0 0 4px;
 }
+.chat-project-sources details {
+  margin-top: 6px;
+  padding: 8px 10px;
+  border-left: 2px solid var(--accent);
+  background: var(--surface-subtle);
+}
+.chat-project-sources summary {
+  cursor: pointer;
+  color: var(--muted);
+  font-size: 12px;
+}
+.chat-project-sources details p {
+  margin: 8px 0 0;
+  white-space: pre-wrap;
+}
 .path-icon-action {
   color: var(--accent);
 }

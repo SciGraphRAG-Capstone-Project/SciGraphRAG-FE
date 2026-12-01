@@ -97,6 +97,7 @@ export interface QaResult {
     publicationYear?: number;
     doi?: string;
     arxivId?: string;
+    excerpts?: { paperId: string; title: string; page?: number; section?: string; text: string }[];
   }[];
   citations: {
     claimId: string;

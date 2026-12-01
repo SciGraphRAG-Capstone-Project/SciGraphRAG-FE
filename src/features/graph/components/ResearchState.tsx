@@ -22,13 +22,29 @@ const messages: Record<string, { title: string; description: string }> = {
       'The research service did not respond in time. You can try the same request again.',
   },
   AI_SERVICE_UNAVAILABLE: {
-    title: 'Research service unavailable',
-    description: 'Research could not be completed. Try again when the service is available.',
+    title: 'Could not search the graph',
+    description:
+      'The graph search stopped before an answer was ready. Please try again; if it keeps happening, check the AI service logs.',
+  },
+  AI_MODEL_PROVIDER_UNAVAILABLE: {
+    title: 'AI model could not respond',
+    description:
+      'The configured model provider is unavailable. Try again shortly or ask the project owner to check the model connection.',
+  },
+  GRAPH_EMBEDDING_INCOMPATIBLE: {
+    title: 'Graph and search model do not match',
+    description:
+      'This graph was built with a different embedding model or vector size. Ask the project owner to use a matching model or rebuild the graph.',
   },
   BUILD_VERSION_CONFLICT: {
     title: 'A newer graph build is now active',
     description:
       'This conversation is still preserved, but new questions must use the current active graph.',
+  },
+  IDEMPOTENCY_CONFLICT: {
+    title: 'This question could not be sent yet',
+    description:
+      'The conversation is refreshing. Wait for any answer already in progress; if none appears, send the question again.',
   },
 };
 

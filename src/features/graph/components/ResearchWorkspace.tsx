@@ -54,6 +54,7 @@ function ProjectResearchWorkspace() {
     queryFn: () => chatApi.get(project.id, selectedId),
     enabled: Boolean(selectedId),
   });
+  const refetchDetail = detail.refetch;
   const refresh = async (session: ChatSession) => {
     setSelectedId(session.sessionId);
     client.setQueryData(chatKeys.detail(project.id, session.sessionId), session);
@@ -72,8 +73,12 @@ function ProjectResearchWorkspace() {
     onSuccess: refresh,
   });
   const send = useCommand(
-    (input: { question: string; mode: 'PROJECT' | 'GRAPH' }, key) =>
-      chatApi.send(project.id, selectedId, input.question, input.mode, key),
+    (input: {
+      sessionId: string;
+      messageCount: number;
+      question: string;
+      mode: 'PROJECT' | 'GRAPH';
+    }, key) => chatApi.send(project.id, input.sessionId, input.question, input.mode, key),
     async (session) => {
       form.resetFields();
       await refresh(session);
@@ -87,6 +92,10 @@ function ProjectResearchWorkspace() {
     queryFn: () => jobApi.active(project.id),
     enabled: buildChanged || Boolean(selected?.readOnly),
   });
+  useEffect(() => {
+    if (send.error instanceof ApiError && send.error.code === 'IDEMPOTENCY_CONFLICT')
+      void refetchDetail();
+  }, [send.error, refetchDetail]);
   useEffect(() => {
     const messageList = messageListRef.current;
     if (messageList) messageList.scrollTop = messageList.scrollHeight;
@@ -228,7 +237,12 @@ function ProjectResearchWorkspace() {
                         className="chat-composer-form"
                         disabled={send.isPending || selected.busy}
                         onFinish={({ question }: { question: string }) =>
-                          send.mutate({ question: question.trim(), mode })
+                          send.mutate({
+                            sessionId: selected.sessionId,
+                            messageCount: selected.messageCount,
+                            question: question.trim(),
+                            mode,
+                          })
                         }
                       >
                         <Segmented
@@ -342,7 +356,7 @@ export function ChatMessageView({
         <p className="answer-text">{displayedContent}</p>
       )}
       {result?.outcome === 'ANSWERED' && <AnswerDetails result={result} />}
-      {result?.uncertainty && (
+      {result?.mode !== 'PROJECT' && result?.uncertainty && (
         <Alert type="warning" title="Uncertainty" description={result.uncertainty} />
       )}
       {result?.evidencePaths?.length ? (
@@ -351,10 +365,21 @@ export function ChatMessageView({
         <div className="chat-project-sources">
           <h3>Project papers</h3>
           {result.projectSources.map((source) => (
-            <a key={source.paperId} href={`/projects/${project.id}/papers/${source.paperId}`}>
-              {source.title}
-              {source.publicationYear ? ` (${source.publicationYear})` : ''}
-            </a>
+            <div key={source.paperId}>
+              <a href={`/projects/${project.id}/papers/${source.paperId}`}>
+                {source.title}
+                {source.publicationYear ? ` (${source.publicationYear})` : ''}
+              </a>
+              {source.excerpts?.map((excerpt, index) => (
+                <details key={`${source.paperId}-${index}`}>
+                  <summary>
+                    Supporting excerpt{excerpt.page ? ` · Page ${excerpt.page}` : ''}
+                    {excerpt.section ? ` · ${excerpt.section}` : ''}
+                  </summary>
+                  <p>{excerpt.text}</p>
+                </details>
+              ))}
+            </div>
           ))}
         </div>
       ) : hasEvidence ? (
