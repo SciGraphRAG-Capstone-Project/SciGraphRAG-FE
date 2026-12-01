@@ -370,7 +370,7 @@ summary:focus-visible {
 }
 .graph-stage .live-graph-canvas {
   height: 480px;
-  background-image: radial-gradient(var(--border) 1px, transparent 1px);
+  background-image: radial-gradient(var(--grid-line) 1px, transparent 1px);
   background-size: 22px 22px;
 }
 .graph-stage-toolbar {
@@ -1321,26 +1321,10 @@ summary:focus-visible {
 .discovery-save-panel .ant-btn {
   min-height: 40px;
 }
-.evidence-preview-title {
-  display: flex;
-  min-height: 32px;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-}
-.evidence-preview-actions {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-}
-.evidence-preview-actions .ant-btn {
-  display: inline-flex;
-  width: 36px;
-  height: 36px;
-  align-items: center;
-  justify-content: center;
-}
 .evidence-preview-context {
+  flex: 0 0 auto;
+  max-height: 25%;
+  overflow-y: auto;
   margin-bottom: 12px;
   padding: 10px 12px;
   border: 1px solid var(--border);
@@ -1359,45 +1343,13 @@ summary:focus-visible {
 }
 .evidence-preview-loading {
   display: flex;
-  min-height: 65vh;
+  flex: 1;
+  min-height: 0;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   gap: 14px;
   color: var(--muted);
-}
-.evidence-preview-frame {
-  display: block;
-  width: 100%;
-  height: 65vh;
-  border: 0;
-}
-.evidence-preview-frame.is-maximized {
-  height: auto;
-  min-height: 0;
-  flex: 1;
-}
-.evidence-preview-modal.is-maximized {
-  overflow: hidden;
-}
-.evidence-preview-modal.is-maximized .ant-modal {
-  max-width: calc(100vw - 16px);
-  margin: 0 auto;
-  padding-bottom: 0;
-}
-.evidence-preview-modal.is-maximized .ant-modal-content {
-  display: flex;
-  height: calc(100vh - 16px);
-  height: calc(100dvh - 16px);
-  flex-direction: column;
-  overflow: hidden;
-}
-.evidence-preview-modal.is-maximized .ant-modal-body {
-  display: flex;
-  min-height: 0;
-  flex: 1;
-  flex-direction: column;
-  overflow: hidden;
 }
 .path-chain-segment {
   display: contents;

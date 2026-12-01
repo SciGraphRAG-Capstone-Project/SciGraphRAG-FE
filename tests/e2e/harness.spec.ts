@@ -146,6 +146,10 @@ test('graph filters, layout and source inspection stay synchronized without extr
   await expect(page.getByRole('complementary', { name: 'Source inspector' })).toHaveCount(0);
   const initialCanvas = await page.locator('.live-graph-canvas').boundingBox();
   expect(initialCanvas?.width).toBeGreaterThan(700);
+  expect(initialCanvas?.height).toBeGreaterThan(300);
+  const searchBox = await page.getByLabel('Find entity').boundingBox();
+  expect(searchBox?.y).toBeGreaterThanOrEqual(0);
+  expect((initialCanvas?.y ?? 0) + (initialCanvas?.height ?? 0)).toBeLessThanOrEqual(1080);
   await page.getByRole('button', { name: 'Hypothesis C', exact: true }).click();
   await expect(
     page.getByRole('heading', { name: 'Evidence and independent assertions' }),
@@ -154,6 +158,8 @@ test('graph filters, layout and source inspection stay synchronized without extr
   await expect(graph.locator('canvas').first()).toBeVisible();
   await graph.getByText('3D', { exact: true }).click();
   await expect(graph.locator('.live-graph-canvas-3d')).toBeVisible();
+  const canvas3d = await graph.locator('.live-graph-canvas-3d').boundingBox();
+  expect(canvas3d?.height).toBeGreaterThan(300);
   const webgl = await page.evaluate(() => {
     const canvas = document.createElement('canvas');
     return Boolean(canvas.getContext('webgl2') || canvas.getContext('webgl'));
@@ -308,6 +314,13 @@ test('theme preference persists and rendered buttons and metadata remain readabl
     getComputedStyle(element.closest('.sidebar')!).backgroundColor,
   ]);
   expect(contrast(navigationColors[0], navigationColors[1])).toBeGreaterThanOrEqual(4.5);
+  const projectLabelColors = await sidebar
+    .locator('.project-label strong')
+    .evaluate((element) => [
+      getComputedStyle(element).color,
+      getComputedStyle(element.closest('.project-label')!).backgroundColor,
+    ]);
+  expect(contrast(projectLabelColors[0], projectLabelColors[1])).toBeGreaterThanOrEqual(4.5);
   const selectedNavigationColors = await sidebar
     .getByRole('menuitem', { name: 'Paper library' })
     .evaluate((element) => [
@@ -330,6 +343,74 @@ test('theme preference persists and rendered buttons and metadata remain readabl
   await page.reload();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
 });
+test('light mode panels and control outlines stay distinct across shared screens', async ({
+  page,
+}) => {
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.goto('/login');
+  const loginCard = page.locator('.login-card');
+  await expect(loginCard).toBeVisible();
+  const cardColors = await loginCard.evaluate((element) => {
+    const style = getComputedStyle(element);
+    return [style.borderTopColor, style.backgroundColor];
+  });
+  expect(contrast(cardColors[0], cardColors[1])).toBeGreaterThanOrEqual(2);
+  await login(page);
+  await page.getByRole('button', { name: 'New project', exact: true }).click();
+  const dialogInput = page.getByRole('dialog').getByLabel('Project name', { exact: true });
+  await expect(dialogInput).toBeVisible();
+  const dialogColors = await dialogInput.evaluate((element) => {
+    const style = getComputedStyle(element);
+    return [style.borderTopColor, style.backgroundColor];
+  });
+  expect(contrast(dialogColors[0], dialogColors[1])).toBeGreaterThanOrEqual(3);
+  await page.keyboard.press('Escape');
+  await route(page, `${project}/papers`);
+  const row = page.locator('.ant-table-row td').first();
+  await expect(row).toBeVisible();
+  await expect(row).toHaveCSS('border-bottom-width', '1px');
+  const divider = await row.evaluate((element) => getComputedStyle(element).borderBottomColor);
+  const surface = await page
+    .locator('.surface')
+    .first()
+    .evaluate((element) => getComputedStyle(element).backgroundColor);
+  expect(contrast(divider, surface)).toBeGreaterThanOrEqual(2);
+  await route(page, `${project}/graph`);
+  const search = page.locator('.graph-search-bar');
+  await expect(search).toBeVisible();
+  await expect(search).toHaveCSS('border-top-width', '1px');
+  const colors = await search.evaluate((element) => {
+    const panel = getComputedStyle(element);
+    const input = getComputedStyle(element.querySelector('.ant-input-affix-wrapper')!);
+    return {
+      panel: panel.borderTopColor,
+      surface: panel.backgroundColor,
+      control: input.borderTopColor,
+      inputSurface: input.backgroundColor,
+    };
+  });
+  expect(contrast(colors.panel, colors.surface)).toBeGreaterThanOrEqual(2);
+  expect(contrast(colors.control, colors.inputSurface)).toBeGreaterThanOrEqual(3);
+  expect(contrast(colors.control, colors.surface)).toBeGreaterThan(
+    contrast(colors.panel, colors.surface),
+  );
+  const grid = await page.locator('.live-graph-canvas').evaluate((element) => {
+    const style = getComputedStyle(element);
+    return [style.backgroundImage.match(/rgb\([^)]+\)/)![0], style.backgroundColor];
+  });
+  expect(contrast(grid[0], grid[1])).toBeLessThan(contrast(colors.panel, colors.surface));
+  await route(page, `${project}/workspace`);
+  await page.getByRole('button', { name: 'New chat' }).first().click();
+  const composer = page.locator('.chat-composer-form');
+  await expect(composer).toBeVisible();
+  await expect(composer).toHaveCSS('border-top-width', '1px');
+  const composerColors = await composer.evaluate((element) => {
+    const style = getComputedStyle(element);
+    return [style.borderTopColor, style.backgroundColor];
+  });
+  expect(contrast(composerColors[0], composerColors[1])).toBeGreaterThanOrEqual(3);
+});
+
 test('OWNER creates a private Draft and uses Project-scoped navigation', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
@@ -430,6 +511,155 @@ test('single candidate import and reference batch cancellation stay separate', a
   await page.getByRole('button', { name: 'Preview full text' }).click();
   await expect(page.getByRole('dialog').locator('iframe')).toHaveAttribute('src', /^blob:/);
 });
+test('dense 3D graph labels stay separated and selected neighbors stand out', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.setViewportSize({ width: 1720, height: 1080 });
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  await login(page);
+  await page.evaluate(async () => {
+    const modulePath = '/src/mocks/state.ts';
+    const { mockState } = (await import(modulePath)) as {
+      mockState: {
+        graph: {
+          nodes: { id: string; label: string; nodeType: string }[];
+          edges: { id: string; sourceId: string; targetId: string }[];
+        };
+      };
+    };
+    const node = mockState.graph.nodes[0];
+    const edge = mockState.graph.edges[0];
+    mockState.graph.nodes = Array.from({ length: 48 }, (_, index) => ({
+      ...node,
+      id: `visual-entity-${index}`,
+      label: `Scientific concept ${index + 1}`,
+      nodeType: ['METHOD', 'DATASET', 'CONCEPT'][index % 3],
+    }));
+    mockState.graph.edges = Array.from({ length: 72 }, (_, index) => ({
+      ...edge,
+      id: `visual-relation-${index}`,
+      sourceId: `visual-entity-${index % 48}`,
+      targetId: `visual-entity-${index < 48 ? (index + 1) % 48 : (index * 7 + 5) % 48}`,
+    }));
+  });
+  await route(page, `${project}/graph`);
+  await expect(page.getByText('PROJECT OVERVIEW', { exact: true })).toBeVisible();
+  const graph = page.getByRole('region', { name: 'Graph visualization' });
+  await expect(graph.getByRole('combobox', { name: 'Graph layout', exact: true })).toBeVisible();
+  await expect(graph.locator('.live-graph-canvas-3d')).toHaveCount(0);
+  await graph.getByText('3D', { exact: true }).click();
+  const webgl = await page.evaluate(() =>
+    Boolean(document.createElement('canvas').getContext('webgl2')),
+  );
+  if (!webgl) {
+    await expect(graph.getByText('3D view is unavailable in this browser')).toBeVisible();
+    return;
+  }
+  const labels = graph.locator('.graph-3d-node-label');
+  const rectangles = () =>
+    labels.evaluateAll((elements) =>
+      elements
+        .filter((element) => getComputedStyle(element).visibility === 'visible')
+        .map((element) => element.getBoundingClientRect().toJSON()),
+    );
+  await expect.poll(async () => (await rectangles()).length).toBeGreaterThan(2);
+  const placed = await rectangles();
+  for (const [index, rect] of placed.entries()) {
+    for (const other of placed.slice(index + 1)) {
+      expect(
+        rect.x < other.right &&
+          rect.right > other.x &&
+          rect.y < other.bottom &&
+          rect.bottom > other.y,
+      ).toBe(false);
+    }
+  }
+  await page.getByRole('button', { name: 'Scientific concept 1', exact: true }).click();
+  await expect(graph.locator('.graph-3d-node-label.is-highlighted')).toHaveText(
+    'Scientific concept 1',
+  );
+  await expect
+    .poll(() => graph.locator('.graph-3d-node-label.is-dimmed').count())
+    .toBeGreaterThan(0);
+  await expect(graph.getByRole('button', { name: 'Show spatial guide' })).toHaveCount(0);
+  const canvas = graph.locator('.live-graph-canvas-3d canvas');
+  const originalCanvas = await canvas.elementHandle();
+  const selectedLabel = graph.locator('.graph-3d-node-label.is-highlighted');
+  for (const appearance of ['light', 'dark', 'light']) {
+    if (appearance !== (await page.locator('html').getAttribute('data-theme'))) {
+      await page.getByRole('button', { name: 'Toggle theme' }).click();
+    }
+    const colors = await graph.locator('.live-graph-canvas-3d').evaluate((element) => {
+      const label = element.querySelector('.graph-3d-node-label.is-highlighted')!;
+      const hint = element.parentElement!.querySelector('.graph-map-hint')!;
+      const button = element.parentElement!.querySelector('button')!;
+      return {
+        background: getComputedStyle(element).backgroundColor,
+        label: [getComputedStyle(label).color, getComputedStyle(label).backgroundColor],
+        hint: getComputedStyle(hint).color,
+        button: [getComputedStyle(button).color, getComputedStyle(button).backgroundColor],
+      };
+    });
+    expect(colors.background).toBe(
+      appearance === 'light' ? 'rgb(244, 247, 248)' : 'rgb(16, 33, 38)',
+    );
+    expect(contrast(colors.label[0], colors.label[1])).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(colors.hint, colors.background)).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(colors.button[0], colors.button[1])).toBeGreaterThanOrEqual(4.5);
+    await expect(selectedLabel).toHaveText('Scientific concept 1');
+    expect(await canvas.evaluate((element, original) => element === original, originalCanvas)).toBe(
+      true,
+    );
+  }
+  await graph.getByText('2D', { exact: true }).click();
+  await expect(graph.getByRole('combobox', { name: 'Graph layout', exact: true })).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test('paper preview maximizes and restores without reloading the PDF', async ({ page }) => {
+  await page.setViewportSize({ width: 1720, height: 1080 });
+  await login(page);
+  await route(page, `${project}/papers/${id(31)}`);
+  const previewButton = page.getByRole('button', { name: 'Preview full text' });
+  await previewButton.click();
+  const frame = page.getByTitle('Paper PDF preview');
+  await expect(frame).toBeVisible();
+  const originalFrame = await frame.elementHandle();
+  const source = await frame.getAttribute('src');
+  const normal = await page.getByRole('dialog').evaluate((element) => ({
+    width: (element as HTMLElement).offsetWidth,
+    height: (element as HTMLElement).offsetHeight,
+  }));
+  await page.getByRole('button', { name: 'Maximize preview' }).click();
+  const maximized = await page.getByRole('dialog').evaluate((element) => ({
+    width: (element as HTMLElement).offsetWidth,
+    height: (element as HTMLElement).offsetHeight,
+  }));
+  expect(maximized!.width).toBeGreaterThan(normal!.width);
+  expect(maximized!.height).toBeGreaterThan(normal!.height);
+  expect(await frame.evaluate((element, original) => element === original, originalFrame)).toBe(
+    true,
+  );
+  await expect(frame).toHaveAttribute('src', source!);
+  await page.getByRole('button', { name: 'Restore preview size' }).click();
+  expect(
+    await page.getByRole('dialog').evaluate((element) => (element as HTMLElement).offsetWidth),
+  ).toBe(normal.width);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole('button', { name: 'Maximize preview' }).click();
+  const mobile = await page.getByRole('dialog').boundingBox();
+  expect(mobile!.x).toBeGreaterThanOrEqual(0);
+  expect(mobile!.y + mobile!.height).toBeLessThanOrEqual(844);
+  expect(mobile!.x + mobile!.width).toBeLessThanOrEqual(390);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(
+    true,
+  );
+  await expect(frame).toHaveAttribute('src', source!);
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(previewButton).toBeFocused();
+});
+
 test('entity mentions and remote Discovery selection beyond the first 100 nodes', async ({
   page,
 }) => {
@@ -454,7 +684,7 @@ test('entity mentions and remote Discovery selection beyond the first 100 nodes'
     );
   });
   await route(page, `${project}/graph`);
-  await expect(page.getByText(/up to the 500-entity safety limit/i)).toBeVisible();
+  await expect(page.getByText(/up to 500 entities shown/i)).toBeVisible();
   await page.getByRole('button', { name: 'Method A', exact: true }).click();
   const mentions = page.getByRole('region', { name: 'Paper mentions' });
   await expect(mentions.getByRole('link', { name: 'Open mentioning paper 1' })).toHaveAttribute(

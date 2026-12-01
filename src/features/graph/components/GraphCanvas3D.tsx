@@ -1,33 +1,20 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { AimOutlined } from '@ant-design/icons';
-import { Alert, Button, Empty, Select } from 'antd';
+import { Alert, Button, Empty, Select, theme } from 'antd';
 import ForceGraph3D, { type ForceGraphMethods } from 'react-force-graph-3d';
-import { Group } from 'three';
-import SpriteText from 'three-spritetext';
+import { AmbientLight, DirectionalLight, PerspectiveCamera } from 'three';
 import type { GraphResult } from '../types';
-import { entityColor, graphConnections, type GraphSelection } from '../graphPresentation';
+import { graphConnections, type GraphSelection } from '../graphPresentation';
 import { displayLabel } from '@/shared/lib/presentation';
-
-interface SceneNode {
-  id: string;
-  label: string;
-  nodeType: string;
-  status?: string;
-  size: number;
-  x?: number;
-  y?: number;
-  z?: number;
-}
-
-interface SceneLink {
-  id: string;
-  source: string | SceneNode;
-  target: string | SceneNode;
-  relationType: string;
-  status: string;
-  active: boolean;
-  valid: boolean;
-}
+import {
+  graphCameraFrame,
+  initialGraphPosition,
+  type SceneNode,
+  type SceneLink,
+} from '../graph3DPresentation';
+import { createGraphNodeObjects } from '../graph3DScene';
+import { graph3DTheme } from '../graph3DTheme';
+import { GraphLabels3D } from './GraphLabels3D';
 
 type LabelMode = 'key' | 'all' | 'none';
 
@@ -70,12 +57,16 @@ export function GraphCanvas3D({
   onReturnTo2D: () => void;
   emptyDescription: string;
 }) {
+  const { colorBgContainer } = theme.useToken().token;
+  const presentation = useMemo(() => graph3DTheme(colorBgContainer), [colorBgContainer]);
   const container = useRef<HTMLDivElement>(null);
   const graph = useRef<ForceGraphMethods<SceneNode, SceneLink> | undefined>(undefined);
   const initiallyFitted = useRef(false);
   const [size, setSize] = useState({ width: 0, height: 0 });
+  const hasSize = size.width > 0 && size.height > 0;
   const [webglAvailable, setWebglAvailable] = useState<boolean | null>(null);
   const [labelMode, setLabelMode] = useState<LabelMode>('key');
+  const [hoveredId, setHoveredId] = useState<string>();
   const connections = useMemo(() => graphConnections(data), [data]);
   const groups = useMemo(() => {
     const neighbors = new Map(data.nodes.map((node) => [node.id, new Set<string>()]));
@@ -132,12 +123,15 @@ export function GraphCanvas3D({
     () => ({
       nodes: data.nodes
         .filter((node) => !viewedGroup || viewedGroup.has(node.id))
-        .map((node) => ({
+        .map((node, index, nodes) => ({
           id: node.id,
           label: node.label,
           nodeType: node.nodeType,
           status: node.status,
-          size: 3 + Math.min(5, Math.sqrt(connections.get(node.id) ?? 0) * 1.5),
+          size:
+            (6 + Math.min(4, Math.sqrt(connections.get(node.id) ?? 0))) *
+            (1 + Math.min(0.8, Math.sqrt(Math.max(0, nodes.length - 12)) / 10)),
+          ...initialGraphPosition(index, nodes.length),
         })),
       links: data.edges
         .filter(
@@ -157,7 +151,7 @@ export function GraphCanvas3D({
     [data, connections, viewedGroup],
   );
   const labeledIds = useMemo(() => {
-    const count = Math.min(8, data.nodes.length);
+    const count = Math.min(10, data.nodes.length);
     return new Set(
       [...data.nodes]
         .sort(
@@ -177,6 +171,47 @@ export function GraphCanvas3D({
         : data.edges.find((edge) => edge.id === selection.id)?.sourceId;
     return id ? groups.byNode.get(id) : undefined;
   }, [data.edges, groups, selection]);
+  const focusedNodes = useMemo(() => {
+    if (!selection) return undefined;
+    if (selection.kind === 'relations') {
+      const edge = data.edges.find((item) => item.id === selection.id);
+      return edge ? new Set([edge.sourceId, edge.targetId]) : undefined;
+    }
+    const ids = new Set([selection.id]);
+    for (const edge of data.edges) {
+      if (edge.sourceId === selection.id) ids.add(edge.targetId);
+      if (edge.targetId === selection.id) ids.add(edge.sourceId);
+    }
+    return ids;
+  }, [data.edges, selection]);
+  const focusedLinks = useMemo(() => {
+    if (!selection) return undefined;
+    return new Set(
+      data.edges
+        .filter((edge) =>
+          selection.kind === 'relations'
+            ? edge.id === selection.id
+            : edge.sourceId === selection.id || edge.targetId === selection.id,
+        )
+        .map((edge) => edge.id),
+    );
+  }, [data.edges, selection]);
+  const hoverNeighborhood = useMemo(() => {
+    if (!hoveredId || selection) return undefined;
+    const ids = new Set([hoveredId]);
+    for (const edge of data.edges) {
+      if (edge.sourceId === hoveredId) ids.add(edge.targetId);
+      if (edge.targetId === hoveredId) ids.add(edge.sourceId);
+    }
+    return ids;
+  }, [data.edges, hoveredId, selection]);
+  const emphasizedIds = useMemo(() => {
+    const ids = new Set<string>();
+    if (selection?.kind === 'entities') ids.add(selection.id);
+    if (selection?.kind === 'relations') focusedNodes?.forEach((id) => ids.add(id));
+    if (hoveredId) ids.add(hoveredId);
+    return ids;
+  }, [focusedNodes, hoveredId, selection]);
   const visibleLabels = useMemo(() => {
     const ids =
       labelMode === 'all'
@@ -189,7 +224,7 @@ export function GraphCanvas3D({
                       (a, b) =>
                         (connections.get(b) ?? 0) - (connections.get(a) ?? 0) || a.localeCompare(b),
                     )
-                    .slice(0, 2)
+                    .slice(0, 10)
                 : labeledIds,
             )
           : new Set<string>();
@@ -201,8 +236,32 @@ export function GraphCanvas3D({
         ids.add(edge.targetId);
       }
     }
+    if (hoveredId) ids.add(hoveredId);
     return ids;
-  }, [connections, data.edges, data.nodes, labelMode, labeledIds, selection, viewedGroup]);
+  }, [
+    connections,
+    data.edges,
+    data.nodes,
+    hoveredId,
+    labelMode,
+    labeledIds,
+    selection,
+    viewedGroup,
+  ]);
+  const nodeObjects = useMemo(
+    () => (webglAvailable ? createGraphNodeObjects(scene.nodes) : undefined),
+    [scene.nodes, webglAvailable],
+  );
+  const nodeObject = useCallback(
+    (node: SceneNode) => nodeObjects!.byId.get(node.id)!,
+    [nodeObjects],
+  );
+
+  useEffect(() => () => nodeObjects?.dispose(), [nodeObjects]);
+  useEffect(() => {
+    nodeObjects?.applyTheme(presentation.dark);
+    nodeObjects?.highlight(selection, focusedNodes ?? hoverNeighborhood, hoveredId);
+  }, [nodeObjects, selection, focusedNodes, hoverNeighborhood, hoveredId, presentation.dark]);
 
   useEffect(() => {
     setViewedGroupId(initialGroupId ?? 'all');
@@ -232,56 +291,96 @@ export function GraphCanvas3D({
   }, []);
 
   useEffect(() => {
-    graph.current?.refresh();
-    if (!selection || selection.kind !== 'entities') return;
-    const node = scene.nodes.find((item) => item.id === selection.id);
-    if (node?.x === undefined || node.y === undefined || node.z === undefined) return;
-    graph.current?.cameraPosition(
-      { x: node.x + 34, y: node.y + 22, z: node.z + 90 },
-      { x: node.x, y: node.y, z: node.z },
-      600,
-    );
-  }, [selection, scene]);
+    const instance = graph.current;
+    if (!instance || !webglAvailable) return;
+    const key = new DirectionalLight(presentation.dark ? '#ecf5ff' : '#ffffff', 2.5);
+    key.position.set(-100, 150, 200);
+    const rim = new DirectionalLight('#79d4c0', presentation.dark ? 1.2 : 0.5);
+    rim.position.set(120, -80, -100);
+    const ambient = new AmbientLight(presentation.dark ? '#d5e7f5' : '#ffffff', 1.6);
+    instance.lights([ambient, key, rim]);
+    return () => {
+      key.dispose();
+      rim.dispose();
+      ambient.dispose();
+    };
+  }, [presentation.dark, webglAvailable, hasSize]);
+
+  useEffect(() => {
+    const instance = graph.current;
+    if (!instance || !webglAvailable) return;
+    const extent = Math.max(100, Math.sqrt(scene.nodes.length) * 45);
+    instance.cameraPosition({ x: extent * 0.5, y: extent * 0.25, z: extent * 2.4 });
+    instance.d3Force('charge')?.strength(-100);
+    instance.d3Force('link')?.distance(90);
+    instance.d3Force('depth', (alpha: number) => {
+      const depthLimit = Math.min(40, 8 + Math.sqrt(scene.nodes.length) * 4);
+      for (const node of scene.nodes) {
+        node.vx = (node.vx ?? 0) - (node.x ?? 0) * alpha * 0.012;
+        node.vy = (node.vy ?? 0) - (node.y ?? 0) * alpha * 0.012;
+        node.vz = (node.vz ?? 0) - (node.z ?? 0) * alpha * 0.12;
+        if (Math.abs(node.z ?? 0) > depthLimit) {
+          node.z = Math.sign(node.z!) * depthLimit;
+          node.vz = 0;
+        }
+      }
+    });
+    instance.d3ReheatSimulation();
+  }, [scene, webglAvailable, hasSize]);
 
   const fitGraph = useCallback(
     (nodeIds?: Set<string>) => {
-      const bounds = graph.current?.getGraphBbox(
-        nodeIds ? (node) => nodeIds.has(node.id) : undefined,
+      const instance = graph.current;
+      if (!instance) return;
+      const camera = instance.camera();
+      const frame = graphCameraFrame(
+        nodeIds ? scene.nodes.filter((node) => nodeIds.has(node.id)) : scene.nodes,
+        size.width,
+        size.height,
+        camera instanceof PerspectiveCamera ? camera.fov : 50,
       );
-      if (!bounds) return;
-      const center = {
-        x: (bounds.x[0] + bounds.x[1]) / 2,
-        y: (bounds.y[0] + bounds.y[1]) / 2,
-        z: (bounds.z[0] + bounds.z[1]) / 2,
-      };
-      const aspect = size.width / Math.max(size.height, 1);
-      const spread = Math.max(
-        (bounds.x[1] - bounds.x[0]) / Math.max(aspect, 0.6),
-        bounds.y[1] - bounds.y[0],
-        bounds.z[1] - bounds.z[0],
-      );
-      const distance = nodeIds ? Math.max(110, spread * 2.2) : Math.max(65, spread * 1.75);
-      graph.current?.cameraPosition(
-        { x: center.x + distance * 0.18, y: center.y + distance * 0.12, z: center.z + distance },
-        center,
-        500,
-      );
+      if (frame) instance.cameraPosition(frame.position, frame.lookAt, 500);
     },
-    [size.height, size.width],
+    [scene.nodes, size.width, size.height],
   );
+
+  useEffect(() => {
+    if (!focusedNodes || !scene.nodes.length) return;
+    const timer = window.setTimeout(() => fitGraph(focusedNodes), 150);
+    return () => window.clearTimeout(timer);
+  }, [fitGraph, focusedNodes, scene]);
 
   useEffect(() => {
     if (!webglAvailable || !size.width || !scene.nodes.length) return;
     const timer = window.setTimeout(() => {
       if (!graph.current) return;
-      fitGraph(viewedGroup);
+      fitGraph(focusedNodes ?? viewedGroup);
       initiallyFitted.current = true;
     }, 1100);
     return () => window.clearTimeout(timer);
-  }, [fitGraph, scene, size.width, viewedGroup, webglAvailable]);
+  }, [fitGraph, focusedNodes, scene, size.width, viewedGroup, webglAvailable]);
+
+  const groupSummary = viewedGroup
+    ? `Viewing ${viewedGroup.size} of ${data.nodes.length} entities in one connected group`
+    : `${groups.count} connected ${groups.count === 1 ? 'group' : 'groups'}${groups.isolated > 0 ? `, including ${groups.isolated} isolated entities` : ''}`;
+  const viewHint = selection
+    ? selection.kind === 'entities'
+      ? 'Bright nodes and links show the selected entity and its one-hop connections.'
+      : 'Bright endpoints and link show the selected relation.'
+    : `${groupSummary}. Select an entity to inspect its evidence.`;
 
   return (
-    <div className="graph-map graph-map-3d">
+    <div
+      className="graph-map graph-map-3d"
+      style={
+        {
+          '--graph-3d-background': presentation.background,
+          '--graph-3d-accepted': presentation.accepted,
+          '--graph-3d-warning': presentation.warning,
+          '--graph-3d-inactive': presentation.inactive,
+        } as CSSProperties
+      }
+    >
       <div className="live-graph-canvas live-graph-canvas-3d" ref={container}>
         {!data.nodes.length ? (
           <Empty className="graph-empty" description={emptyDescription} />
@@ -299,87 +398,91 @@ export function GraphCanvas3D({
             graphData={scene}
             width={size.width}
             height={size.height}
-            backgroundColor="#142522"
+            backgroundColor={presentation.background}
             showNavInfo={false}
-            nodeRelSize={viewedGroup ? 1.8 : 3.2}
-            nodeVal={(node) =>
-              selection?.kind === 'entities' && selection.id === node.id
-                ? node.size * 1.7
-                : node.size
-            }
-            nodeColor={(node) =>
-              (selection && !selectedGroup?.has(node.id)) ||
-              (viewedGroup && !viewedGroup.has(node.id))
-                ? '#52645f'
-                : selection?.kind === 'entities' && selection.id === node.id
-                  ? '#ffffff'
-                  : node.status === 'NEEDS_REVIEW'
-                    ? '#d3ad6c'
-                    : entityColor(node.nodeType)
-            }
+            controlType="orbit"
+            warmupTicks={80}
+            cooldownTicks={120}
+            d3VelocityDecay={0.4}
+            d3AlphaDecay={0.045}
             nodeLabel={(node) =>
               `${escapeTooltip(node.label)} (${escapeTooltip(displayLabel(node.nodeType))})`
             }
-            nodeOpacity={0.95}
-            nodeResolution={12}
-            nodeThreeObject={(node) => {
-              if (!visibleLabels.has(node.id)) return new Group();
-              const label = new SpriteText(node.label, viewedGroup ? 4.5 : 10, '#f2fbf6');
-              label.backgroundColor = 'rgba(20, 37, 34, 0.9)';
-              label.padding = [2, 1];
-              label.borderRadius = 2;
-              label.material.depthWrite = false;
-              label.center.y = -0.7;
-              return label;
-            }}
-            nodeThreeObjectExtend
+            nodeThreeObject={nodeObject}
             linkColor={(link) =>
-              (selection &&
-                !(
-                  selectedGroup?.has(
-                    typeof link.source === 'string' ? link.source : link.source.id,
-                  ) &&
-                  selectedGroup?.has(typeof link.target === 'string' ? link.target : link.target.id)
-                )) ||
-              (viewedGroup &&
-                !(
-                  viewedGroup.has(typeof link.source === 'string' ? link.source : link.source.id) &&
-                  viewedGroup.has(typeof link.target === 'string' ? link.target : link.target.id)
-                ))
-                ? '#394c49'
+              (selection && !focusedLinks?.has(link.id)) ||
+              (hoveredId &&
+                !selection &&
+                (typeof link.source === 'string' ? link.source : link.source.id) !== hoveredId &&
+                (typeof link.target === 'string' ? link.target : link.target.id) !== hoveredId)
+                ? presentation.dimmed
                 : selection?.kind === 'relations' && selection.id === link.id
-                  ? '#ffffff'
+                  ? presentation.selected
                   : !link.active || !link.valid
-                    ? '#78837f'
+                    ? presentation.inactive
                     : link.status === 'NEEDS_REVIEW'
-                      ? '#d3ad6c'
-                      : '#78b69e'
+                      ? presentation.warning
+                      : presentation.accepted
             }
-            linkLabel={(link) => escapeTooltip(displayLabel(link.relationType))}
+            linkLabel={(link) =>
+              `${escapeTooltip(displayLabel(link.relationType))} · ${escapeTooltip(displayLabel(link.status))}`
+            }
             linkWidth={(link) =>
-              selection?.kind === 'relations' && selection.id === link.id ? 2 : 0.7
+              selection?.kind === 'relations' && selection.id === link.id
+                ? 2.8
+                : focusedLinks?.has(link.id)
+                  ? 2.2
+                  : 1.25
             }
-            linkOpacity={0.85}
-            linkDirectionalArrowLength={3.5}
+            linkOpacity={1}
+            linkResolution={6}
+            linkDirectionalArrowLength={(link) => (focusedLinks?.has(link.id) ? 4.5 : 3)}
             linkDirectionalArrowRelPos={0.78}
+            linkDirectionalParticles={(link) =>
+              focusedLinks && focusedLinks.size <= 12 && focusedLinks.has(link.id) ? 1 : 0
+            }
+            linkDirectionalParticleWidth={1.5}
+            linkDirectionalParticleSpeed={0.004}
+            linkDirectionalParticleColor={presentation.accepted}
             onNodeClick={(node) => onSelect('entities', node.id)}
+            onNodeHover={(node) => setHoveredId(node?.id)}
             onLinkClick={(link) => onSelect('relations', link.id)}
             onEngineStop={() => {
               if (initiallyFitted.current) return;
               initiallyFitted.current = true;
-              fitGraph(viewedGroup);
+              fitGraph(focusedNodes ?? viewedGroup);
             }}
           />
         ) : null}
+        {webglAvailable && size.width > 0 && nodeObjects && (
+          <GraphLabels3D
+            graph={graph}
+            nodes={scene.nodes}
+            visibleIds={visibleLabels}
+            highlightedIds={emphasizedIds}
+            focusedIds={focusedNodes ?? hoverNeighborhood}
+            width={size.width}
+            height={size.height}
+          />
+        )}
       </div>
       {data.nodes.length > 0 && webglAvailable && (
         <>
-          <p className="graph-map-hint graph-map-hint-3d">
-            {viewedGroup
-              ? `Viewing ${viewedGroup.size} of ${data.nodes.length} entities in one connected group.`
-              : `${groups.count} connected ${groups.count === 1 ? 'group' : 'groups'}${groups.isolated > 0 ? `, including ${groups.isolated} isolated entities` : ''}.`}{' '}
-            Select an entity to inspect its evidence.
-          </p>
+          <p className="graph-map-hint graph-map-hint-3d">{viewHint}</p>
+          <div className="graph-3d-status-key" aria-label="3D relation status">
+            <span>
+              <i className="graph-3d-status-line accepted" />
+              Accepted
+            </span>
+            <span>
+              <i className="graph-3d-status-line needs-review" />
+              Needs review
+            </span>
+            <span>
+              <i className="graph-3d-status-line inactive" />
+              Inactive / invalid
+            </span>
+          </div>
           <div className="graph-viewport-tools" aria-label="Graph viewport controls">
             {groups.count > 1 && (
               <Select
@@ -395,6 +498,7 @@ export function GraphCanvas3D({
             )}
             <Select<LabelMode>
               aria-label="3D graph labels"
+              aria-description="Labels avoid overlaps. Zoom in to reveal more labels."
               value={labelMode}
               onChange={setLabelMode}
               options={[

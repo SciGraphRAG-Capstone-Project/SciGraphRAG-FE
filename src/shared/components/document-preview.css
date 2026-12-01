@@ -1,0 +1,36 @@
+.document-preview-modal .ant-modal {
+  max-width: calc(100vw - 32px);
+  margin: 0 auto;
+  padding-bottom: 0;
+}
+.document-preview-modal.is-maximized .ant-modal {
+  max-width: calc(100vw - 16px);
+}
+.document-preview-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+.document-preview-title > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.document-preview-actions {
+  display: flex;
+  flex-shrink: 0;
+  gap: 4px;
+}
+.document-preview-actions .ant-btn {
+  width: 36px;
+  height: 36px;
+}
+.document-preview-frame {
+  display: block;
+  flex: 1 1 0;
+  width: 100%;
+  min-height: 0;
+  border: 0;
+  border-radius: 6px;
+  background: var(--surface-subtle);
+}

@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Alert, Button, Modal, Spin, Tag } from 'antd';
-import { CloseOutlined, FullscreenExitOutlined, FullscreenOutlined } from '@ant-design/icons';
+import { Alert, Spin, Tag } from 'antd';
 import { can } from '@/entities/project/types';
 import { useProject } from '@/entities/project';
 import { paperApi } from '@/features/paper/api';
+import { DocumentPreviewModal } from '@/shared/components/DocumentPreviewModal';
 import type { EvidenceUnit } from '../types';
 
 export interface EvidencePaperPreviewValue {
@@ -23,7 +23,6 @@ export function EvidencePaperPreview({
   onClose: () => void;
 }) {
   const project = useProject();
-  const [maximized, setMaximized] = useState(false);
   const [url, setUrl] = useState<string>();
   const allowed = can(project, 'PAPER_CONTENT_VIEW');
   const content = useQuery({
@@ -44,62 +43,13 @@ export function EvidencePaperPreview({
     };
   }, [content.data, value]);
 
-  useEffect(() => {
-    if (!value) setMaximized(false);
-  }, [value]);
-
   const location = value?.evidence.sourceLocation;
   const page = location?.page;
   return (
-    <Modal
+    <DocumentPreviewModal
       open={Boolean(value)}
-      closable={false}
-      wrapClassName={maximized ? 'evidence-preview-modal is-maximized' : 'evidence-preview-modal'}
-      width={maximized ? 'calc(100vw - 16px)' : 900}
-      style={{ top: maximized ? 8 : 20 }}
-      styles={
-        maximized
-          ? {
-              container: {
-                display: 'flex',
-                height: 'calc(100dvh - 16px)',
-                flexDirection: 'column',
-                overflow: 'hidden',
-              },
-              header: { flex: '0 0 auto' },
-              body: {
-                display: 'flex',
-                minHeight: 0,
-                flex: 1,
-                flexDirection: 'column',
-                overflow: 'hidden',
-              },
-            }
-          : undefined
-      }
-      footer={null}
-      onCancel={onClose}
-      title={
-        <div className="evidence-preview-title">
-          <span>Authorized source preview{page !== undefined ? ` · Page ${page}` : ''}</span>
-          <div className="evidence-preview-actions">
-            <Button
-              type="text"
-              aria-label={maximized ? 'Restore preview size' : 'Maximize preview'}
-              title={maximized ? 'Restore preview size' : 'Maximize preview'}
-              icon={maximized ? <FullscreenExitOutlined /> : <FullscreenOutlined />}
-              onClick={() => setMaximized((current) => !current)}
-            />
-            <Button
-              type="text"
-              aria-label="Close"
-              title="Close"
-              icon={<CloseOutlined />}
-              onClick={onClose}
-            />
-          </div>
-        </div>
-      }
+      onClose={onClose}
+      title={`Authorized source preview${page !== undefined ? ` · Page ${page}` : ''}`}
     >
       {value && (
         <div className="evidence-preview-context">
@@ -136,10 +86,10 @@ export function EvidencePaperPreview({
       ) : (
         <iframe
           title="Evidence PDF preview"
-          src={`${url}#${page !== undefined ? `page=${page}&` : ''}zoom=${maximized ? '150' : 'page-width'}`}
-          className={maximized ? 'evidence-preview-frame is-maximized' : 'evidence-preview-frame'}
+          src={`${url}#${page !== undefined ? `page=${page}&` : ''}zoom=page-width`}
+          className="document-preview-frame"
         />
       )}
-    </Modal>
+    </DocumentPreviewModal>
   );
 }

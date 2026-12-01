@@ -16,7 +16,10 @@
   display: flex;
   align-items: flex-start;
   gap: 12px;
-  padding: 18px 20px;
+  padding: 10px 16px;
+  position: sticky;
+  top: 72px;
+  z-index: 10;
 }
 .graph-search-bar .ant-form-item {
   flex: 1;
@@ -38,7 +41,7 @@
   justify-content: space-between;
   align-items: center;
   gap: 16px;
-  padding: 16px 20px;
+  padding: 10px 16px;
   border-bottom: 1px solid var(--border);
 }
 .graph-filter-bar p {
@@ -182,9 +185,9 @@
   background: var(--surface);
 }
 .graph-stage-toolbar {
-  padding: 16px 20px;
+  padding: 10px 16px;
   border-bottom: 1px solid var(--border);
-  min-height: 72px;
+  min-height: 58px;
 }
 .graph-stage-toolbar h2 {
   margin: 0 0 4px;
@@ -195,7 +198,7 @@
   min-width: 130px;
 }
 .graph-stage-toolbar .ant-segmented {
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-strong);
 }
 .graph-3d-loading {
   display: grid;
@@ -213,24 +216,103 @@
   min-height: 480px;
   background-color: var(--surface);
   background-image:
-    linear-gradient(to right, var(--border) 1px, transparent 1px),
-    linear-gradient(to bottom, var(--border) 1px, transparent 1px);
+    linear-gradient(to right, var(--grid-line) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--grid-line) 1px, transparent 1px);
   background-size: 32px 32px;
 }
 .graph-workspace .graph-stage .live-graph-canvas-3d {
   position: relative;
   overflow: hidden;
-  background: #142522;
+  background: var(--graph-3d-background);
   background-image: none;
 }
+.graph-3d-labels {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.graph-3d-node-label {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  max-width: 180px;
+  padding: 5px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  box-shadow: 0 2px 8px #00000012;
+  color: var(--text);
+  font-size: 12px;
+  line-height: 18px;
+  visibility: hidden;
+  white-space: nowrap;
+}
+.graph-3d-node-label > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.graph-3d-node-label > i {
+  flex: 0 0 6px;
+  height: 6px;
+  border-radius: 50%;
+}
+.graph-3d-node-label.is-highlighted {
+  z-index: 1;
+  max-width: 240px;
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--text);
+  font-weight: 600;
+}
+.graph-3d-node-label.is-dimmed {
+  opacity: 0.22;
+}
 .graph-map-3d .graph-map-hint {
-  color: #d3e1dc;
-  text-shadow: 0 1px 4px #07100f;
+  color: var(--muted);
+  text-shadow: none;
+}
+.graph-3d-status-key {
+  position: absolute;
+  right: 16px;
+  bottom: 18px;
+  z-index: 1;
+  display: flex;
+  gap: 14px;
+  padding: 9px 12px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 11px;
+  pointer-events: none;
+}
+.graph-3d-status-key span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.graph-3d-status-line {
+  display: inline-block;
+  width: 14px;
+  border-top: 2px solid;
+}
+.graph-3d-status-line.accepted {
+  border-color: var(--graph-3d-accepted);
+}
+.graph-3d-status-line.needs-review {
+  border-color: var(--graph-3d-warning);
+}
+.graph-3d-status-line.inactive {
+  border-color: var(--graph-3d-inactive);
 }
 .graph-map-3d .graph-viewport-tools {
-  background: #1c302b;
-  border-color: #4c685d;
-  box-shadow: 0 8px 24px #00000045;
+  background: var(--surface);
+  border-color: var(--border);
+  box-shadow: 0 4px 16px #00000012;
 }
 .graph-map-3d .graph-viewport-tools .ant-select {
   min-width: 140px;
@@ -326,6 +408,92 @@
   border-left: 1px solid var(--border);
   scrollbar-width: thin;
   overflow-wrap: anywhere;
+}
+
+@media (max-width: 1599px) {
+  .graph-3d-status-key {
+    display: none;
+  }
+}
+
+@media (min-width: 1280px) and (min-height: 900px) {
+  .app-body:has(.graph-explorer) {
+    height: 100dvh;
+    min-height: 0;
+    overflow: hidden;
+  }
+  .app-body:has(.graph-explorer) #main-content {
+    display: flex;
+    flex: 1 1 0;
+    min-height: 0;
+    overflow: hidden;
+    padding-block: 16px;
+  }
+  .app-body:has(.graph-explorer) .app-footer {
+    display: none;
+  }
+  #main-content > .page-stack:has(.graph-explorer) {
+    flex: 1 1 0;
+    min-height: 0;
+    overflow: hidden;
+  }
+  #main-content > .page-stack > .graph-explorer {
+    flex: 1 1 0;
+    min-height: 0;
+    overflow-y: auto;
+    gap: 12px;
+  }
+  .graph-explorer .graph-search-bar {
+    top: 0;
+    flex: 0 0 auto;
+  }
+  .graph-explorer .graph-workspace {
+    display: flex;
+    flex-direction: column;
+    flex: 1 0 340px;
+    min-height: 340px;
+  }
+  .graph-workspace .graph-filter-bar {
+    flex: 0 0 auto;
+  }
+  .graph-workspace .graph-workbench {
+    flex: 1 1 0;
+    min-height: 0;
+  }
+  .graph-explorer .graph-workspace.has-inspector .graph-workbench {
+    grid-template-columns: 180px minmax(0, 1fr) minmax(250px, 280px);
+    grid-template-areas: 'items canvas inspector';
+  }
+  .graph-workspace .graph-navigator,
+  .graph-workspace .graph-stage {
+    min-height: 0;
+  }
+  .graph-workspace .graph-navigator {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .graph-explorer .graph-workspace.has-inspector .graph-navigator {
+    border-top: 0;
+    border-right: 1px solid var(--border);
+  }
+  .graph-workspace .graph-navigator-scroll {
+    flex: 1 1 0;
+    min-height: 0;
+    max-height: none;
+  }
+  .graph-workspace .graph-map {
+    min-height: 0;
+  }
+  .graph-workspace .graph-stage .live-graph-canvas {
+    height: 100%;
+    min-height: 0;
+  }
+  .graph-workspace .graph-inspector {
+    min-height: 0;
+    max-height: none;
+    overflow-y: auto;
+  }
 }
 .graph-inspector h2 {
   font-size: 21px;
