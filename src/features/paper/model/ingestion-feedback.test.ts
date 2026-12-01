@@ -5,7 +5,7 @@ import { paperErrorTitle } from './ingestion-feedback';
 describe('Paper ingestion recovery guidance', () => {
   it.each([
     ['UNSUPPORTED_SOURCE', 422, /no supported full text/],
-    ['PDF_UNREADABLE', 422, /selectable text and a title/],
+    ['PDF_UNREADABLE', 422, /selectable text/],
     ['SOURCE_RETRIEVAL_FAILED', 503, /temporarily unavailable/],
   ] as const)('explains %s without implying success', (code, status, message) => {
     expect(paperErrorTitle(new ApiError(code, status))).toMatch(message);

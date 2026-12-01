@@ -259,8 +259,10 @@ describe('application wiring and session isolation', { timeout: 90000 }, () => {
     // Chromium verifies real multipart serialization. This test verifies the form-to-client boundary.
     const upload = vi.spyOn(paperApi, 'upload').mockResolvedValueOnce({
       ingestionRunId: fixtureId(400),
+      paperId: fixtureId(401),
       method: 'UPLOAD_PDF',
       status: 'STAGED',
+      outcome: 'CREATED',
     });
     await mount();
     await route(`${project}/papers`, 'Project paper library');
@@ -273,8 +275,8 @@ describe('application wiring and session isolation', { timeout: 90000 }, () => {
     await screen.findByText('sample.pdf');
     expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
     expect(screen.queryByLabelText('Requested content access')).not.toBeInTheDocument();
-    await submit('Ingest single paper');
-    expect(await screen.findByText(/Ingestion accepted/)).toBeVisible();
+    await submit('Upload selected PDFs (1)');
+    expect(await screen.findByRole('status')).toHaveTextContent('1 created');
     expect(upload).toHaveBeenCalledWith(
       fixtureId(10),
       expect.objectContaining({ name: 'sample.pdf' }),
@@ -314,7 +316,7 @@ describe('application wiring and session isolation', { timeout: 90000 }, () => {
     await choose('Ingestion method', 'DOI');
     await fill('DOI references — one per line', '10.1234/single');
     await submit('Ingest single paper');
-    expect(await screen.findByText(/Ingestion accepted/)).toBeVisible();
+    expect(await screen.findByText(/Paper added successfully/)).toBeVisible();
     await fill(
       'DOI references — one per line',
       Array.from({ length: 6 }, (_, index) => `10.1234/${index}`).join('\n'),

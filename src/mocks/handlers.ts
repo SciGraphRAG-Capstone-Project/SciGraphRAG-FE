@@ -822,8 +822,10 @@ export const handlers = [
       return command(
         {
           ingestionRunId: item.provenance.ingestionRunId,
+          paperId: item.paper.id,
           method: suffix.endsWith('/upload') ? 'UPLOAD_PDF' : body.method,
           status: 'STAGED',
+          outcome: 'CREATED',
         },
         202,
       );

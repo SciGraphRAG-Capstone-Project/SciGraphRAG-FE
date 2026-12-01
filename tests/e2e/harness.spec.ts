@@ -319,7 +319,7 @@ test('single candidate import and reference batch cancellation stay separate', a
   });
   await route(page, `${project}/papers`);
   await page.getByRole('button', { name: 'Add papers' }).click();
-  await expect(page.getByRole('button', { name: 'Choose PDF', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Choose PDFs', exact: true })).toBeVisible();
   await page.getByRole('combobox', { name: 'Ingestion method' }).click();
   await page.getByRole('option', { name: 'Search papers', exact: true }).click();
   await page.getByLabel('Keywords').fill('graph methods');
@@ -332,7 +332,7 @@ test('single candidate import and reference batch cancellation stay separate', a
   await expect(page.getByRole('button', { name: 'Ingest selected candidates (0)' })).toBeDisabled();
   await page.getByRole('dialog').getByRole('checkbox').last().check();
   await page.getByRole('button', { name: 'Ingest selected candidates (1)' }).click();
-  await expect(page.getByText(/Ingestion accepted/)).toBeVisible();
+  await expect(page.getByText(/Paper added successfully/)).toBeVisible();
   expect(ingestionRequests).toHaveLength(1);
   expect(ingestionRequests[0]).toContain('/papers/import');
   await page.getByRole('combobox', { name: 'Ingestion method' }).click();
@@ -615,11 +615,11 @@ test('uploads a PDF using only the file multipart field', async ({ page }) => {
   await expect(page.getByRole('dialog').getByRole('checkbox')).toHaveCount(0);
   await expect(page.getByLabel('Requested content access')).toHaveCount(0);
   const sent = page.waitForRequest((request) => request.url().endsWith('/papers/upload'));
-  await page.getByRole('button', { name: 'Ingest single paper' }).click();
+  await page.getByRole('button', { name: 'Upload selected PDFs (1)' }).click();
   const request = await sent;
   expect(request.headers()['idempotency-key']).toBeTruthy();
   expect(await page.evaluate(() => Reflect.get(window, 'observedUploadFields'))).toEqual(['file']);
-  await expect(page.getByText(/Ingestion accepted/)).toBeVisible();
+  await expect(page.getByRole('status')).toContainText('1 created');
 });
 test('Researcher and Curator get only their Project capabilities', async ({ page }) => {
   await login(page, 'researcher');
