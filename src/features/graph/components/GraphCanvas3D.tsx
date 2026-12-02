@@ -1,3 +1,4 @@
+import { graph3DCache } from '../graphViewCache';
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { AimOutlined } from '@ant-design/icons';
 import { Alert, Button, Empty, Select, theme } from 'antd';
@@ -57,6 +58,14 @@ export function GraphCanvas3D({
   onReturnTo2D: () => void;
   emptyDescription: string;
 }) {
+  const cacheKey =
+    data.buildId +
+    ':' +
+    data.nodes
+      .map((node) => node.id)
+      .sort()
+      .join(',');
+  const saved = graph3DCache.get(cacheKey);
   const { colorBgContainer } = theme.useToken().token;
   const presentation = useMemo(() => graph3DTheme(colorBgContainer), [colorBgContainer]);
   const container = useRef<HTMLDivElement>(null);
@@ -65,7 +74,7 @@ export function GraphCanvas3D({
   const [size, setSize] = useState({ width: 0, height: 0 });
   const hasSize = size.width > 0 && size.height > 0;
   const [webglAvailable, setWebglAvailable] = useState<boolean | null>(null);
-  const [labelMode, setLabelMode] = useState<LabelMode>('key');
+  const [labelMode, setLabelMode] = useState<LabelMode>(saved?.labels ?? 'key');
   const [hoveredId, setHoveredId] = useState<string>();
   const connections = useMemo(() => graphConnections(data), [data]);
   const groups = useMemo(() => {
@@ -96,14 +105,7 @@ export function GraphCanvas3D({
     list.sort((a, b) => b.size - a.size);
     return { byNode, list, count: list.length, isolated };
   }, [data]);
-  const initialGroupId =
-    groups.count > 1
-      ? groups.list
-          .find((group) => group.size > 1)
-          ?.values()
-          .next().value
-      : undefined;
-  const [viewedGroupId, setViewedGroupId] = useState<string>(initialGroupId ?? 'all');
+  const [viewedGroupId, setViewedGroupId] = useState<string>(saved?.group ?? 'all');
   const viewedGroup = viewedGroupId === 'all' ? undefined : groups.byNode.get(viewedGroupId);
   const groupOptions = useMemo(() => {
     const labels = new Map(data.nodes.map((node) => [node.id, node.label]));
@@ -132,6 +134,11 @@ export function GraphCanvas3D({
             (6 + Math.min(4, Math.sqrt(connections.get(node.id) ?? 0))) *
             (1 + Math.min(0.8, Math.sqrt(Math.max(0, nodes.length - 12)) / 10)),
           ...initialGraphPosition(index, nodes.length),
+          ...(() => {
+            const position = graph3DCache.get(cacheKey)?.positions[node.id];
+            // Restored layouts stay where the user left them instead of running a new simulation.
+            return position ? { ...position, fx: position.x, fy: position.y, fz: position.z } : {};
+          })(),
         })),
       links: data.edges
         .filter(
@@ -148,7 +155,7 @@ export function GraphCanvas3D({
           valid: edge.valid,
         })),
     }),
-    [data, connections, viewedGroup],
+    [cacheKey, data, connections, viewedGroup],
   );
   const labeledIds = useMemo(() => {
     const count = Math.min(10, data.nodes.length);
@@ -264,15 +271,6 @@ export function GraphCanvas3D({
   }, [nodeObjects, selection, focusedNodes, hoverNeighborhood, hoveredId, presentation.dark]);
 
   useEffect(() => {
-    setViewedGroupId(initialGroupId ?? 'all');
-  }, [initialGroupId]);
-
-  useEffect(() => {
-    if (groups.count <= 1 || !selectedGroup) return;
-    setViewedGroupId(selectedGroup.values().next().value!);
-  }, [groups.count, selectedGroup]);
-
-  useEffect(() => {
     initiallyFitted.current = false;
   }, [scene]);
 
@@ -310,7 +308,11 @@ export function GraphCanvas3D({
     const instance = graph.current;
     if (!instance || !webglAvailable) return;
     const extent = Math.max(100, Math.sqrt(scene.nodes.length) * 45);
-    instance.cameraPosition({ x: extent * 0.5, y: extent * 0.25, z: extent * 2.4 });
+    const cached = graph3DCache.get(cacheKey);
+    if (cached?.camera) {
+      instance.cameraPosition(cached.camera, cached.target);
+      initiallyFitted.current = true;
+    } else instance.cameraPosition({ x: extent * 0.5, y: extent * 0.25, z: extent * 2.4 });
     instance.d3Force('charge')?.strength(-100);
     instance.d3Force('link')?.distance(90);
     instance.d3Force('depth', (alpha: number) => {
@@ -319,14 +321,14 @@ export function GraphCanvas3D({
         node.vx = (node.vx ?? 0) - (node.x ?? 0) * alpha * 0.012;
         node.vy = (node.vy ?? 0) - (node.y ?? 0) * alpha * 0.012;
         node.vz = (node.vz ?? 0) - (node.z ?? 0) * alpha * 0.12;
-        if (Math.abs(node.z ?? 0) > depthLimit) {
+        if (node.fz == null && Math.abs(node.z ?? 0) > depthLimit) {
           node.z = Math.sign(node.z!) * depthLimit;
           node.vz = 0;
         }
       }
     });
     instance.d3ReheatSimulation();
-  }, [scene, webglAvailable, hasSize]);
+  }, [cacheKey, scene, webglAvailable, hasSize]);
 
   const fitGraph = useCallback(
     (nodeIds?: Set<string>) => {
@@ -345,20 +347,31 @@ export function GraphCanvas3D({
   );
 
   useEffect(() => {
-    if (!focusedNodes || !scene.nodes.length) return;
-    const timer = window.setTimeout(() => fitGraph(focusedNodes), 150);
-    return () => window.clearTimeout(timer);
-  }, [fitGraph, focusedNodes, scene]);
-
-  useEffect(() => {
-    if (!webglAvailable || !size.width || !scene.nodes.length) return;
-    const timer = window.setTimeout(() => {
-      if (!graph.current) return;
-      fitGraph(focusedNodes ?? viewedGroup);
-      initiallyFitted.current = true;
-    }, 1100);
-    return () => window.clearTimeout(timer);
-  }, [fitGraph, focusedNodes, scene, size.width, viewedGroup, webglAvailable]);
+    const instance = graph.current;
+    return () => {
+      const camera = instance?.camera().position;
+      const target = (
+        instance?.controls() as { target?: { x: number; y: number; z: number } } | undefined
+      )?.target;
+      const positions = { ...graph3DCache.get(cacheKey)?.positions };
+      for (const node of scene.nodes)
+        positions[node.id] = {
+          x: node.x ?? 0,
+          y: node.y ?? 0,
+          z: node.z ?? 0,
+          fx: node.fx,
+          fy: node.fy,
+          fz: node.fz,
+        };
+      graph3DCache.set(cacheKey, {
+        group: viewedGroupId,
+        labels: labelMode,
+        positions,
+        camera: camera && { x: camera.x, y: camera.y, z: camera.z },
+        target: target && { x: target.x, y: target.y, z: target.z },
+      });
+    };
+  }, [cacheKey, scene, viewedGroupId, labelMode, hasSize, webglAvailable]);
 
   const groupSummary = viewedGroup
     ? `Viewing ${viewedGroup.size} of ${data.nodes.length} entities in one connected group`
@@ -444,13 +457,35 @@ export function GraphCanvas3D({
             linkDirectionalParticleWidth={1.5}
             linkDirectionalParticleSpeed={0.004}
             linkDirectionalParticleColor={presentation.accepted}
+            onNodeDragEnd={(node) => {
+              node.fx = node.x;
+              node.fy = node.y;
+              node.fz = node.z;
+              const previous = graph3DCache.get(cacheKey);
+              graph3DCache.set(cacheKey, {
+                ...previous,
+                group: viewedGroupId,
+                labels: labelMode,
+                positions: {
+                  ...previous?.positions,
+                  [node.id]: {
+                    x: node.x ?? 0,
+                    y: node.y ?? 0,
+                    z: node.z ?? 0,
+                    fx: node.fx,
+                    fy: node.fy,
+                    fz: node.fz,
+                  },
+                },
+              });
+            }}
             onNodeClick={(node) => onSelect('entities', node.id)}
             onNodeHover={(node) => setHoveredId(node?.id)}
             onLinkClick={(link) => onSelect('relations', link.id)}
             onEngineStop={() => {
               if (initiallyFitted.current) return;
               initiallyFitted.current = true;
-              fitGraph(focusedNodes ?? viewedGroup);
+              fitGraph(viewedGroup);
             }}
           />
         ) : null}

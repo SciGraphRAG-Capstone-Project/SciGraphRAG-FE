@@ -1,3 +1,4 @@
+import enUS from 'antd/locale/en_US';
 import { useEffect, useLayoutEffect, useState, type ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { App, ConfigProvider, theme } from 'antd';
@@ -67,6 +68,7 @@ export function AppProviders({ children }: { children: ReactNode }) {
     <QueryClientProvider client={client}>
       <ThemeContext.Provider value={{ dark, toggleTheme }}>
         <ConfigProvider
+          locale={enUS}
           virtual={false}
           theme={{
             algorithm: dark ? theme.darkAlgorithm : theme.defaultAlgorithm,

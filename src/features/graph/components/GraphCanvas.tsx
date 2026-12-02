@@ -1,3 +1,4 @@
+import { graphViewCache } from '../graphViewCache';
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import cytoscape, { type Core } from 'cytoscape';
 import { Button, Empty, Segmented, Select, Space, Spin, theme } from 'antd';
@@ -38,16 +39,34 @@ export function GraphCanvas({
   onSelect: (kind: 'entities' | 'relations', id: string) => void;
   emptyDescription?: string;
 }) {
+  const cacheKey =
+    data.buildId +
+    ':' +
+    data.nodes
+      .map((node) => node.id)
+      .sort()
+      .join(',');
+  const saved = graphViewCache.get(cacheKey);
   const canvas = useRef<HTMLDivElement>(null);
   const graph = useRef<Core | null>(null);
-  const [layout, setLayout] = useState('cose');
-  const [labels, setLabels] = useState<LabelMode>('smart');
-  const [viewMode, setViewMode] = useState<ViewMode>('2d');
+  const [layout, setLayout] = useState(saved?.layout ?? 'cose');
+  const [labels, setLabels] = useState<LabelMode>(saved?.labels ?? 'smart');
+  const [viewMode, setViewMode] = useState<ViewMode>(saved?.mode ?? '2d');
+  useEffect(() => {
+    graphViewCache.set(cacheKey, {
+      ...graphViewCache.get(cacheKey),
+      mode: viewMode,
+      layout,
+      labels,
+    });
+  }, [cacheKey, viewMode, layout, labels]);
   const labelMode = useRef<LabelMode>('smart');
   const { colorText, colorTextSecondary, colorPrimary, colorBgContainer, colorWarning } =
     theme.useToken().token;
   useEffect(() => {
     if (viewMode !== '2d' || !canvas.current) return;
+    const previous = graphViewCache.get(cacheKey);
+    const restored = previous?.layout === layout ? previous.positions : undefined;
     const connections = graphConnections(data);
     const ranked = [...data.nodes].sort(
       (a, b) =>
@@ -72,7 +91,7 @@ export function GraphCanvas({
             prominent: prominent.has(node.id) ? 1 : 0,
             priority: priority.has(node.id) ? 1 : 0,
           },
-          position: {
+          position: restored?.[node.id] ?? {
             x: Math.cos((index * 2 * Math.PI) / data.nodes.length) * 150,
             y: Math.sin((index * 2 * Math.PI) / data.nodes.length) * 150,
           },
@@ -88,8 +107,9 @@ export function GraphCanvas({
           classes: !edge.active || !edge.valid ? 'ineligible' : '',
         })),
       ],
-      layout:
-        layout === 'cose'
+      layout: restored
+        ? { name: 'preset', fit: false }
+        : layout === 'cose'
           ? {
               name: 'cose',
               padding: 72,
@@ -202,6 +222,10 @@ export function GraphCanvas({
       maxZoom: 3,
       wheelSensitivity: 0.2,
     });
+    if (restored) {
+      if (previous?.zoom) cy.zoom(previous.zoom);
+      if (previous?.pan) cy.pan(previous.pan);
+    }
     cy.on('tap', 'node,edge', (event) => {
       const item = event.target as cytoscape.SingularElementReturnValue;
       onSelect(item.isNode() ? 'entities' : 'relations', item.id());
@@ -238,10 +262,22 @@ export function GraphCanvas({
     return () => {
       observer.disconnect();
       clearTimeout(compactFit);
+      const positions: Record<string, { x: number; y: number }> = {};
+      cy.nodes().forEach((node) => {
+        positions[node.id()] = { ...node.position() };
+      });
+      graphViewCache.set(cacheKey, {
+        ...graphViewCache.get(cacheKey),
+        positions,
+        zoom: cy.zoom(),
+        pan: { ...cy.pan() },
+        layout,
+      });
       cy.destroy();
       graph.current = null;
     };
   }, [
+    cacheKey,
     data,
     onSelect,
     layout,
@@ -344,6 +380,7 @@ export function GraphCanvas({
           }
         >
           <GraphCanvas3D
+            key={cacheKey}
             data={data}
             selection={selection}
             onSelect={onSelect}

@@ -196,7 +196,7 @@ function InvitationResponse({ token }: { token: string }) {
         <p className="muted">
           Join as <strong>{displayLabel(preview.data.role)}</strong>. This invitation expires{' '}
           <time dateTime={preview.data.expiresAt}>
-            {new Date(preview.data.expiresAt).toLocaleString()}
+            {new Date(preview.data.expiresAt).toLocaleString('en-US')}
           </time>
           .
         </p>

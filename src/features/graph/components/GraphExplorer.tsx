@@ -1,13 +1,19 @@
-import { lazy, Suspense, useCallback, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { Alert, Button, Drawer, Empty, Form, Grid, Input, Select, Space } from 'antd';
-import { CloseOutlined, NodeIndexOutlined, SearchOutlined } from '@ant-design/icons';
+import { Alert, Button, Drawer, Empty, Grid, Select, Space } from 'antd';
+import {
+  CloseOutlined,
+  NodeIndexOutlined,
+  FullscreenOutlined,
+  FullscreenExitOutlined,
+} from '@ant-design/icons';
 import { can } from '@/entities/project/types';
 import { useProject } from '@/entities/project';
 import { PageHeading } from '@/shared/components/PageHeading';
 import { RemoteState, Unavailable } from '@/shared/components/RemoteState';
 import { graphApi, graphKeys } from '../api';
+import { explorationCache } from '../graphViewCache';
 import type { GraphQuery } from '../types';
 import { SourceEvidence } from './SourceEvidence';
 import { ResearchState } from './ResearchState';
@@ -27,28 +33,48 @@ const overviewQuery: GraphQuery = { queryType: 'SEARCH', maxDepth: 1, maxNodes: 
 
 export function GraphExplorer() {
   const project = useProject();
-  return <ProjectGraphExplorer key={project.id} />;
+  const [params] = useSearchParams();
+  return <ProjectGraphExplorer key={`${project.id}:${params.get('buildId') ?? 'active'}`} />;
 }
 function ProjectGraphExplorer() {
   const project = useProject();
   const [searchParams] = useSearchParams();
   const requestedBuildId = searchParams.get('buildId') || undefined;
+  const explorationKey = `${project.id}:${requestedBuildId ?? 'active'}`;
+  const saved = explorationCache.get(explorationKey);
   const screens = Grid.useBreakpoint();
   const compact = screens.xl === false;
   const workbench = useRef<HTMLDivElement>(null);
   const inspectorTrigger = useRef<HTMLElement | null>(null);
-  const [form] = Form.useForm<{ text?: string }>();
-  const [input, setInput] = useState<GraphQuery>(overviewQuery);
-  const [resetKey, setResetKey] = useState(0);
-  const [selection, setSelection] = useState<GraphSelection>();
-  const [entityType, setEntityType] = useState('');
-  const [relationStatus, setRelationStatus] = useState<RelationFilter>('ALL');
+  const [expanded, setExpanded] = useState(false);
+  useEffect(() => {
+    if (!expanded) return;
+    const overflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const close = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setExpanded(false);
+    };
+    window.addEventListener('keydown', close);
+    return () => {
+      document.body.style.overflow = overflow;
+      window.removeEventListener('keydown', close);
+    };
+  }, [expanded]);
+  const [input, setInput] = useState<GraphQuery>(saved?.input ?? overviewQuery);
+  const [selection, setSelection] = useState<GraphSelection | undefined>(saved?.selection);
+  const [entityType, setEntityType] = useState(saved?.entityType ?? '');
+  const [relationStatus, setRelationStatus] = useState<RelationFilter>(
+    saved?.relationStatus ?? 'ALL',
+  );
+  useEffect(() => {
+    explorationCache.set(explorationKey, { input, selection, entityType, relationStatus });
+  }, [explorationKey, input, selection, entityType, relationStatus]);
   const isOverview = input.queryType === 'SEARCH' && !input.text;
   const query = useQuery({
     queryKey: graphKeys.query(project.id, input, requestedBuildId),
     queryFn: ({ signal }) => graphApi.query(project.id, input, signal, requestedBuildId),
     enabled: can(project, 'GRAPH_VIEW'),
-    staleTime: 0,
+    staleTime: 60_000,
   });
   const choose = useCallback((kind: 'entities' | 'relations', id: string) => {
     inspectorTrigger.current = null;
@@ -59,6 +85,16 @@ function ProjectGraphExplorer() {
     () => graph && filterGraph(graph, entityType, relationStatus),
     [graph, entityType, relationStatus],
   );
+  const selectionExists = Boolean(
+    selection &&
+    query.data &&
+    (selection.kind === 'entities'
+      ? query.data.nodes.some((node) => node.id === selection.id)
+      : query.data.edges.some((edge) => edge.id === selection.id)),
+  );
+  useEffect(() => {
+    if (query.data && selection && !selectionExists) setSelection(undefined);
+  }, [query.data, selection, selectionExists]);
   const evidence = useQuery({
     queryKey: graphKeys.evidence(
       project.id,
@@ -67,7 +103,7 @@ function ProjectGraphExplorer() {
       query.data?.buildId ?? '',
     ),
     queryFn: () => graphApi.evidence(project.id, selection!.kind, selection!.id, requestedBuildId),
-    enabled: Boolean(selection) && can(project, 'GRAPH_EVIDENCE_VIEW'),
+    enabled: selectionExists && can(project, 'GRAPH_EVIDENCE_VIEW'),
   });
   if (!can(project, 'GRAPH_VIEW'))
     return (
@@ -281,49 +317,15 @@ function ProjectGraphExplorer() {
           action={<Link to={`/projects/${project.id}/graph`}>Switch to active build</Link>}
         />
       )}
-      {!requestedBuildId && (
-        <Form
-          form={form}
-          className="surface graph-search-bar"
-          layout="vertical"
-          onFinish={(values: { text?: string }) => {
+      {!isOverview && !query.data && (
+        <Button
+          onClick={() => {
             clearSelectionAndFilters();
-            setInput({
-              queryType: 'SEARCH',
-              text: values.text!.trim(),
-              maxDepth: 1,
-              maxNodes: 100,
-            });
+            setInput(overviewQuery);
           }}
         >
-          <Form.Item
-            label="Find entity"
-            name="text"
-            extra="Use a concept or method name from your papers. Partial names work."
-            rules={[{ required: true, whitespace: true, max: 2000 }]}
-          >
-            <Input
-              prefix={<SearchOutlined />}
-              placeholder="Search a method, dataset, concept…"
-              allowClear
-            />
-          </Form.Item>
-          <Button type="primary" htmlType="submit" loading={!isOverview && query.isFetching}>
-            Search graph
-          </Button>
-          <Button
-            loading={isOverview && query.isFetching}
-            onClick={() => {
-              form.resetFields();
-              clearSelectionAndFilters();
-              setResetKey((key) => key + 1);
-              if (isOverview) void query.refetch();
-              else setInput(overviewQuery);
-            }}
-          >
-            Reset view
-          </Button>
-        </Form>
+          Back to full graph
+        </Button>
       )}
       <ResearchState
         pending={query.isPending}
@@ -338,18 +340,18 @@ function ProjectGraphExplorer() {
               <Alert
                 type="info"
                 title="Showing a bounded graph view"
-                description="This view does not contain the whole graph. Search for an entity or explore its one-hop neighbors to see other connections."
+                description="This overview contains up to 500 entities. Select an entity and explore its one-hop neighbors to see more connections."
               />
             )}
             {query.data.edges.length > graph.edges.length && (
               <Alert
                 type="warning"
                 title="Some connections could not be shown"
-                description="Their entities are outside the returned view. Search for a specific entity to inspect its neighborhood."
+                description="Their entities are outside the returned view. Select an entity and explore its neighborhood to inspect more connections."
               />
             )}
             <div
-              className={`surface graph-workspace${!compact && selection ? ' has-inspector' : ''}`}
+              className={`surface graph-workspace${!compact && selection ? ' has-inspector' : ''}${expanded ? ' graph-expanded' : ''}`}
               ref={workbench}
             >
               <div className="graph-filter-bar">
@@ -370,6 +372,23 @@ function ProjectGraphExplorer() {
                     {entityType || relationStatus !== 'ALL' ? ' · Filters apply to this view' : ''}
                   </p>
                 </div>
+                <Button
+                  aria-label={expanded ? 'Exit expanded view' : 'Expand graph'}
+                  icon={expanded ? <FullscreenExitOutlined /> : <FullscreenOutlined />}
+                  onClick={() => setExpanded(!expanded)}
+                >
+                  {expanded ? 'Exit expanded view' : 'Expand graph'}
+                </Button>
+                {!isOverview && (
+                  <Button
+                    onClick={() => {
+                      clearSelectionAndFilters();
+                      setInput(overviewQuery);
+                    }}
+                  >
+                    Back to full graph
+                  </Button>
+                )}
                 {!query.data.readOnly && (
                   <Space wrap>
                     <Select
@@ -412,7 +431,7 @@ function ProjectGraphExplorer() {
                   </Space>
                 )}
               </div>
-              <div className="graph-workbench" key={resetKey}>
+              <div className="graph-workbench">
                 <GraphNavigator
                   key={`${query.data.buildId}:${JSON.stringify(input)}`}
                   data={visible}

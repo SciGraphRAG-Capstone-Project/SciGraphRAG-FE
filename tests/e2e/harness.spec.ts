@@ -35,6 +35,35 @@ async function route(page: Page, path: string) {
   }, path);
 }
 
+test.describe('English graph prerequisites', () => {
+  test.use({ locale: 'vi-VN' });
+
+  test('keeps the missing-build reminder in English with a Vietnamese browser locale', async ({
+    page,
+  }) => {
+    await login(page);
+    await page.evaluate(async (modulePath) => {
+      const { mockState } = await import(/* @vite-ignore */ modulePath);
+      mockState.builds = [];
+    }, '/src/mocks/state.ts');
+    for (const path of ['graph', 'discovery']) {
+      await route(page, `${project}/${path}`);
+      await expect(page.getByText('No active graph yet', { exact: true })).toBeVisible();
+      await expect(
+        page.getByText(
+          'A graph build must finish successfully before this research is available.',
+          { exact: true },
+        ),
+      ).toBeVisible();
+      await expect(
+        page.getByRole('link', { name: 'Open graph builds', exact: true }),
+      ).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Try again', exact: true })).toBeVisible();
+      await page.screenshot({ path: `test-results/no-build-${path}-english.png` });
+    }
+  });
+});
+
 test('collapsed navigation remains named, visible, and usable', async ({ page }) => {
   await login(page);
   await route(page, project);
@@ -137,18 +166,27 @@ test('graph filters, layout and source inspection stay synchronized without extr
     if (request.url().endsWith('/graph/query')) queries.push(request.postDataJSON());
   });
   await login(page);
+  // Include a disconnected group to exercise full-graph selection without automatic isolation.
+  await page.evaluate(async (modulePath) => {
+    const { mockState } = await import(/* @vite-ignore */ modulePath);
+    mockState.graph.nodes.push({
+      ...mockState.graph.nodes[0],
+      id: '00000000-0000-4000-8000-000000000991',
+      label: 'Isolated concept',
+    });
+  }, '/src/mocks/state.ts');
   await route(page, `${project}/graph`);
   await expect(page.getByText('PROJECT OVERVIEW', { exact: true })).toBeVisible();
-  await page.getByLabel('Find entity').fill('Hypothesis');
-  await page.getByRole('button', { name: 'Search graph' }).click();
-  await expect(page.getByText('SEARCH VIEW', { exact: true })).toBeVisible();
+  await expect(page.getByLabel('Find entity')).toHaveCount(0);
   await expect(page.locator('.live-graph-canvas')).toBeVisible();
   await expect(page.getByRole('complementary', { name: 'Source inspector' })).toHaveCount(0);
   const initialCanvas = await page.locator('.live-graph-canvas').boundingBox();
   expect(initialCanvas?.width).toBeGreaterThan(700);
   expect(initialCanvas?.height).toBeGreaterThan(300);
-  const searchBox = await page.getByLabel('Find entity').boundingBox();
-  expect(searchBox?.y).toBeGreaterThanOrEqual(0);
+  await page.getByRole('button', { name: 'Expand graph', exact: true }).click();
+  await expect(page.locator('.graph-expanded')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.graph-expanded')).toHaveCount(0);
   expect((initialCanvas?.y ?? 0) + (initialCanvas?.height ?? 0)).toBeLessThanOrEqual(1080);
   await page.getByRole('button', { name: 'Hypothesis C', exact: true }).click();
   await expect(
@@ -169,6 +207,10 @@ test('graph filters, layout and source inspection stay synchronized without extr
     await graph.getByRole('button', { name: 'Use 2D view' }).click();
   } else {
     await expect(graph.locator('.live-graph-canvas-3d canvas')).toBeVisible();
+    await expect(graph.locator('.graph-group-select')).toContainText('Full graph');
+    await page.getByRole('button', { name: 'Method A', exact: true }).click();
+    await expect(graph.locator('.graph-group-select')).toContainText('Full graph');
+    await page.getByRole('button', { name: 'Hypothesis C', exact: true }).click();
     await expect(graph.getByText('3D view is unavailable in this browser')).toHaveCount(0);
     await graph.getByRole('combobox', { name: '3D graph labels' }).click();
     await page.getByRole('option', { name: 'All labels' }).click();
@@ -177,6 +219,17 @@ test('graph filters, layout and source inspection stay synchronized without extr
     await expect(graph.getByRole('button', { name: 'Focus connected group' })).toBeVisible();
     await graph.getByRole('button', { name: 'Focus connected group' }).click();
     await graph.getByRole('button', { name: 'Fit graph', exact: true }).click();
+    await page.getByRole('button', { name: 'Expand graph', exact: true }).click();
+    const expandedCanvas = await graph.locator('.live-graph-canvas-3d').boundingBox();
+    expect(expandedCanvas!.height).toBeGreaterThan(600);
+    expect(expandedCanvas!.y + expandedCanvas!.height).toBeLessThanOrEqual(1080);
+    await page.screenshot({ path: 'test-results/graph-expanded-3d.png' });
+    await page.keyboard.press('Escape');
+    await route(page, project);
+    await expect(page.getByRole('heading', { name: 'Connected literature' })).toBeVisible();
+    await route(page, `${project}/graph`);
+    await expect(graph.locator('.live-graph-canvas-3d canvas')).toBeVisible();
+    await expect(graph.locator('.graph-group-select')).toContainText('Full graph');
     await expect(
       page.getByRole('heading', { name: 'Evidence and independent assertions' }),
     ).toBeVisible();
@@ -215,23 +268,18 @@ test('graph filters, layout and source inspection stay synchronized without extr
     'true',
   );
   await expect(graph.locator('canvas').first()).toBeVisible();
-  expect(queries).toEqual([
-    { queryType: 'SEARCH', maxDepth: 1, maxNodes: 500 },
-    { queryType: 'SEARCH', text: 'Hypothesis', maxDepth: 1, maxNodes: 100 },
-  ]);
-  const refreshed = page.waitForResponse((response) => response.url().endsWith('/graph/query'));
-  await page.getByRole('button', { name: 'Reset view' }).click();
-  expect((await refreshed).request().postDataJSON()).toEqual({
-    queryType: 'SEARCH',
-    maxDepth: 1,
-    maxNodes: 500,
-  });
+  expect(queries).toEqual([{ queryType: 'SEARCH', maxDepth: 1, maxNodes: 500 }]);
+  await route(page, project);
+  await route(page, project + '/graph');
   await expect(page.getByText('PROJECT OVERVIEW', { exact: true })).toBeVisible();
-  await expect(page.getByRole('textbox', { name: 'Filter graph items' })).toHaveValue('');
   await expect(
-    page.locator('.graph-stage-toolbar').getByTitle('Network', { exact: true }),
+    page.locator('.graph-stage-toolbar').getByTitle('Circle', { exact: true }),
   ).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Close inspector' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Hypothesis C', exact: true })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  expect(queries).toHaveLength(1);
   expect(errors).toEqual([]);
 });
 
@@ -258,12 +306,9 @@ test('mobile graph fits the viewport and its inspector returns focus to the sele
 test('empty graph search and insufficient evidence have recoverable states', async ({ page }) => {
   await login(page);
   await route(page, `${project}/graph`);
-  await page.getByLabel('Find entity').fill('no-matching-synthetic-entity');
-  await page.getByRole('button', { name: 'Search graph' }).click();
-  await expect(page.getByText('No entities in this view. Try another search.')).toBeVisible();
-  await page.getByRole('button', { name: 'Reset view' }).click();
-  await expect(page.getByText('PROJECT OVERVIEW', { exact: true })).toBeVisible();
-  await expect(page.getByLabel('Find entity')).toHaveValue('');
+  await page.getByLabel('Filter graph items').fill('no-matching-synthetic-entity');
+  await expect(page.getByText('No matching entities in this view.')).toBeVisible();
+  await page.getByLabel('Filter graph items').fill('');
   await expect(page.getByRole('button', { name: 'Method A', exact: true })).toBeVisible();
   await route(page, `${project}/workspace`);
   await page.getByRole('button', { name: 'New chat' }).first().click();

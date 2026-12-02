@@ -20,6 +20,7 @@ interface GoogleIdentity {
       width: number;
       text: string;
       logo_alignment: string;
+      locale: string;
     },
   ): void;
 }
@@ -121,6 +122,7 @@ export function mountGoogleButton(
       size: 'large',
       text: 'continue_with',
       logo_alignment: 'left',
+      locale: 'en',
       width: Math.min(400, Math.max(220, Math.floor(element.clientWidth || 320))),
       state,
     });

@@ -322,13 +322,13 @@ export function ProjectTrash() {
               title: 'Deleted',
               responsive: ['md'],
               render: (_, project) =>
-                project.deletedAt ? new Date(project.deletedAt).toLocaleString() : '—',
+                project.deletedAt ? new Date(project.deletedAt).toLocaleString('en-US') : '—',
             },
             {
               title: 'Permanent cleanup',
               responsive: ['md'],
               render: (_, project) =>
-                project.purgeAfter ? new Date(project.purgeAfter).toLocaleString() : '—',
+                project.purgeAfter ? new Date(project.purgeAfter).toLocaleString('en-US') : '—',
             },
             {
               title: 'Actions',
@@ -666,7 +666,9 @@ export function ProjectDetail() {
         </p>
         <p>Status: {displayLabel(project.status)}</p>
         {project.purgeAfter && (
-          <p>Permanent cleanup starts after {new Date(project.purgeAfter).toLocaleString()}.</p>
+          <p>
+            Permanent cleanup starts after {new Date(project.purgeAfter).toLocaleString('en-US')}.
+          </p>
         )}
         {owner && (
           <details className="project-settings">

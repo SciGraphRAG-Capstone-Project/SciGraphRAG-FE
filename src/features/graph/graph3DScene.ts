@@ -80,7 +80,7 @@ export function createGraphNodeObjects(nodes: SceneNode[]) {
         const selected = selection?.kind === 'entities' && selection.id === node.id;
         const emphasized = selected || node.id === hoveredId;
         const faded = Boolean(focusedIds && !focusedIds.has(node.id));
-        material.opacity = faded ? 0.18 : 1;
+        material.opacity = faded ? 0.45 : 1;
         material.emissiveIntensity = emphasized ? (dark ? 0.3 : 0.1) : dark ? 0.12 : 0.025;
         glow.material.opacity = faded
           ? 0.02

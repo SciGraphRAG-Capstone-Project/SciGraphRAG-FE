@@ -7,6 +7,9 @@ export interface SceneNode {
   x?: number;
   y?: number;
   z?: number;
+  fx?: number;
+  fy?: number;
+  fz?: number;
   vx?: number;
   vy?: number;
   vz?: number;

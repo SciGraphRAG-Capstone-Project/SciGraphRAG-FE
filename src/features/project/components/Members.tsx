@@ -476,7 +476,7 @@ export function ProjectMembers() {
                     title: 'Expires',
                     dataIndex: 'expiresAt',
                     render: (value: string) => (
-                      <time dateTime={value}>{new Date(value).toLocaleString()}</time>
+                      <time dateTime={value}>{new Date(value).toLocaleString('en-US')}</time>
                     ),
                   },
                   {

@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
@@ -12,6 +12,7 @@ import { GraphExplorer } from '@/features/graph/components/GraphExplorer';
 import type { GraphNode, GraphQuery, GraphResult } from '@/features/graph/types';
 import { buildFixture, demoUsers, fixtureId, fixtureProject, graphFixture } from '@/mocks/fixtures';
 import { graphKeys } from '@/features/graph/api';
+import { explorationCache, graphViewCache, graph3DCache } from '@/features/graph/graphViewCache';
 import { jobKeys } from '@/features/job/api';
 import { server } from '@/mocks/server';
 import { mockState, resetMockState } from '@/mocks/state';
@@ -24,8 +25,9 @@ vi.mock('cytoscape', () => ({
     fit: vi.fn(),
     destroy: vi.fn(),
     zoom: () => 1,
+    pan: () => ({ x: 0, y: 0 }),
     elements: () => ({ removeClass: vi.fn(), addClass: vi.fn() }),
-    nodes: () => ({ addClass: vi.fn(), style: vi.fn() }),
+    nodes: () => ({ addClass: vi.fn(), style: vi.fn(), forEach: vi.fn() }),
     edges: () => ({ style: vi.fn() }),
     getElementById: () => ({ empty: () => true }),
   }),
@@ -55,6 +57,9 @@ beforeEach(async () => {
 });
 afterEach(() => {
   cleanup();
+  explorationCache.clear();
+  graphViewCache.clear();
+  graph3DCache.clear();
   server.resetHandlers();
   session.set(null);
 });
@@ -67,7 +72,7 @@ function mount(
   initialEntry = '/',
 ) {
   const client = new QueryClient({
-    defaultOptions: { queries: { retry: false, gcTime: 0 }, mutations: { retry: false } },
+    defaultOptions: { queries: { retry: false, gcTime: 300_000 }, mutations: { retry: false } },
   });
   const tree = (current: Project) => (
     <QueryClientProvider client={client}>
@@ -104,6 +109,28 @@ async function select(label: string, text: string) {
 }
 
 describe('F14/F15 graph overview', () => {
+  it('retains the selection and cached overview when returning from another screen', async () => {
+    const query = vi.fn(() => ok(graphFixture));
+    server.use(http.post(queryUrl, query));
+    function Navigation() {
+      const [show, setShow] = useState(true);
+      return (
+        <>
+          <button onClick={() => setShow(!show)}>Navigate</button>
+          {show && <GraphExplorer />}
+        </>
+      );
+    }
+    mount(<Navigation />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Method A' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Navigate' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Navigate' }));
+    expect(await screen.findByRole('button', { name: 'Method A' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    expect(query).toHaveBeenCalledTimes(1);
+  });
   it('opens a historical build as a read-only snapshot without search or traversal', async () => {
     const historicalBuildId = fixtureId(777);
     server.use(
@@ -127,7 +154,7 @@ describe('F14/F15 graph overview', () => {
     expect(screen.getByRole('link', { name: 'Switch to active build' })).toBeVisible();
   });
 
-  it('loads a bounded overview without a search term and refreshes it after search and exploration', async () => {
+  it('opens the full overview, expands without reloading and returns from a neighborhood', async () => {
     const requests: GraphQuery[] = [];
     server.use(
       http.post(queryUrl, async ({ request }) => {
@@ -135,48 +162,25 @@ describe('F14/F15 graph overview', () => {
         requests.push(input);
         return ok({
           ...graphFixture,
-          nodes:
-            input.text || input.entityIds ? graphFixture.nodes.slice(0, 2) : graphFixture.nodes,
-          edges:
-            input.text || input.entityIds ? graphFixture.edges.slice(0, 1) : graphFixture.edges,
+          nodes: input.entityIds ? graphFixture.nodes.slice(0, 2) : graphFixture.nodes,
+          edges: input.entityIds ? graphFixture.edges.slice(0, 1) : graphFixture.edges,
         });
       }),
     );
     mount(<GraphExplorer />);
-    expect(screen.getByRole('status', { name: 'Loading data' })).toBeVisible();
     expect(await screen.findByText('PROJECT OVERVIEW')).toBeVisible();
-    expect(requests).toEqual([{ queryType: 'SEARCH', maxDepth: 1, maxNodes: 500 }]);
-    fireEvent.change(screen.getByLabelText('Find entity'), { target: { value: 'Method' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Search graph' }));
-    expect(await screen.findByText('SEARCH VIEW')).toBeVisible();
-    expect(screen.queryByRole('button', { name: 'Hypothesis C' })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Find entity')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Expand graph' }));
+    expect(document.body.style.overflow).toBe('hidden');
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.getByRole('button', { name: 'Expand graph' })).toBeVisible();
+    expect(document.body.style.overflow).not.toBe('hidden');
     fireEvent.click(screen.getByRole('button', { name: 'Method A' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Explore one-hop neighbors' }));
     expect(await screen.findByText('ONE-HOP NEIGHBORHOOD')).toBeVisible();
-    fireEvent.click(screen.getByRole('button', { name: 'Reset view' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Back to full graph' }));
     expect(await screen.findByRole('button', { name: 'Hypothesis C' })).toBeVisible();
-    expect(screen.getByText('PROJECT OVERVIEW')).toBeVisible();
-    expect(screen.getByLabelText('Find entity')).toHaveValue('');
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    await waitFor(() => expect(requests).toHaveLength(4));
-    expect(requests.slice(1)).toEqual([
-      { queryType: 'SEARCH', text: 'Method', maxDepth: 1, maxNodes: 100 },
-      {
-        queryType: 'NEIGHBORHOOD',
-        entityIds: [graphFixture.nodes[0].id],
-        maxDepth: 1,
-        maxNodes: 100,
-      },
-      requests[0],
-    ]);
-    fireEvent.change(screen.getByLabelText('Filter graph items'), { target: { value: 'missing' } });
-    expect(screen.queryByRole('button', { name: 'Method A' })).not.toBeInTheDocument();
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Reset view' })).toBeEnabled());
-    mockState.graph = { ...graphFixture, nodes: [], edges: [] };
-    server.use(http.post(queryUrl, () => ok(mockState.graph)));
-    fireEvent.click(screen.getByRole('button', { name: 'Reset view' }));
-    expect(await screen.findByText(/No entities were returned for the active graph/)).toBeVisible();
-    expect(screen.getByLabelText('Filter graph items')).toHaveValue('');
+    expect(requests).toHaveLength(2);
   });
 
   it('explains a missing active graph on entry and recovers without entering a search', async () => {
@@ -202,7 +206,7 @@ describe('F14/F15 graph overview', () => {
     mount(<GraphExplorer />);
     expect(await screen.findByText('Showing a bounded graph view')).toBeVisible();
     expect(screen.getByText('Some connections could not be shown')).toBeVisible();
-    expect(screen.getByText('2 entities · 1 relations loaded')).toBeVisible();
+    expect(screen.getByText(/2 entities · 1 relations loaded/)).toBeVisible();
     expect(screen.queryByRole('button', { name: 'Requires review' })).not.toBeInTheDocument();
     expect(await screen.findByRole('region', { name: 'Graph visualization' })).toBeVisible();
     fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Relation status' }));

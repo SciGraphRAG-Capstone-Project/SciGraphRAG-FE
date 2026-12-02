@@ -4,6 +4,7 @@ import { SearchOutlined } from '@ant-design/icons';
 import type { GraphResult } from '../types';
 import { entityColor, graphConnections, type GraphSelection } from '../graphPresentation';
 import { displayLabel } from '@/shared/lib/presentation';
+import { graphViewCache } from '../graphViewCache';
 
 export function GraphNavigator({
   data,
@@ -16,7 +17,14 @@ export function GraphNavigator({
   onSelect: (kind: GraphSelection['kind'], id: string, trigger: HTMLElement) => void;
   readOnly?: boolean;
 }) {
-  const [text, setText] = useState('');
+  const cacheKey =
+    data.buildId +
+    ':' +
+    data.nodes
+      .map((node) => node.id)
+      .sort()
+      .join(',');
+  const [text, setText] = useState(graphViewCache.get(cacheKey)?.navigatorText ?? '');
   const connections = graphConnections(data);
   const needle = readOnly ? '' : text.trim().toLocaleLowerCase();
   const nodes = data.nodes.filter((node) =>
@@ -41,7 +49,13 @@ export function GraphNavigator({
             prefix={<SearchOutlined />}
             value={text}
             allowClear
-            onChange={(event) => setText(event.target.value)}
+            onChange={(event) => {
+              setText(event.target.value);
+              graphViewCache.set(cacheKey, {
+                ...graphViewCache.get(cacheKey),
+                navigatorText: event.target.value,
+              });
+            }}
           />
         )}
       </div>

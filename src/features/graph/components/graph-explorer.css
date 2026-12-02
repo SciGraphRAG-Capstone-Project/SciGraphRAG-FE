@@ -12,26 +12,6 @@
   font-size: 12px;
   white-space: nowrap;
 }
-.graph-search-bar {
-  display: flex;
-  align-items: flex-start;
-  gap: 12px;
-  padding: 10px 16px;
-  position: sticky;
-  top: 72px;
-  z-index: 10;
-}
-.graph-search-bar .ant-form-item {
-  flex: 1;
-  min-width: 0;
-  margin-bottom: 0;
-}
-.graph-search-bar > .ant-btn {
-  margin-top: 30px;
-}
-.graph-search-bar .ant-input-affix-wrapper {
-  background: var(--surface-subtle);
-}
 .graph-workspace {
   scroll-margin-top: 96px;
   overflow: hidden;
@@ -269,7 +249,7 @@
   font-weight: 600;
 }
 .graph-3d-node-label.is-dimmed {
-  opacity: 0.22;
+  opacity: 0.55;
 }
 .graph-map-3d .graph-map-hint {
   color: var(--muted);
@@ -443,10 +423,6 @@
     overflow-y: auto;
     gap: 12px;
   }
-  .graph-explorer .graph-search-bar {
-    top: 0;
-    flex: 0 0 auto;
-  }
   .graph-explorer .graph-workspace {
     display: flex;
     flex-direction: column;
@@ -542,17 +518,6 @@
   }
 }
 @media (max-width: 600px) {
-  .graph-search-bar {
-    flex-wrap: wrap;
-    padding: 16px;
-    gap: 10px;
-  }
-  .graph-search-bar .ant-form-item {
-    flex-basis: 100%;
-  }
-  .graph-search-bar > .ant-btn {
-    margin-top: 0;
-  }
   .graph-workspace .graph-stage .live-graph-canvas {
     height: 440px;
     min-height: 440px;
@@ -586,4 +551,45 @@
     display: block;
     margin: 6px 0 0;
   }
+}
+
+.graph-workspace.graph-expanded {
+  position: fixed;
+  inset: 12px;
+  z-index: 1000;
+  margin: 0;
+  height: auto;
+  max-height: none;
+  width: auto;
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+}
+.graph-expanded .graph-workbench {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+.graph-expanded .graph-filter-bar {
+  flex-wrap: wrap;
+}
+.graph-expanded .graph-navigator,
+.graph-expanded .graph-inspector {
+  overflow-y: auto;
+}
+.graph-expanded .graph-navigator-scroll {
+  max-height: none;
+}
+.graph-expanded .graph-stage {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.graph-expanded .graph-map {
+  flex: 1;
+  min-height: 0;
+}
+.graph-expanded .live-graph-canvas {
+  height: 100% !important;
+  min-height: 300px;
 }

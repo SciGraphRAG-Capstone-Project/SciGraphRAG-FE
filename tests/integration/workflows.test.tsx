@@ -44,8 +44,9 @@ vi.mock('cytoscape', () => ({
     fit: vi.fn(),
     destroy: vi.fn(),
     zoom: vi.fn(() => 1),
+    pan: vi.fn(() => ({ x: 0, y: 0 })),
     elements: () => ({ removeClass: vi.fn(), addClass: vi.fn() }),
-    nodes: () => ({ addClass: vi.fn(), style: vi.fn() }),
+    nodes: () => ({ addClass: vi.fn(), style: vi.fn(), forEach: vi.fn() }),
     edges: () => ({ style: vi.fn() }),
     getElementById: () => ({ empty: () => true }),
   }),
@@ -773,9 +774,7 @@ describe('Paper, job and graph UI', { timeout: 60000 }, () => {
   });
   it('inspects graph sources and one-hop neighbors without changing evidence', async () => {
     mount(<GraphExplorer />);
-    await fill('Find entity', 'Method');
-    await submit('Search graph');
-    expect(await screen.findByText('SEARCH VIEW')).toBeVisible();
+    expect(await screen.findByText('PROJECT OVERVIEW')).toBeVisible();
     fireEvent.click(await screen.findByRole('button', { name: 'Method A' }));
     expect(
       await screen.findByRole('heading', { name: 'Evidence and independent assertions' }),
@@ -783,13 +782,11 @@ describe('Paper, job and graph UI', { timeout: 60000 }, () => {
     expect(await screen.findAllByText(/Synthetic evidence:/)).not.toHaveLength(0);
     fireEvent.click(screen.getByRole('button', { name: 'Explore one-hop neighbors' }));
     expect(await screen.findByRole('heading', { name: 'Entities' })).toBeVisible();
-    fireEvent.click(screen.getByRole('button', { name: 'Reset view' }));
-    expect(screen.getByLabelText('Find entity')).toHaveValue('');
+    await screen.findByText('ONE-HOP NEIGHBORHOOD');
+    fireEvent.click(screen.getByRole('button', { name: 'Back to full graph' }));
     expect(await screen.findByText('PROJECT OVERVIEW')).toBeVisible();
     expect(await screen.findByRole('button', { name: 'Method A' })).toBeVisible();
-    await fill('Find entity', 'Hypothesis');
-    await submit('Search graph');
-    expect(await screen.findByText('SEARCH VIEW')).toBeVisible();
+    await fill('Filter graph items', 'Hypothesis');
     fireEvent.click(await screen.findByRole('button', { name: 'Requires review' }));
     expect(
       await screen.findByRole('heading', { name: 'Evidence and independent assertions' }),

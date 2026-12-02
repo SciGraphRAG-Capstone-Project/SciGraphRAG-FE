@@ -31,7 +31,7 @@ const core = vi.hoisted(() => ({
   zoom: vi.fn(() => 1),
   pan: vi.fn(() => ({ x: 0, y: 0 })),
   elements: () => ({ removeClass: vi.fn(), addClass: vi.fn(), toggleClass: vi.fn() }),
-  nodes: () => ({ addClass: vi.fn(), style: vi.fn() }),
+  nodes: () => ({ addClass: vi.fn(), style: vi.fn(), forEach: vi.fn() }),
   edges: () => ({ style: vi.fn() }),
   getElementById: () => ({ empty: () => true }),
 }));
