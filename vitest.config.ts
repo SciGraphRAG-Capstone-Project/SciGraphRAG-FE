@@ -9,7 +9,8 @@ export default mergeConfig(
       environment: 'jsdom',
       globals: true,
       maxWorkers: 1,
-      testTimeout: 30000,
+      // Full UI journeys are slower under V8 coverage on shared CI runners.
+      testTimeout: 90000,
       include: ['src/**/*.test.{ts,tsx}', 'tests/integration/**/*.test.{ts,tsx}'],
       setupFiles: ['./tests/integration/setup.ts'],
       coverage: {
