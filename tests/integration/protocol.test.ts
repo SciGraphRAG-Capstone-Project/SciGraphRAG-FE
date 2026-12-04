@@ -268,7 +268,8 @@ describe('Contract-shaped Project and membership transport', () => {
     });
   });
   it('uses exact role defaults and protected catalog boundaries', async () => {
-    expect(permissionCodes).toHaveLength(21);
+    expect(permissionCodes).toHaveLength(22);
+    expect(permissionCodes).toContain('GRAPH_HIDDEN_PATH_DISCOVER');
     expect(permissionCatalog.filter((item) => item.protected)).toHaveLength(7);
     const catalog = await projectApi.permissions(id);
     expect(catalog.find((item) => item.code === 'PAPER_CONTENT_DOWNLOAD')).toMatchObject({

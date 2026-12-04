@@ -246,7 +246,7 @@ export function CurationRequests({ mode = 'owner' }: { mode?: 'owner' | 'mine' }
                             ? 'Waiting for Curator review'
                             : item.approvalStatus === 'PENDING_OWNER'
                               ? 'Waiting for Owner review'
-                            : 'No response message'}
+                              : 'No response message'}
                         </span>
                       ),
                   },

@@ -73,12 +73,15 @@ function ProjectResearchWorkspace() {
     onSuccess: refresh,
   });
   const send = useCommand(
-    (input: {
-      sessionId: string;
-      messageCount: number;
-      question: string;
-      mode: 'PROJECT' | 'GRAPH';
-    }, key) => chatApi.send(project.id, input.sessionId, input.question, input.mode, key),
+    (
+      input: {
+        sessionId: string;
+        messageCount: number;
+        question: string;
+        mode: 'PROJECT' | 'GRAPH';
+      },
+      key,
+    ) => chatApi.send(project.id, input.sessionId, input.question, input.mode, key),
     async (session) => {
       form.resetFields();
       await refresh(session);

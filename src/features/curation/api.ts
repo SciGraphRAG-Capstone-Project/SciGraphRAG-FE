@@ -41,11 +41,7 @@ export interface CurationContext {
     section?: string;
   }[];
 }
-export type CurationApprovalStatus =
-  | 'PENDING_CURATOR'
-  | 'PENDING_OWNER'
-  | 'APPROVED'
-  | 'REJECTED';
+export type CurationApprovalStatus = 'PENDING_CURATOR' | 'PENDING_OWNER' | 'APPROVED' | 'REJECTED';
 export interface CurationRequest {
   requestId: string;
   buildId: string;

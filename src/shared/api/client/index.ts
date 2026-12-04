@@ -192,6 +192,9 @@ export function createApiClient(gatewayOrigin: string): AxiosInstance {
   return client;
 }
 
-export const api = createApiClient(import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:8080');
+export const api = createApiClient(
+  import.meta.env.VITE_API_BASE_URL ??
+    (import.meta.env.PROD ? window.location.origin : 'http://localhost:8080'),
+);
 export { session } from './session';
 export const commandHeaders = (key: string) => ({ headers: { 'Idempotency-Key': key } });

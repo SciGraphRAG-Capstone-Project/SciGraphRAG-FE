@@ -28,7 +28,10 @@ export interface GraphBuild {
   graphSchemaVersion?: string;
   pipelineConfigId?: string;
   qualitySummary?: Record<string, unknown>;
-  stageHistory?: { status: 'QUEUED' | 'RUNNING' | 'VALIDATING' | 'ACTIVE' | 'FAILED'; enteredAt: string }[];
+  stageHistory?: {
+    status: 'QUEUED' | 'RUNNING' | 'VALIDATING' | 'ACTIVE' | 'FAILED';
+    enteredAt: string;
+  }[];
 }
 export const buildTerminal = (status: GraphBuild['status']) =>
   status === 'ACTIVE' || status === 'SUPERSEDED' || status === 'FAILED';

@@ -284,9 +284,16 @@ export function BuildDetail() {
           {(build.data.stageHistory?.length ?? 0) > 0 && (
             <section className="surface panel build-stage-history-panel">
               <h3>Build stage history</h3>
-              <Timeline items={build.data.stageHistory?.map((stage) => ({
-                children: <><strong>{stageLabel(stage.status)}</strong><span className="muted"> · {displayDate(stage.enteredAt)}</span></>,
-              }))} />
+              <Timeline
+                items={build.data.stageHistory?.map((stage) => ({
+                  children: (
+                    <>
+                      <strong>{stageLabel(stage.status)}</strong>
+                      <span className="muted"> · {displayDate(stage.enteredAt)}</span>
+                    </>
+                  ),
+                }))}
+              />
             </section>
           )}
           <section className="surface panel">
@@ -415,17 +422,20 @@ function displayDuration(start: string, end: string) {
   return minutes ? `${minutes}m ${remaining}s` : `${remaining}s`;
 }
 
-function stageTime(build: GraphBuild, status: NonNullable<GraphBuild['stageHistory']>[number]['status']) {
+function stageTime(
+  build: GraphBuild,
+  status: NonNullable<GraphBuild['stageHistory']>[number]['status'],
+) {
   const stage = build.stageHistory?.find((item) => item.status === status);
   return stage ? displayDate(stage.enteredAt) : undefined;
 }
 
 function stageLabel(status: NonNullable<GraphBuild['stageHistory']>[number]['status']) {
-  return ({
+  return {
     QUEUED: 'Queued',
     RUNNING: 'Processing',
     VALIDATING: 'Validating',
     ACTIVE: 'Active',
     FAILED: 'Failed',
-  })[status];
+  }[status];
 }

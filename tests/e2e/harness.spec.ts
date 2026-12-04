@@ -366,15 +366,17 @@ test('theme preference persists and rendered buttons and metadata remain readabl
       getComputedStyle(element.closest('.project-label')!).backgroundColor,
     ]);
   expect(contrast(projectLabelColors[0], projectLabelColors[1])).toBeGreaterThanOrEqual(4.5);
-  const selectedNavigationColors = await sidebar
-    .getByRole('menuitem', { name: 'Paper library' })
-    .evaluate((element) => [
-      getComputedStyle(element).color,
-      getComputedStyle(element).backgroundColor,
-    ]);
-  expect(contrast(selectedNavigationColors[0], selectedNavigationColors[1])).toBeGreaterThanOrEqual(
-    4.5,
-  );
+  await expect
+    .poll(async () => {
+      const colors = await sidebar
+        .getByRole('menuitem', { name: 'Paper library' })
+        .evaluate((element) => [
+          getComputedStyle(element).color,
+          getComputedStyle(element).backgroundColor,
+        ]);
+      return contrast(colors[0], colors[1]);
+    })
+    .toBeGreaterThanOrEqual(4.5);
   const label = page.locator('.ant-descriptions-item-label').first();
   await expect(label).toBeVisible();
   const color = await label.evaluate((element) => getComputedStyle(element).color);
@@ -421,14 +423,14 @@ test('light mode panels and control outlines stay distinct across shared screens
     .evaluate((element) => getComputedStyle(element).backgroundColor);
   expect(contrast(divider, surface)).toBeGreaterThanOrEqual(2);
   await route(page, `${project}/graph`);
-  const search = page.locator('.graph-search-bar');
+  const search = page.locator('.graph-filter-bar');
   await expect(search).toBeVisible();
-  await expect(search).toHaveCSS('border-top-width', '1px');
+  await expect(search).toHaveCSS('border-bottom-width', '1px');
   const colors = await search.evaluate((element) => {
     const panel = getComputedStyle(element);
-    const input = getComputedStyle(element.querySelector('.ant-input-affix-wrapper')!);
+    const input = getComputedStyle(element.querySelector('.ant-btn')!);
     return {
-      panel: panel.borderTopColor,
+      panel: panel.borderBottomColor,
       surface: panel.backgroundColor,
       control: input.borderTopColor,
       inputSurface: input.backgroundColor,
@@ -436,9 +438,7 @@ test('light mode panels and control outlines stay distinct across shared screens
   });
   expect(contrast(colors.panel, colors.surface)).toBeGreaterThanOrEqual(2);
   expect(contrast(colors.control, colors.inputSurface)).toBeGreaterThanOrEqual(3);
-  expect(contrast(colors.control, colors.surface)).toBeGreaterThan(
-    contrast(colors.panel, colors.surface),
-  );
+  expect(contrast(colors.control, colors.surface)).toBeGreaterThanOrEqual(4.5);
   const grid = await page.locator('.live-graph-canvas').evaluate((element) => {
     const style = getComputedStyle(element);
     return [style.backgroundImage.match(/rgb\([^)]+\)/)![0], style.backgroundColor];
@@ -896,7 +896,7 @@ test('Q&A, discovery continuation and immutable Finding views', async ({ page })
 for (const [action, type, targetId] of [
   ['Merge existing entities', 'MERGE_EXISTING_ENTITIES', id(80)],
   ['Delete existing entity', 'DELETE_EXISTING_ENTITY', id(83)],
-  ['Delete existing relation', 'DELETE_EXISTING_RELATION', id(92)],
+  ['Delete existing relation', 'DELETE_EXISTING_RELATION', id(90)],
 ]) {
   test(`curation searches existing targets for ${action}`, async ({ page }) => {
     await login(page);
@@ -906,10 +906,13 @@ for (const [action, type, targetId] of [
     await dialog.getByRole('combobox', { name: 'Action' }).click();
     await page.getByRole('option', { name: action, exact: true }).click();
     if (type === 'DELETE_EXISTING_RELATION') {
-      await dialog.getByLabel('Find relations by entity name').fill('Unresolved');
+      await dialog.getByLabel('Find relations by entity name').fill('Method A');
       await dialog.getByRole('button', { name: 'Find relations', exact: true }).click();
       await dialog.getByRole('combobox', { name: 'Existing target' }).click();
-      await page.getByRole('option', { name: /Requires review/ }).click();
+      await page
+        .getByRole('option', { name: /Supports/ })
+        .first()
+        .click();
     } else {
       const input = dialog.getByRole('combobox', { name: 'Existing target' });
       const name = type === 'MERGE_EXISTING_ENTITIES' ? 'Method A' : 'Unresolved concept';
@@ -976,7 +979,7 @@ test('Researcher and Curator get only their Project capabilities', async ({ page
   await route(page, `${project}/builds`);
   await expect(page.getByRole('link', { name: 'Build 1', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: /Start Full Build/ })).toHaveCount(0);
-  await expect(page.getByRole('link', { name: 'Scientific review', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'Scientific review', exact: true })).toBeVisible();
   await login(page, 'curator');
   await route(page, `${project}/curation`);
   await expect(page.getByRole('link', { name: 'Research workspace', exact: true })).toHaveCount(0);

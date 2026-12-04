@@ -1071,13 +1071,14 @@ export const handlers = [
             ? 'GRAPH_HIDDEN_PATH_DISCOVER'
             : suffix === '/graph/assertions'
               ? 'GRAPH_REVIEW'
-              : suffix === '/graph/curation-actions' || suffix.startsWith('/graph/my-curation-requests')
+              : suffix === '/graph/curation-actions' ||
+                  suffix.startsWith('/graph/my-curation-requests')
                 ? 'GRAPH_CURATION_REQUEST'
                 : suffix.startsWith('/graph/curation-requests')
-                ? 'GRAPH_CURATE'
-                : suffix.endsWith('/evidence')
-                  ? 'GRAPH_EVIDENCE_VIEW'
-                  : 'GRAPH_VIEW';
+                  ? 'GRAPH_CURATE'
+                  : suffix.endsWith('/evidence')
+                    ? 'GRAPH_EVIDENCE_VIEW'
+                    : 'GRAPH_VIEW';
       if (!permitted(required)) return fail(request, 403, 'PERMISSION_DENIED');
       if (method === 'POST' && suffix !== '/graph/query' && !scientific)
         return fail(request, 403, 'PERMISSION_DENIED');
@@ -1281,17 +1282,14 @@ export const handlers = [
               : {}),
             reason: String(body.reason),
             context: (body.context ?? {}) as (typeof db.curationRequests)[number]['context'],
-            approvalStatus:
-              membership.role === 'CURATOR' ? 'PENDING_OWNER' : 'PENDING_CURATOR',
+            approvalStatus: membership.role === 'CURATOR' ? 'PENDING_OWNER' : 'PENDING_CURATOR',
             applicationStatus: 'RECORDED',
             createdAt: new Date().toISOString(),
           });
           return command({
             actionId: requestId,
             status:
-              membership.role === 'CURATOR'
-                ? 'PENDING_OWNER_APPROVAL'
-                : 'PENDING_CURATOR_REVIEW',
+              membership.role === 'CURATOR' ? 'PENDING_OWNER_APPROVAL' : 'PENDING_CURATOR_REVIEW',
           });
         }
         const status = applyCuration(body);
@@ -1301,8 +1299,7 @@ export const handlers = [
         return command({ actionId: crypto.randomUUID(), status });
       }
       if (suffix === '/graph/curation-requests' && method === 'GET') {
-        if (!owner && membership.role !== 'CURATOR')
-          return fail(request, 403, 'PERMISSION_DENIED');
+        if (!owner && membership.role !== 'CURATOR') return fail(request, 403, 'PERMISSION_DENIED');
         const requestStatus = url.searchParams.get('status');
         return ok(
           pageOf(
@@ -1317,8 +1314,7 @@ export const handlers = [
                   !requestStatus ||
                   requestStatus === 'ALL' ||
                   (requestStatus === 'PENDING'
-                    ? item.approvalStatus ===
-                      (owner ? 'PENDING_OWNER' : 'PENDING_CURATOR')
+                    ? item.approvalStatus === (owner ? 'PENDING_OWNER' : 'PENDING_CURATOR')
                     : item.approvalStatus === requestStatus),
               ),
             page,
@@ -1337,9 +1333,7 @@ export const handlers = [
                   requestStatus === 'ALL' ||
                   (requestStatus === 'PENDING'
                     ? item.approvalStatus ===
-                      (membership.role === 'RESEARCHER'
-                        ? 'PENDING_CURATOR'
-                        : 'PENDING_OWNER')
+                      (membership.role === 'RESEARCHER' ? 'PENDING_CURATOR' : 'PENDING_OWNER')
                     : item.approvalStatus === requestStatus)),
             ),
             page,
@@ -1360,8 +1354,7 @@ export const handlers = [
         /^\/graph\/curation-requests\/([^/]+)(?:\/decision)?$/,
       );
       if (curationRequestMatch) {
-        if (!owner && membership.role !== 'CURATOR')
-          return fail(request, 403, 'PERMISSION_DENIED');
+        if (!owner && membership.role !== 'CURATOR') return fail(request, 403, 'PERMISSION_DENIED');
         const item = db.curationRequests.find(
           (entry) => entry.requestId === curationRequestMatch[1],
         );
@@ -1375,8 +1368,7 @@ export const handlers = [
             item.curatorReviewedByMemberId = membership.id;
             item.curatorReviewedByName = membership.userDisplayName ?? db.user!.displayName;
             item.curatorReviewedAt = new Date().toISOString();
-            item.curatorReviewReason =
-              typeof body.reason === 'string' ? body.reason : undefined;
+            item.curatorReviewReason = typeof body.reason === 'string' ? body.reason : undefined;
             if (body.decision === 'REJECT') {
               item.approvalStatus = 'REJECTED';
               return command({ actionId: item.requestId, status: 'REJECTED' });

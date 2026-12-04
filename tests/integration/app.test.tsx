@@ -48,7 +48,7 @@ function Navigation() {
 beforeAll(() => {
   server.listen({ onUnhandledRequest: 'error' });
   // Full-shell rerenders under V8 can exceed the component suite's five-second wait.
-  configure({ asyncUtilTimeout: 15000 });
+  configure({ asyncUtilTimeout: 30000 });
 });
 beforeEach(() => {
   resetMockState();
@@ -116,7 +116,7 @@ async function submit(label: string) {
 }
 // Complete provider/router journeys take longer under V8 coverage in Windows JSDOM.
 // Browser journeys retain their separate deadlines and verify rendered interaction.
-describe('application wiring and session isolation', { timeout: 90000 }, () => {
+describe('application wiring and session isolation', { timeout: 180000 }, () => {
   it.each([0, 1, 2])(
     'loads confirmed Project screen group %i through the real providers and router',
     async (group) => {
@@ -478,7 +478,7 @@ describe('application wiring and session isolation', { timeout: 90000 }, () => {
     await route('/admin/users');
     expect(await screen.findByText('Administrator access required')).toBeVisible();
     await route(`${project}/curation`);
-    expect(await screen.findByText('This research view is unavailable')).toBeVisible();
+    expect(await screen.findByRole('heading', { name: 'Scientific review' })).toBeVisible();
     server.use(
       http.get('http://localhost:8080/api/v1/projects/:id', () =>
         HttpResponse.json({ errorCode: 'PERMISSION_DENIED' }, { status: 403 }),

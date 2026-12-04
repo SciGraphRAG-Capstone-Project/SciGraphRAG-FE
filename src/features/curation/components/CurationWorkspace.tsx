@@ -94,10 +94,7 @@ function ProjectCurationWorkspace() {
   const graph = useQuery({
     queryKey: graphKeys.query(project.id, graphInput),
     queryFn: ({ signal }) => graphApi.query(project.id, graphInput, signal),
-    enabled:
-      open &&
-      actionType === 'DELETE_EXISTING_RELATION' &&
-      can(project, 'GRAPH_VIEW'),
+    enabled: open && actionType === 'DELETE_EXISTING_RELATION' && can(project, 'GRAPH_VIEW'),
   });
   const targetEvidence = useQuery({
     queryKey: graphKeys.evidence(

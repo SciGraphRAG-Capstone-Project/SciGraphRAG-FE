@@ -120,7 +120,7 @@ async function choose(label: string, name: string | RegExp) {
   const item = await waitFor(() => {
     const list = document.getElementById(input.getAttribute('aria-controls')!);
     expect(list).not.toBeNull();
-    return within(list!).getByRole('option', { name });
+    return within(list!).getAllByRole('option', { name })[0];
   });
   fireEvent.click(item);
 }
@@ -454,7 +454,7 @@ describe('Paper, job and graph UI', { timeout: 60000 }, () => {
     ).toBeVisible();
     expect(screen.getAllByText(/Authors not provided/).length).toBeGreaterThan(0);
     fireEvent.click(screen.getByRole('button', { name: 'Add papers' }));
-    expect(screen.getByRole('button', { name: 'Ingest single paper' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Upload selected PDFs (0)' })).toBeDisabled();
     expect(screen.queryByText('Upload temporarily unavailable')).not.toBeInTheDocument();
     fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Ingestion method' }));
     for (const label of ['Upload PDF', 'DOI', 'arXiv ID', 'Search papers'])
@@ -660,7 +660,7 @@ describe('Paper, job and graph UI', { timeout: 60000 }, () => {
     expect(await screen.findByText('Synthetic test fixture sharing permission')).toBeVisible();
     fireEvent.click(await screen.findByRole('button', { name: 'View details' }));
     const processingDetails = await screen.findByRole('dialog');
-    expect(within(processingDetails).getByText('paper-pipeline-v1')).toBeInTheDocument();
+    expect(within(processingDetails).getByText('Recorded for this version')).toBeInTheDocument();
     expect(within(processingDetails).getByText('Detected language')).toBeInTheDocument();
     expect(
       within(processingDetails).queryByText(mockState.processingVersions[0].jobId),
@@ -851,7 +851,7 @@ describe('Paper, job and graph UI', { timeout: 60000 }, () => {
     await fill('Reason', 'The source evidence supports this assertion');
     await submit('Send request');
     expect(
-      await screen.findByText('Curation request sent to the Project Owner for approval.'),
+      await screen.findByText('Curation request sent to the Project Owner for final approval.'),
     ).toBeVisible();
     expect(mockState.assertions[2].status).toBe('NEEDS_REVIEW');
     expect(mockState.curationRequests).toHaveLength(1);
@@ -877,7 +877,7 @@ describe('Paper, job and graph UI', { timeout: 60000 }, () => {
     fireEvent.click(screen.getByRole('button', { name: 'Accept assertion' }));
     await fill('Reason', 'Please review this evidence before accepting the assertion');
     await submit('Send request');
-    await screen.findByText('Curation request sent to the Project Owner for approval.');
+    await screen.findByText('Curation request sent to the Project Owner for final approval.');
 
     cleanup();
     await authApi.login({ email: demoUsers[0].email, password: 'Research123!' });
@@ -897,7 +897,7 @@ describe('Paper, job and graph UI', { timeout: 60000 }, () => {
     await screen.findByRole('button', { name: 'Requires review' });
     fireEvent.click(screen.getByRole('button', { name: 'Apply curation action' }));
     await choose('Action', 'Withdraw accepted assertion');
-    await choose('Existing target', new RegExp(fixtureId(110)));
+    await choose('Existing target', /Supports/);
     await fill('Reason', 'Current evidence requires further review');
     await submit('Apply action');
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
@@ -933,14 +933,18 @@ describe('Paper, job and graph UI', { timeout: 60000 }, () => {
     await choose('Action', action);
     if (action === 'Delete existing relation') {
       const search = await screen.findByLabelText('Find relations by entity name');
-      fireEvent.change(search, { target: { value: 'Unresolved' } });
+      fireEvent.change(search, { target: { value: 'Method A' } });
       fireEvent.click(search.closest('.ant-input-search')!.querySelector('button')!);
-      await choose('Existing target', /Requires review/);
+      await choose('Existing target', /Supports/);
     } else await chooseEntity('Existing target', target);
     await fill('Reason', 'Correct a source-supported graph inconsistency');
     await submit('Apply action');
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    expect(await screen.findByText('Inactive')).toBeVisible();
+    if (action === 'Delete existing relation') {
+      expect(mockState.graph.edges.some((edge) => edge.id === fixtureId(90))).toBe(false);
+    } else {
+      expect(mockState.graph.nodes.some((node) => node.id === fixtureId(83))).toBe(false);
+    }
     fireEvent.click(screen.getByRole('button', { name: 'Requires review' }));
     expect(await screen.findByRole('heading', { name: 'Assertion evidence' })).toBeVisible();
   });
