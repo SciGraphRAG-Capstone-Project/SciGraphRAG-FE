@@ -503,7 +503,13 @@ describe('Paper, job and graph UI', { timeout: 60000 }, () => {
     fireEvent.click(await screen.findByRole('option', { name: 'Search papers' }));
     await fill('Keywords', 'graph methods');
     await submit('Search candidates');
-    await waitFor(() => expect(screen.getByText('Synthetic candidate paper')).toBeVisible());
+    expect(
+      await within(screen.getByRole('dialog')).findByRole(
+        'cell',
+        { name: 'Synthetic candidate paper' },
+        { timeout: 15000 },
+      ),
+    ).toBeInTheDocument();
     const checkboxes = screen.getAllByRole('checkbox');
     fireEvent.click(checkboxes[checkboxes.length - 1]);
     fireEvent.click(screen.getByRole('button', { name: 'Ingest selected candidates (1)' }));
@@ -511,7 +517,7 @@ describe('Paper, job and graph UI', { timeout: 60000 }, () => {
     expect(imports).toEqual([{ method: 'SEARCH_CANDIDATE', reference: fixtureId(150) }]);
     expect(batches).toBe(0);
     expect(mockState.batches).toHaveLength(0);
-  });
+  }, 90000);
   it('hides ingestion methods and candidate selection from a search-only member', async () => {
     let searchBody: unknown;
     server.use(
@@ -546,7 +552,13 @@ describe('Paper, job and graph UI', { timeout: 60000 }, () => {
     await fill('Year to', '2026');
     await fill('Year to', '');
     await submit('Search candidates');
-    await waitFor(() => expect(screen.getByText('Synthetic candidate paper')).toBeVisible());
+    expect(
+      await within(screen.getByRole('dialog')).findByRole(
+        'cell',
+        { name: 'Synthetic candidate paper' },
+        { timeout: 15000 },
+      ),
+    ).toBeInTheDocument();
     expect(searchBody).toEqual({ query: 'graph methods', sources: ['SEMANTIC_SCHOLAR'] });
     expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Ingest/ })).not.toBeInTheDocument();

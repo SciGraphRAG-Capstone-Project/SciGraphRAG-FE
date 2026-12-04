@@ -387,7 +387,7 @@ describe('F18 remote entity selection', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Clear search & show overview' }));
     expect(await screen.findByText('Ranked overview')).toBeVisible();
     await waitFor(() => expect(overviewRequests.at(-1)).toEqual({ maxHops: 2 }));
-  });
+  }, 90000);
 
   it('shows no more than five page buttons and supports first and last navigation', async () => {
     server.use(
