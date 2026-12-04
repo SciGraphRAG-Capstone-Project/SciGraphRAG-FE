@@ -284,7 +284,7 @@ describe('research availability and build quality', () => {
   it.each([
     ['ACTIVE_BUILD_NOT_FOUND', 'No active graph yet'],
     ['AI_TIMEOUT', 'Research request timed out'],
-    ['AI_SERVICE_UNAVAILABLE', 'Research service unavailable'],
+    ['AI_SERVICE_UNAVAILABLE', 'Could not search the graph'],
     ['BUILD_VERSION_CONFLICT', 'A newer graph build is now active'],
   ])('explains %s without technical metadata and keeps retry available', (code, title) => {
     let retried = false;
