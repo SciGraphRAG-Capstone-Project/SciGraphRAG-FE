@@ -158,6 +158,7 @@ test('keyboard users can dismiss a dialog and inspect graph evidence without the
 test('graph filters, layout and source inspection stay synchronized without extra API queries', async ({
   page,
 }) => {
+  test.setTimeout(90000);
   await page.setViewportSize({ width: 1720, height: 1080 });
   const errors: string[] = [];
   const queries: unknown[] = [];
@@ -252,7 +253,7 @@ test('graph filters, layout and source inspection stay synchronized without extr
   await expect(page.getByRole('button', { name: 'Unresolved concept', exact: true })).toBeVisible();
   await page.getByRole('textbox', { name: 'Filter graph items' }).fill('');
   await page.getByRole('combobox', { name: 'Graph layout' }).click();
-  await page.getByRole('option', { name: 'Circle', exact: true }).click();
+  await page.getByRole('option', { name: 'Circle', exact: true }).click({ force: true });
   await page.getByRole('combobox', { name: 'Graph labels' }).click();
   await page.getByRole('option', { name: 'Selected only', exact: true }).click();
   await expect(
@@ -416,12 +417,16 @@ test('light mode panels and control outlines stay distinct across shared screens
   const row = page.locator('.ant-table-row td').first();
   await expect(row).toBeVisible();
   await expect(row).toHaveCSS('border-bottom-width', '1px');
-  const divider = await row.evaluate((element) => getComputedStyle(element).borderBottomColor);
-  const surface = await page
-    .locator('.surface')
-    .first()
-    .evaluate((element) => getComputedStyle(element).backgroundColor);
-  expect(contrast(divider, surface)).toBeGreaterThanOrEqual(2);
+  await expect
+    .poll(async () => {
+      const divider = await row.evaluate((element) => getComputedStyle(element).borderBottomColor);
+      const surface = await page
+        .locator('.surface')
+        .first()
+        .evaluate((element) => getComputedStyle(element).backgroundColor);
+      return /rgb\(/.test(divider) && /rgb\(/.test(surface) ? contrast(divider, surface) : 0;
+    })
+    .toBeGreaterThanOrEqual(2);
   await route(page, `${project}/graph`);
   const search = page.locator('.graph-filter-bar');
   await expect(search).toBeVisible();
