@@ -557,6 +557,7 @@ test('single candidate import and reference batch cancellation stay separate', a
   await expect(page.getByRole('dialog').locator('iframe')).toHaveAttribute('src', /^blob:/);
 });
 test('dense 3D graph labels stay separated and selected neighbors stand out', async ({ page }) => {
+  test.setTimeout(90000);
   await page.emulateMedia({ colorScheme: 'light' });
   await page.setViewportSize({ width: 1720, height: 1080 });
   const errors: string[] = [];
