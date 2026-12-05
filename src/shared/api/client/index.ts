@@ -98,7 +98,13 @@ export function createApiClient(gatewayOrigin: string): AxiosInstance {
       throw new ApiError('CLIENT_REQUEST_BLOCKED');
     }
     config.withCredentials = true;
-    config.timeout = 20_000;
+    // PDF uploads cross Vercel's external rewrite and Railway before Core accepts them.
+    // Keep ordinary API calls short while allowing this multipart request to finish.
+    config.timeout =
+      config.method?.toLowerCase() === 'post' &&
+      /^\/api\/v1\/projects\/[^/]+\/papers\/upload$/.test(pathname)
+        ? 105_000
+        : 20_000;
     config.maxRedirects = 0;
     delete config.auth;
     // Strip caller credentials, then attach only the trusted in-memory access token.
