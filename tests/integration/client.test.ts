@@ -36,14 +36,17 @@ describe('Shared Gateway client', () => {
 
   it('allows the PDF upload request to finish while keeping ordinary requests short', async () => {
     const uploadPath = '/api/v1/projects/123e4567-e89b-12d3-a456-426614174000/papers/upload';
-    server.use(
-      http.post(`${origin}${uploadPath}`, () => HttpResponse.json({ code: 202, data: {} })),
-    );
     const client = createApiClient(origin);
-    const body = new FormData();
-    body.append('file', new Blob(['%PDF-1.4'], { type: 'application/pdf' }), 'paper.pdf');
-
-    const response = await client.post(uploadPath, body, { timeout: 0 });
+    const response = await client.post(uploadPath, undefined, {
+      timeout: 0,
+      adapter: async (config) => ({
+        config,
+        data: {},
+        status: 202,
+        statusText: 'Accepted',
+        headers: {},
+      }),
+    });
 
     expect(response.config.timeout).toBe(105_000);
   });
