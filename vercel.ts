@@ -1,3 +1,5 @@
+import { routes, type VercelConfig } from '@vercel/config/v1';
+
 const configuredGateway = process.env.RAILWAY_GATEWAY_ORIGIN;
 
 if (!configuredGateway) {
@@ -16,9 +18,9 @@ if (
   throw new Error('RAILWAY_GATEWAY_ORIGIN must be an HTTPS origin');
 }
 
-export const config = {
+export const config: VercelConfig = {
   rewrites: [
-    { source: '/api/v1/:path*', destination: `${gateway.origin}/api/v1/:path*` },
-    { source: '/(.*)', destination: '/index.html' },
+    routes.rewrite('/api/v1/:path*', `${gateway.origin}/api/v1/:path*`),
+    routes.rewrite('/(.*)', '/index.html'),
   ],
 };
