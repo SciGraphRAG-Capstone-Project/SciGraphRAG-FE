@@ -253,7 +253,7 @@ test('graph filters, layout and source inspection stay synchronized without extr
   await expect(page.getByRole('button', { name: 'Unresolved concept', exact: true })).toBeVisible();
   await page.getByRole('textbox', { name: 'Filter graph items' }).fill('');
   await page.getByRole('combobox', { name: 'Graph layout' }).click();
-  await page.getByRole('option', { name: 'Circle', exact: true }).click({ force: true });
+  await page.getByRole('option', { name: 'Circle', exact: true }).click();
   await page.getByRole('combobox', { name: 'Graph labels' }).click();
   await page.getByRole('option', { name: 'Selected only', exact: true }).click();
   await expect(
