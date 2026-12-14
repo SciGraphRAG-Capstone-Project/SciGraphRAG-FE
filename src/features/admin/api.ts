@@ -15,11 +15,27 @@ const releasePath = (id: string, version: string) =>
   `${domainPath(id)}/ontology/${encodeURIComponent(version)}`;
 export const adminKeys = {
   all: ['admin'] as const,
+  overview: ['admin', 'overview'] as const,
   domains: ['admin', 'domains'] as const,
   ontology: (id: string) => ['admin', 'ontology', id] as const,
   audit: ['admin', 'audit'] as const,
 };
 export const adminApi = {
+  async overview() {
+    return (await api.get<Envelope<{
+      accounts: number;
+      activeAccounts: number;
+      suspendedAccounts: number;
+      projects: number;
+      activeProjects: number;
+      papers: number;
+      papersWithoutAbstract: number;
+      builds: number;
+      activeBuilds: number;
+      runningJobs: number;
+      failedJobsLast7Days: number;
+    }>>('/api/v1/admin/overview')).data.data;
+  },
   async domains() {
     return (await api.get<Envelope<Domain[]>>(domainsPath)).data.data;
   },

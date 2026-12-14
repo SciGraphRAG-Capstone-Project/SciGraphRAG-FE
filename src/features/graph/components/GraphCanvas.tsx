@@ -32,11 +32,15 @@ export function GraphCanvas({
   data,
   selection,
   onSelect,
+  mode,
+  onModeChange,
   emptyDescription = 'No entities in this view. Try another search.',
 }: {
   data: GraphResult;
   selection?: GraphSelection;
   onSelect: (kind: 'entities' | 'relations', id: string) => void;
+  mode?: ViewMode;
+  onModeChange?: (mode: ViewMode) => void;
   emptyDescription?: string;
 }) {
   const cacheKey =
@@ -49,15 +53,29 @@ export function GraphCanvas({
   const saved = graphViewCache.get(cacheKey);
   const canvas = useRef<HTMLDivElement>(null);
   const graph = useRef<Core | null>(null);
-  const [layout, setLayout] = useState(saved?.layout ?? 'cose');
+  const previousLayout =
+    data.nodes.length > 60 && saved?.layoutVersion !== 3 ? undefined : saved?.layout;
+  const [layout, setLayout] = useState(
+    previousLayout && previousLayout !== 'cose' ? previousLayout : 'grid',
+  );
   const [labels, setLabels] = useState<LabelMode>(saved?.labels ?? 'smart');
-  const [viewMode, setViewMode] = useState<ViewMode>(saved?.mode ?? '2d');
+  const [localViewMode, setLocalViewMode] = useState<ViewMode>(saved?.mode ?? '2d');
+  const viewMode = mode ?? localViewMode;
+  const setViewMode = onModeChange ?? setLocalViewMode;
   useEffect(() => {
+    const previous = graphViewCache.get(cacheKey);
     graphViewCache.set(cacheKey, {
-      ...graphViewCache.get(cacheKey),
+      ...previous,
       mode: viewMode,
       layout,
+      layoutVersion: 3,
       labels,
+      positions:
+        previous?.layout === layout && previous.layoutVersion === 3
+          ? previous.positions
+          : undefined,
+      zoom: previous?.layout === layout && previous.layoutVersion === 3 ? previous.zoom : undefined,
+      pan: previous?.layout === layout && previous.layoutVersion === 3 ? previous.pan : undefined,
     });
   }, [cacheKey, viewMode, layout, labels]);
   const labelMode = useRef<LabelMode>('smart');
@@ -109,19 +127,11 @@ export function GraphCanvas({
       ],
       layout: restored
         ? { name: 'preset', fit: false }
-        : layout === 'cose'
-          ? {
-              name: 'cose',
-              padding: 72,
-              animate: false,
-              randomize: false,
-              nodeRepulsion: () => 8500,
-              idealEdgeLength: () => 110,
-              nodeOverlap: 24,
-              componentSpacing: 100,
-              nodeDimensionsIncludeLabels: true,
-            }
-          : { name: 'circle', padding: 64, animate: false },
+        : layout === 'circle'
+          ? { name: 'circle', padding: 64, animate: false }
+          : layout === 'grid'
+            ? { name: 'grid', padding: 24, animate: false, spacingFactor: 1.15 }
+            : { name: 'concentric', padding: 64, animate: false, minNodeSpacing: 12 },
       style: [
         {
           selector: 'node',
@@ -150,10 +160,10 @@ export function GraphCanvas({
           style: {
             label: '',
             'line-color': colorTextSecondary,
-            'line-opacity': 0.75,
-            width: 1.5,
+            'line-opacity': 0.06,
+            width: 0.6,
             'target-arrow-color': colorTextSecondary,
-            'target-arrow-shape': 'triangle',
+            'target-arrow-shape': 'none',
             'arrow-scale': 0.7,
             'curve-style': 'bezier',
             'control-point-step-size': 45,
@@ -186,6 +196,21 @@ export function GraphCanvas({
           style: { 'border-color': colorPrimary, 'border-width': 2.5 },
         },
         {
+          selector: 'node.is-hover-neighbor',
+          style: { 'border-color': colorPrimary, 'border-width': 2.5 },
+        },
+        {
+          selector: 'edge.is-connected, edge.is-hover-connection',
+          style: {
+            width: 2.2,
+            'line-color': colorPrimary,
+            'target-arrow-color': colorPrimary,
+            'target-arrow-shape': 'triangle',
+            'line-opacity': 0.95,
+            'z-index': 9,
+          },
+        },
+        {
           selector: 'node.is-selected',
           style: {
             'border-color': colorPrimary,
@@ -200,6 +225,7 @@ export function GraphCanvas({
             width: 3.5,
             'line-color': colorPrimary,
             'target-arrow-color': colorPrimary,
+            'target-arrow-shape': 'triangle',
             'line-opacity': 1,
             color: colorText,
             'z-index': 10,
@@ -215,10 +241,15 @@ export function GraphCanvas({
         },
         {
           selector: 'edge.is-hovered',
-          style: { width: 3, 'line-opacity': 1, 'line-color': colorPrimary },
+          style: {
+            width: 3,
+            'line-opacity': 1,
+            'line-color': colorPrimary,
+            'target-arrow-shape': 'triangle',
+          },
         },
       ],
-      minZoom: 0.15,
+      minZoom: 0.005,
       maxZoom: 3,
       wheelSensitivity: 0.2,
     });
@@ -231,11 +262,16 @@ export function GraphCanvas({
       onSelect(item.isNode() ? 'entities' : 'relations', item.id());
     });
     cy.on('mouseover', 'node,edge', (event) => {
-      (event.target as cytoscape.SingularElementReturnValue).addClass('is-hovered');
+      const item = event.target as cytoscape.SingularElementReturnValue;
+      item.addClass('is-hovered');
+      if (item.isNode()) {
+        item.connectedEdges().addClass('is-hover-connection');
+        item.neighborhood().nodes().addClass('is-hover-neighbor');
+      }
       if (canvas.current) canvas.current.style.cursor = 'pointer';
     });
     cy.on('mouseout', 'node,edge', () => {
-      cy.elements().removeClass('is-hovered');
+      cy.elements().removeClass('is-hovered is-hover-connection is-hover-neighbor');
       if (canvas.current) canvas.current.style.cursor = '';
     });
     cy.on('zoom', () => updateLabels(cy, labelMode.current));
@@ -292,7 +328,7 @@ export function GraphCanvas({
   useEffect(() => {
     const cy = graph.current;
     if (!cy) return;
-    cy.elements().removeClass('is-selected muted-element is-neighbor');
+    cy.elements().removeClass('is-selected muted-element is-neighbor is-connected');
     if (!selection) return;
     const item = cy.getElementById(selection.id);
     if (item.empty()) return;
@@ -300,6 +336,7 @@ export function GraphCanvas({
       selection.kind === 'entities' ? item.closedNeighborhood() : item.union(item.connectedNodes());
     cy.elements().difference(related).addClass('muted-element');
     related.nodes().difference(item).addClass('is-neighbor');
+    if (selection.kind === 'entities') item.connectedEdges().addClass('is-connected');
     item.addClass('is-selected');
   }, [
     selection,
@@ -332,11 +369,22 @@ export function GraphCanvas({
         <div>
           <h2>Explore connections</h2>
           <span className="small muted" aria-live="polite">
-            {data.nodes.length} entities · {data.edges.length} relations{' '}
-            {viewMode === '3d' ? 'available' : 'in this view'}
+            {data.nodes.length} entities · {data.edges.length} relations in this view
           </span>
         </div>
         <Space size={10} wrap>
+          {viewMode === '2d' && (
+            <Select
+              aria-label="Graph layout"
+              value={layout}
+              onChange={setLayout}
+              options={[
+                { value: 'grid', label: 'Dense overview' },
+                { value: 'concentric', label: 'Fast overview' },
+                { value: 'circle', label: 'Circle' },
+              ]}
+            />
+          )}
           <Segmented<ViewMode>
             aria-label="Graph view"
             value={viewMode}
@@ -346,29 +394,16 @@ export function GraphCanvas({
               { value: '3d', label: '3D' },
             ]}
           />
-          {viewMode === '2d' && (
-            <>
-              <Select
-                aria-label="Graph layout"
-                value={layout}
-                onChange={setLayout}
-                options={[
-                  { value: 'cose', label: 'Network' },
-                  { value: 'circle', label: 'Circle' },
-                ]}
-              />
-              <Select
-                aria-label="Graph labels"
-                value={labels}
-                onChange={setLabels}
-                options={[
-                  { value: 'smart', label: 'Smart labels' },
-                  { value: 'all', label: 'All labels' },
-                  { value: 'selection', label: 'Selected only' },
-                ]}
-              />
-            </>
-          )}
+          <Select
+            aria-label="Graph labels"
+            value={labels}
+            onChange={setLabels}
+            options={[
+              { value: 'smart', label: 'Key labels' },
+              { value: 'all', label: 'All labels' },
+              { value: 'selection', label: 'Selected only' },
+            ]}
+          />
         </Space>
       </div>
       {viewMode === '3d' ? (
@@ -385,6 +420,7 @@ export function GraphCanvas({
             selection={selection}
             onSelect={onSelect}
             onReturnTo2D={() => setViewMode('2d')}
+            labelMode={labels === 'smart' ? 'key' : labels === 'selection' ? 'none' : 'all'}
             emptyDescription={emptyDescription}
           />
         </Suspense>
@@ -401,7 +437,9 @@ export function GraphCanvas({
             <p className="graph-map-hint">
               {selection
                 ? 'Highlighted connections belong to your selection. Select a line to read its evidence.'
-                : 'Select a circle to explore an entity. Select a line to inspect its evidence.'}
+                : data.nodes.length > 60
+                  ? 'Hover or select a circle to reveal its connections.'
+                  : 'Select a circle to explore an entity. Select a line to inspect its evidence.'}
             </p>
           )}
           <div className="graph-viewport-tools" aria-label="Graph viewport controls">

@@ -677,12 +677,7 @@ describe('Paper, job and graph UI', { timeout: 60000 }, () => {
     expect(
       within(processingDetails).queryByText(mockState.processingVersions[0].jobId),
     ).not.toBeInTheDocument();
-    fireEvent.click(within(processingDetails).getByText('Technical details'));
-    await waitFor(() =>
-      expect(
-        within(processingDetails).getByText(mockState.processingVersions[0].jobId),
-      ).toBeVisible(),
-    );
+    expect(within(processingDetails).queryByText('Technical details')).not.toBeInTheDocument();
     fireEvent.click(within(processingDetails).getByRole('button', { name: 'Close' }));
     fireEvent.click(screen.getByRole('button', { name: 'Reprocess paper' }));
     expect(await screen.findByText('Reprocessing accepted.')).toBeVisible();
@@ -702,7 +697,7 @@ describe('Paper, job and graph UI', { timeout: 60000 }, () => {
   it('shows build detail', async () => {
     mount(<BuildDetail />, { path: `/builds/${fixtureId(70)}`, route: '/builds/:buildId' });
     expect(await screen.findByRole('heading', { name: 'Graph build 1' })).toBeVisible();
-    expect(screen.getByRole('link', { name: 'Explore active graph' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Explore active graph' })).toBeVisible();
   });
   it('lets the Owner switch a completed historical graph build back to active', async () => {
     const historical = {
@@ -729,12 +724,33 @@ describe('Paper, job and graph UI', { timeout: 60000 }, () => {
     await submit('Ask the graph');
     expect(await screen.findByText(/The fictional sources support/)).toBeVisible();
     expect(screen.getByRole('button', { name: 'Save research finding' })).toBeEnabled();
-    fireEvent.click(screen.getByRole('button', { name: 'View evidence' }));
+    expect(screen.getByRole('button', { name: 'Hide evidence' })).toBeVisible();
     expect(screen.getByRole('button', { name: 'View evidence in paper' })).toBeVisible();
     await fill('Research question', 'unknown evidence');
     await submit('Ask the graph');
     expect(await screen.findByText("I couldn't verify this from the active graph")).toBeVisible();
     expect(screen.getAllByRole('button', { name: 'Save research finding' })).toHaveLength(1);
+  });
+  it('keeps the submitted question visible while the answer is pending', async () => {
+    let release!: () => void;
+    const pending = new Promise<void>((resolve) => { release = resolve; });
+    server.use(http.post(
+      'http://localhost:8080/api/v1/projects/:projectId/chat-sessions/:sessionId/messages',
+      async () => {
+        await pending;
+        return HttpResponse.json({ errorCode: 'SERVICE_UNAVAILABLE' }, { status: 503 });
+      },
+    ));
+    mount(<ResearchWorkspace />);
+    fireEvent.click((await screen.findAllByRole('button', { name: /New chat/ }))[0]);
+    await screen.findByLabelText('Research question');
+    await fill('Research question', 'How does Self-RAG relate to CRAG?');
+    await submit('Ask the graph');
+    expect(await screen.findByText('How does Self-RAG relate to CRAG?')).toBeVisible();
+    expect(screen.getByText('Đang tìm bằng chứng và chuẩn bị câu trả lời…')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Ask the graph' })).toBeDisabled();
+    release();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Ask the graph' })).toBeEnabled());
   });
   it('moves a stale conversation to the current graph without exposing technical IDs', async () => {
     const previousBuild = mockState.builds.find((build) => build.active)!;

@@ -13,7 +13,7 @@ import {
   ShareAltOutlined,
   SendOutlined,
 } from '@ant-design/icons';
-import { Alert, Button, Empty, Form, Input, Segmented, Space, Tag, Tooltip } from 'antd';
+import { Alert, Button, Empty, Form, Input, Segmented, Space, Spin, Tag, Tooltip } from 'antd';
 import { canResearch, can } from '@/entities/project/types';
 import { useProject } from '@/entities/project';
 import { SaveFindingButton } from '@/features/findings';
@@ -39,6 +39,7 @@ function ProjectResearchWorkspace() {
   const client = useQueryClient();
   const [selectedId, setSelectedId] = useState('');
   const [mode, setMode] = useState<'PROJECT' | 'GRAPH'>('GRAPH');
+  const [takingLong, setTakingLong] = useState(false);
   const messageListRef = useRef<HTMLDivElement>(null);
   const [form] = Form.useForm<{ question: string }>();
   const sessions = useQuery({
@@ -53,6 +54,7 @@ function ProjectResearchWorkspace() {
     queryKey: chatKeys.detail(project.id, selectedId),
     queryFn: () => chatApi.get(project.id, selectedId),
     enabled: Boolean(selectedId),
+    refetchInterval: (query) => query.state.data?.busy ? 3_000 : false,
   });
   const refetchDetail = detail.refetch;
   const refresh = async (session: ChatSession) => {
@@ -88,6 +90,7 @@ function ProjectResearchWorkspace() {
     },
   );
   const selected = detail.data;
+  const resetSend = send.reset;
   const buildChanged =
     send.error instanceof ApiError && send.error.code === 'BUILD_VERSION_CONFLICT';
   const activeBuild = useQuery({
@@ -96,13 +99,32 @@ function ProjectResearchWorkspace() {
     enabled: buildChanged || Boolean(selected?.readOnly),
   });
   useEffect(() => {
-    if (send.error instanceof ApiError && send.error.code === 'IDEMPOTENCY_CONFLICT')
-      void refetchDetail();
+    if (send.error) void refetchDetail();
   }, [send.error, refetchDetail]);
+  useEffect(() => {
+    if (!send.error || !selected || send.variables?.sessionId !== selected.sessionId) return;
+    const newMessages = selected.messages.slice(send.variables.messageCount);
+    if (
+      newMessages[0]?.role === 'USER' &&
+      newMessages[0].content === send.variables.question &&
+      newMessages[1]?.role === 'ASSISTANT'
+    ) {
+      form.resetFields();
+      resetSend();
+    }
+  }, [selected, send.error, send.variables, resetSend, form]);
+  useEffect(() => {
+    if (!send.isPending) {
+      setTakingLong(false);
+      return;
+    }
+    const timer = window.setTimeout(() => setTakingLong(true), 15_000);
+    return () => window.clearTimeout(timer);
+  }, [send.isPending]);
   useEffect(() => {
     const messageList = messageListRef.current;
     if (messageList) messageList.scrollTop = messageList.scrollHeight;
-  }, [selected?.sessionId, selected?.messageCount]);
+  }, [selected?.sessionId, selected?.messageCount, send.isPending, send.error]);
   if (!canResearch(project, 'GRAPH_QA'))
     return (
       <Unavailable
@@ -217,19 +239,73 @@ function ProjectResearchWorkspace() {
                     />
                   )}
                   <div ref={messageListRef} className="chat-message-list" aria-live="polite">
-                    {selected.messages.length ? (
-                      selected.messages.map((message) => (
+                    {selected.messages.length || selected.busy || (send.isPending && send.variables?.sessionId === selected.sessionId) ? (
+                      <>
+                      {selected.messages.map((message, index) => (
                         <ChatMessageView
                           key={message.messageId}
                           message={message}
                           allowSave={!selected.readOnly}
+                          onSwitchToProject={() => setMode('PROJECT')}
+                          onRetryQuestion={!selected.readOnly && selected.messages[index - 1]?.role === 'USER'
+                            ? () => {
+                                setMode('GRAPH');
+                                form.setFieldsValue({ question: selected.messages[index - 1].content });
+                              }
+                            : undefined}
                         />
-                      ))
+                      ))}
+                      {send.isPending && send.variables?.sessionId === selected.sessionId && (
+                        <>
+                          <article className="chat-message chat-message-user">
+                            <span className="chat-message-role">You</span>
+                            <p>{send.variables.question}</p>
+                          </article>
+                          <article className="chat-message chat-message-assistant chat-message-thinking" role="status">
+                            <span className="chat-message-role">SciGraph</span>
+                            <div className="chat-thinking-line">
+                              <Spin size="small" />
+                              <p>{takingLong
+                                ? 'Vẫn đang tiếp tục tìm kiếm và tổng hợp bằng chứng. Bạn vui lòng chờ một lát…'
+                                : 'Đang tìm bằng chứng và chuẩn bị câu trả lời…'}</p>
+                            </div>
+                          </article>
+                        </>
+                      )}
+                      {selected.busy && !(send.isPending && send.variables?.sessionId === selected.sessionId) && (
+                        <article className="chat-message chat-message-assistant chat-message-thinking" role="status">
+                          <span className="chat-message-role">SciGraph</span>
+                          <div className="chat-thinking-line">
+                            <Spin size="small" />
+                            <p>Vẫn đang tiếp tục tìm kiếm và tổng hợp bằng chứng. Bạn vui lòng chờ một lát…</p>
+                          </div>
+                        </article>
+                      )}
+                      </>
                     ) : (
                       <div className="chat-empty-state">
                         <ExperimentOutlined />
                         <h3>Ask your first research question</h3>
                         <p>The answer will stay in this conversation with its evidence.</p>
+                      </div>
+                    )}
+                    {!selected.readOnly && send.error && !selected.busy && !detail.isFetching &&
+                      send.variables?.sessionId === selected.sessionId && (
+                      <div className="chat-send-error">
+                        <ResearchState
+                          error={send.error}
+                          buildConflict={{
+                            previousBuildNumber: selected.buildNumber,
+                            activeBuildNumber: activeBuild.data?.buildNumber,
+                            continuing: fork.isPending,
+                            onContinue: buildChanged
+                              ? () =>
+                                  fork.mutate(selected.sessionId, {
+                                    onSuccess: () => send.reset(),
+                                  })
+                              : undefined,
+                          }}
+                        />
                       </div>
                     )}
                   </div>
@@ -278,24 +354,10 @@ function ProjectResearchWorkspace() {
                             htmlType="submit"
                             aria-label="Ask the graph"
                             icon={<SendOutlined />}
-                            loading={send.isPending || selected.busy}
+                            disabled={send.isPending || selected.busy}
                           />
                         </Tooltip>
                       </Form>
-                      <ResearchState
-                        error={send.error}
-                        buildConflict={{
-                          previousBuildNumber: selected.buildNumber,
-                          activeBuildNumber: activeBuild.data?.buildNumber,
-                          continuing: fork.isPending,
-                          onContinue: buildChanged
-                            ? () =>
-                                fork.mutate(selected.sessionId, {
-                                  onSuccess: () => send.reset(),
-                                })
-                            : undefined,
-                        }}
-                      />
                     </div>
                   )}
                 </>
@@ -311,9 +373,13 @@ function ProjectResearchWorkspace() {
 export function ChatMessageView({
   message,
   allowSave = true,
+  onSwitchToProject,
+  onRetryQuestion,
 }: {
   message: ChatMessage;
   allowSave?: boolean;
+  onSwitchToProject?: () => void;
+  onRetryQuestion?: () => void;
 }) {
   const project = useProject();
   if (message.role === 'USER')
@@ -338,30 +404,29 @@ export function ChatMessageView({
         {message.inherited && <Tag>From previous build</Tag>}
       </span>
       {result?.outcome === 'INSUFFICIENT_EVIDENCE' ? (
-        <Alert
-          showIcon
-          type="info"
-          title={
-            result.mode === 'PROJECT'
-              ? "I couldn't find this in the current Project"
-              : "I couldn't verify this from the active graph"
-          }
-          description={
-            <span>
-              {displayedContent}{' '}
-              {result.mode === 'PROJECT'
-                ? 'Try asking about the active build, Project scope, or a paper in the library.'
-                : 'You can try naming the exact entities, relationship, or source paper you want to investigate.'}
-            </span>
-          }
-        />
+        <div className="chat-insufficient-answer">
+          <strong>{result.mode === 'PROJECT'
+            ? "I couldn't find this in the current Project"
+            : "I couldn't verify this from the active graph"}</strong>
+          <p>{displayedContent}</p>
+          {result.mode === 'GRAPH' ? (
+            <p className="muted">
+              Graph hiện chưa có đủ bằng chứng để xác minh câu hỏi này. Bạn có thể thử chế độ Project để tìm trong toàn bộ thư viện paper. Câu trả lời của AI trong chế độ đó có thể chưa hoàn toàn chính xác; hãy kiểm tra nguồn trước khi sử dụng.{' '}
+              {onSwitchToProject && <Button type="link" onClick={onSwitchToProject}>Chuyển sang Project</Button>}
+            </p>
+          ) : (
+            <p className="muted">Thử nêu tên paper hoặc chủ đề cụ thể hơn để tìm trong thư viện dự án.</p>
+          )}
+        </div>
       ) : (
         <p className="answer-text">{displayedContent}</p>
       )}
-      {result?.outcome === 'ANSWERED' && <AnswerDetails result={result} />}
-      {result?.mode !== 'PROJECT' && result?.uncertainty && (
-        <Alert type="warning" title="Uncertainty" description={result.uncertainty} />
+      {result?.outcome === 'ANSWERED' && (
+        <p className="chat-ai-note">
+          Câu trả lời được tạo bởi AI và có thể chưa chính xác. Vui lòng kiểm tra evidence trước khi sử dụng.
+        </p>
       )}
+      {result?.outcome === 'ANSWERED' && <AnswerDetails result={result} />}
       {result?.evidencePaths?.length ? (
         <AnswerEvidence paths={result.evidencePaths} />
       ) : result?.projectSources?.length ? (
@@ -387,6 +452,12 @@ export function ChatMessageView({
         </div>
       ) : hasEvidence ? (
         <div className="chat-answer-evidence">
+          {result?.mode === 'GRAPH' && (
+            <p className="muted small">
+              Câu trả lời đã lưu này chỉ có citation theo paper. Hỏi lại để xem evidence của từng hop.{' '}
+              {onRetryQuestion && <Button type="link" onClick={onRetryQuestion}>Dùng lại câu hỏi</Button>}
+            </p>
+          )}
           <h3>Source citations</h3>
           <QaCitations projectId={project.id} citations={result?.citations} />
         </div>
@@ -430,7 +501,7 @@ function AnswerDetails({ result }: { result: QaResult }) {
 
 function AnswerEvidence({ paths }: { paths: QaEvidencePath[] }) {
   const [preview, setPreview] = useState<EvidencePaperPreviewValue>();
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useState(true);
   const evidenceCount = paths.reduce((total, path) => total + path.evidence.length, 0);
   return (
     <div className="chat-answer-evidence path-result qa-answer-path">

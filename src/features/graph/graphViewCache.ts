@@ -1,5 +1,5 @@
 import type { GraphQuery } from './types';
-import type { GraphSelection, RelationFilter } from './graphPresentation';
+import type { GraphNodeLimit, GraphSelection } from './graphPresentation';
 import { session } from '@/shared/api/client/session';
 
 // Browser-memory only: preserve exploration when routes unmount, without storing graph data on disk.
@@ -8,8 +8,9 @@ export const explorationCache = new Map<
   {
     input: GraphQuery;
     selection?: GraphSelection;
-    entityType: string;
-    relationStatus: RelationFilter;
+    nodeLimit?: GraphNodeLimit;
+    viewMode?: '2d' | '3d';
+    groupId?: string;
   }
 >();
 export const graphViewCache = new Map<
@@ -18,6 +19,7 @@ export const graphViewCache = new Map<
     mode?: '2d' | '3d';
     navigatorText?: string;
     layout?: string;
+    layoutVersion?: number;
     labels?: 'smart' | 'all' | 'selection';
     positions?: Record<string, { x: number; y: number }>;
     zoom?: number;

@@ -25,6 +25,7 @@
   "dependencies": {
     "@ant-design/icons": "6.3.4",
     "@tanstack/react-query": "5.104.5",
+    "@tanstack/react-virtual": "3.14.34",
     "antd": "6.6.7",
     "axios": "1.20.0",
     "cytoscape": "3.34.4",

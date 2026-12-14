@@ -1,13 +1,14 @@
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { App, ConfigProvider } from 'antd';
 import { http, HttpResponse } from 'msw';
 import { ProjectContext } from '@/entities/project';
 import { authApi } from '@/features/auth/api';
 import { jobApi } from '@/features/job/api';
-import { GraphBuilds } from '@/features/job/components/Builds';
+import { BuildDetail, GraphBuilds } from '@/features/job/components/Builds';
+import { PaperDetail } from '@/features/paper/components/PaperDetail';
 import type { BuildInput } from '@/features/job/types';
 import { buildFixture, demoUsers, fixtureId, fixturePaper, fixtureProject } from '@/mocks/fixtures';
 import { server } from '@/mocks/server';
@@ -46,6 +47,36 @@ function mount() {
   );
   return client;
 }
+
+it('opens a build paper and returns to the same build without exposing source IDs', async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
+  render(
+    <QueryClientProvider client={client}>
+      <ConfigProvider virtual={false} theme={{ token: { motion: false } }}>
+        <App>
+          <ProjectContext.Provider value={fixtureProject()}>
+            <MemoryRouter initialEntries={[`/projects/${fixtureId(10)}/builds/${buildFixture.id}`]}>
+              <Routes>
+                <Route path="/projects/:projectId/builds/:buildId" element={<BuildDetail />} />
+                <Route path="/projects/:projectId/papers/:paperId" element={<PaperDetail />} />
+              </Routes>
+            </MemoryRouter>
+          </ProjectContext.Provider>
+        </App>
+      </ConfigProvider>
+    </QueryClientProvider>,
+  );
+
+  const section = await screen.findByLabelText('Papers used for this build');
+  expect(within(section).getByText('Synthetic scientific source 1')).toBeVisible();
+  expect(within(section).getByText('Synthetic scientific source 2')).toBeVisible();
+  expect(within(section).queryByRole('button', { name: 'Expand row' })).not.toBeInTheDocument();
+  expect(within(section).queryByText('a'.repeat(64))).not.toBeInTheDocument();
+  fireEvent.click(within(section).getByRole('link', { name: 'Synthetic scientific source 1' }));
+  expect(await screen.findByRole('heading', { name: 'About this paper' })).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Back to build 1' }));
+  expect(await screen.findByLabelText('Papers used for this build')).toBeVisible();
+});
 
 async function selectPaper() {
   const row = (await screen.findByText('Synthetic scientific source 1')).closest('tr')!;
@@ -105,6 +136,20 @@ it('starts BUILD when the active endpoint explicitly reports no resource', async
   mount();
   fireEvent.click(await selectPaper());
   await waitFor(() => expect(requests[0]?.buildMode).toBe('BUILD'));
+});
+
+it('explains that a draft ontology release must be published before building', async () => {
+  mockState.builds = [];
+  server.use(
+    http.post(root, () => HttpResponse.json({ errorCode: 'DOMAIN_INACTIVE' }, { status: 409 })),
+  );
+  mount();
+  fireEvent.click(await selectPaper());
+  expect(
+    await screen.findByText(
+      'Publish the Project domain ontology release before starting a graph build.',
+    ),
+  ).toBeVisible();
 });
 
 it.each([

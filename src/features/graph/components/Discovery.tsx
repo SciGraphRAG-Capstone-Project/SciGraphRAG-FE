@@ -325,6 +325,15 @@ function ProjectDiscovery({ buildNumber }: { buildNumber: number }) {
           <Link to={`/projects/${project.id}/graph`}>Explore graph entities</Link> to find a
           starting point.
         </p>
+        <details className="discovery-scoring-note">
+          <summary>How are paths ranked?</summary>
+          <p className="muted small">
+            Only accepted connections with source evidence are eligible. The score combines
+            semantic relevance to a hidden-connection query (50%), the weakest connection quality
+            along the path (25%), and normalized resource flow (25%). The overview ranks a bounded
+            candidate set, so a higher score indicates search priority, not scientific certainty.
+          </p>
+        </details>
         <Form
           form={form}
           className="discovery-form"
@@ -394,7 +403,14 @@ function ProjectDiscovery({ buildNumber }: { buildNumber: number }) {
           </div>
         </Form>
       </section>
-      <ResearchState pending={pending && pages.length === 0} error={activeError} />
+      <ResearchState
+        pending={pending && pages.length === 0}
+        error={activeError}
+        retry={() => {
+          if (mode === 'OVERVIEW') overview.mutate({ maxHops });
+          else if (scope) find.mutate(scope);
+        }}
+      />
       <ResearchState
         error={names.error}
         retry={() => {

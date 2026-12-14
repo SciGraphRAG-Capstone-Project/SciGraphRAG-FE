@@ -66,13 +66,15 @@ export function placeGraphLabels(labels: ProjectedGraphLabel[], width: number, h
 }
 
 export function initialGraphPosition(index: number, count: number) {
-  // Start in a broad, shallow volume so the first view exposes connections rather than a ball.
+  // Fibonacci sphere distributes entities evenly in all three dimensions.
   const angle = index * Math.PI * (3 - Math.sqrt(5));
-  const radius = 32 * Math.sqrt(index + 0.5);
+  const latitude = 1 - (2 * (index + 0.5)) / count;
+  const ring = Math.sqrt(1 - latitude * latitude);
+  const radius = Math.max(90, 22 * Math.sqrt(count));
   return {
-    x: Math.cos(angle) * radius,
-    y: Math.sin(angle) * radius,
-    z: Math.sin(index * 2.4) * Math.min(32, 5 * Math.sqrt(count)),
+    x: Math.cos(angle) * ring * radius,
+    y: latitude * radius,
+    z: Math.sin(angle) * ring * radius,
   };
 }
 

@@ -51,6 +51,65 @@ describe('Shared Gateway client', () => {
     expect(response.config.timeout).toBe(105_000);
   });
 
+  it('waits for a chat answer beyond the ordinary request timeout', async () => {
+    const client = createApiClient(origin);
+    const response = await client.post(
+      '/api/v1/projects/123e4567-e89b-12d3-a456-426614174000/chat-sessions/123e4567-e89b-12d3-a456-426614174001/messages',
+      { content: 'How are these entities connected?', mode: 'GRAPH' },
+      {
+        timeout: 0,
+        adapter: async (config) => ({
+          config,
+          data: {},
+          status: 200,
+          statusText: 'OK',
+          headers: {},
+        }),
+      },
+    );
+    expect(response.config.timeout).toBe(145_000);
+  });
+
+  it.each(['hidden-paths', 'hidden-paths/overview'])(
+    'allows graph %s more time within the gateway limit',
+    async (endpoint) => {
+      const client = createApiClient(origin);
+      const response = await client.post(
+        `/api/v1/projects/123e4567-e89b-12d3-a456-426614174000/graph/${endpoint}`,
+        {},
+        {
+          timeout: 0,
+          adapter: async (config) => ({
+            config,
+            data: {},
+            status: 200,
+            statusText: 'OK',
+            headers: {},
+          }),
+        },
+      );
+      expect(response.config.timeout).toBe(29_000);
+    },
+  );
+
+  it('reports a timed-out request distinctly from a connection failure', async () => {
+    await expect(
+      createApiClient(origin).post(
+        '/api/v1/projects/123e4567-e89b-12d3-a456-426614174000/graph/hidden-paths/overview',
+        {},
+        {
+          adapter: async (config) => {
+            throw Object.assign(new Error('timed out'), {
+              isAxiosError: true,
+              code: 'ECONNABORTED',
+              config,
+            });
+          },
+        },
+      ),
+    ).rejects.toMatchObject({ code: 'REQUEST_TIMEOUT' });
+  });
+
   it.each([
     'https://other.example/api/v1/research-domains',
     '//other.example/api/v1/research-domains',

@@ -24,8 +24,11 @@ import { GraphNavigator } from './GraphNavigator';
 import {
   entityColor,
   filterGraph,
+  graphComponents,
+  limitGraph,
+  selectGraphGroup,
+  type GraphNodeLimit,
   type GraphSelection,
-  type RelationFilter,
 } from '../graphPresentation';
 import './graph-explorer.css';
 const GraphCanvas = lazy(() => import('./GraphCanvas').then((m) => ({ default: m.GraphCanvas })));
@@ -62,17 +65,25 @@ function ProjectGraphExplorer() {
   }, [expanded]);
   const [input, setInput] = useState<GraphQuery>(saved?.input ?? overviewQuery);
   const [selection, setSelection] = useState<GraphSelection | undefined>(saved?.selection);
-  const [entityType, setEntityType] = useState(saved?.entityType ?? '');
-  const [relationStatus, setRelationStatus] = useState<RelationFilter>(
-    saved?.relationStatus ?? 'ALL',
-  );
+  const [nodeLimit, setNodeLimit] = useState<GraphNodeLimit>(saved?.nodeLimit ?? 30);
+  const [viewMode, setViewMode] = useState<'2d' | '3d'>(saved?.viewMode ?? '3d');
+  const [groupId, setGroupId] = useState(saved?.groupId ?? 'all');
   useEffect(() => {
-    explorationCache.set(explorationKey, { input, selection, entityType, relationStatus });
-  }, [explorationKey, input, selection, entityType, relationStatus]);
+    explorationCache.set(explorationKey, {
+      input,
+      selection,
+      nodeLimit,
+      viewMode,
+      groupId,
+    });
+  }, [explorationKey, input, selection, nodeLimit, viewMode, groupId]);
   const isOverview = input.queryType === 'SEARCH' && !input.text;
   const query = useQuery({
     queryKey: graphKeys.query(project.id, input, requestedBuildId),
-    queryFn: ({ signal }) => graphApi.query(project.id, input, signal, requestedBuildId),
+    queryFn: ({ signal }) =>
+      isOverview
+        ? graphApi.fullOverview(project.id, signal, requestedBuildId)
+        : graphApi.query(project.id, input, signal, requestedBuildId),
     enabled: can(project, 'GRAPH_VIEW'),
     staleTime: 60_000,
   });
@@ -81,10 +92,13 @@ function ProjectGraphExplorer() {
     setSelection({ kind, id });
   }, []);
   const graph = useMemo(() => query.data && filterGraph(query.data, '', 'ALL'), [query.data]);
-  const visible = useMemo(
-    () => graph && filterGraph(graph, entityType, relationStatus),
-    [graph, entityType, relationStatus],
+  const components = useMemo(() => graph && graphComponents(graph), [graph]);
+  const selectedGroup = components?.groups.find((group) => group.id === groupId);
+  const scoped = useMemo(
+    () => graph && (selectedGroup ? selectGraphGroup(graph, selectedGroup.ids) : graph),
+    [graph, selectedGroup],
   );
+  const visible = useMemo(() => scoped && limitGraph(scoped, nodeLimit), [scoped, nodeLimit]);
   const selectionExists = Boolean(
     selection &&
     query.data &&
@@ -115,8 +129,7 @@ function ProjectGraphExplorer() {
   const node = query.data?.nodes.find((item) => item.id === selection?.id);
   function clearSelectionAndFilters() {
     setSelection(undefined);
-    setEntityType('');
-    setRelationStatus('ALL');
+    setGroupId('all');
   }
   function selectFromList(kind: 'entities' | 'relations', id: string, trigger: HTMLElement) {
     inspectorTrigger.current = trigger;
@@ -340,7 +353,7 @@ function ProjectGraphExplorer() {
               <Alert
                 type="info"
                 title="Showing a bounded graph view"
-                description="This overview contains up to 500 entities. Select an entity and explore its one-hop neighbors to see more connections."
+                description="This graph view is incomplete. Narrow your search or select an entity to explore its neighbors."
               />
             )}
             {query.data.edges.length > graph.edges.length && (
@@ -368,10 +381,64 @@ function ProjectGraphExplorer() {
                   )}
                   <p className="small muted">
                     {graph.nodes.length} entities · {graph.edges.length} relations loaded
-                    {isOverview ? ' · Up to 500 entities shown' : ''}
-                    {entityType || relationStatus !== 'ALL' ? ' · Filters apply to this view' : ''}
+                    {isOverview ? ' · Full project graph' : ''}
+                    {selectedGroup ? ' · Filters apply to this view' : ''}
+                    {nodeLimit === 'all'
+                      ? ` · All ${visible.nodes.length} ${visible.nodes.length === 1 ? 'entity' : 'entities'} and ${visible.edges.length} ${visible.edges.length === 1 ? 'relation' : 'relations'} in ${viewMode.toUpperCase()}`
+                      : visible.nodes.length < (scoped?.nodes.length ?? 0)
+                        ? ` · Showing ${visible.nodes.length} most connected entities · Relations within this selection`
+                        : ''}
                   </p>
                 </div>
+                <Space wrap>
+                  <Select<GraphNodeLimit>
+                    aria-label="Number of graph entities"
+                    value={nodeLimit}
+                    options={[
+                      { value: 30, label: 'Top 30 connected' },
+                      { value: 100, label: 'Top 100 connected' },
+                      { value: 500, label: 'Top 500 connected' },
+                      { value: 'all', label: 'All entities' },
+                    ]}
+                    onChange={(value) => {
+                      setNodeLimit(value);
+                      setSelection(undefined);
+                    }}
+                  />
+                  <Select
+                    className="graph-group-filter"
+                    aria-label="Connected group"
+                    value={selectedGroup?.id ?? 'all'}
+                    showSearch
+                    optionFilterProp="label"
+                    options={[
+                      { value: 'all', label: `All groups (${components?.groups.length ?? 0})` },
+                      ...(components?.groups.map((group, index) => ({
+                        value: group.id,
+                        label: `Group ${index + 1}: ${group.label} (${group.ids.size})`,
+                      })) ?? []),
+                    ]}
+                    onChange={(value) => {
+                      setGroupId(value);
+                      setSelection(undefined);
+                    }}
+                  />
+                  {!isOverview && (
+                    <Button
+                      onClick={() => {
+                        clearSelectionAndFilters();
+                        setInput(overviewQuery);
+                      }}
+                    >
+                      Back to full graph
+                    </Button>
+                  )}
+                  {selectedGroup && (
+                    <Button type="text" onClick={clearSelectionAndFilters}>
+                      Clear filters
+                    </Button>
+                  )}
+                </Space>
                 <Button
                   aria-label={expanded ? 'Exit expanded view' : 'Expand graph'}
                   icon={expanded ? <FullscreenExitOutlined /> : <FullscreenOutlined />}
@@ -379,57 +446,6 @@ function ProjectGraphExplorer() {
                 >
                   {expanded ? 'Exit expanded view' : 'Expand graph'}
                 </Button>
-                {!isOverview && (
-                  <Button
-                    onClick={() => {
-                      clearSelectionAndFilters();
-                      setInput(overviewQuery);
-                    }}
-                  >
-                    Back to full graph
-                  </Button>
-                )}
-                {!query.data.readOnly && (
-                  <Space wrap>
-                    <Select
-                      aria-label="Entity type"
-                      value={entityType}
-                      options={[
-                        { value: '', label: 'All entity types' },
-                        ...[...new Set(query.data.nodes.map((item) => item.nodeType))]
-                          .sort()
-                          .map((type) => ({ value: type, label: displayLabel(type) })),
-                      ]}
-                      onChange={(value) => {
-                        setEntityType(value);
-                        setSelection(undefined);
-                      }}
-                    />
-                    <Select
-                      aria-label="Relation status"
-                      value={relationStatus}
-                      options={[
-                        { value: 'ALL', label: 'All relation statuses' },
-                        { value: 'ACCEPTED', label: 'Accepted relations' },
-                        { value: 'NEEDS_REVIEW', label: 'Needs review relations' },
-                      ]}
-                      onChange={(value) => {
-                        setRelationStatus(value);
-                        setSelection(undefined);
-                      }}
-                    />
-                    {(entityType || relationStatus !== 'ALL') && (
-                      <Button
-                        type="text"
-                        onClick={() => {
-                          clearSelectionAndFilters();
-                        }}
-                      >
-                        Clear filters
-                      </Button>
-                    )}
-                  </Space>
-                )}
               </div>
               <div className="graph-workbench">
                 <GraphNavigator
@@ -441,15 +457,16 @@ function ProjectGraphExplorer() {
                 />
                 <Suspense fallback={<RemoteState pending />}>
                   <GraphCanvas
+                    key={`${JSON.stringify(input)}:${nodeLimit}:${selectedGroup?.id ?? 'all'}`}
                     data={visible}
                     selection={selection}
                     onSelect={choose}
+                    mode={viewMode}
+                    onModeChange={setViewMode}
                     emptyDescription={
                       isOverview && !graph.nodes.length
                         ? 'No entities were returned for the active graph. Refresh the overview or check graph builds.'
-                        : entityType || relationStatus !== 'ALL'
-                          ? 'No entities match these filters. Clear filters to return to this view.'
-                          : undefined
+                        : undefined
                     }
                   />
                 </Suspense>

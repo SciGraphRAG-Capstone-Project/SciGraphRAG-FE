@@ -104,7 +104,13 @@ export function createApiClient(gatewayOrigin: string): AxiosInstance {
       config.method?.toLowerCase() === 'post' &&
       /^\/api\/v1\/projects\/[^/]+\/papers\/upload$/.test(pathname)
         ? 105_000
-        : 20_000;
+        : config.method?.toLowerCase() === 'post' &&
+            /^\/api\/v1\/projects\/[^/]+\/chat-sessions\/[^/]+\/messages$/.test(pathname)
+          ? 145_000
+        : config.method?.toLowerCase() === 'post' &&
+            /^\/api\/v1\/projects\/[^/]+\/graph\/hidden-paths(?:\/overview)?$/.test(pathname)
+          ? 29_000
+          : 20_000;
     config.maxRedirects = 0;
     delete config.auth;
     // Strip caller credentials, then attach only the trusted in-memory access token.
@@ -184,7 +190,9 @@ export function createApiClient(gatewayOrigin: string): AxiosInstance {
           ? body.errorCode
           : status
             ? 'REQUEST_FAILED'
-            : 'NETWORK_ERROR';
+            : axios.isAxiosError(error) && error.code === 'ECONNABORTED'
+              ? 'REQUEST_TIMEOUT'
+              : 'NETWORK_ERROR';
       const correlationId =
         typeof body.correlationId === 'string' &&
         /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(body.correlationId)

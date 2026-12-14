@@ -21,6 +21,11 @@ const messages: Record<string, { title: string; description: string }> = {
     description:
       'The research service did not respond in time. You can try the same request again.',
   },
+  REQUEST_TIMEOUT: {
+    title: 'Could not confirm the answer',
+    description:
+      'The connection closed before the answer was confirmed. Check this conversation for a completed reply before sending again.',
+  },
   AI_SERVICE_UNAVAILABLE: {
     title: 'Could not search the graph',
     description:

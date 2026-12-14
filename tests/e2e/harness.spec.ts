@@ -208,14 +208,14 @@ test('graph filters, layout and source inspection stay synchronized without extr
     await graph.getByRole('button', { name: 'Use 2D view' }).click();
   } else {
     await expect(graph.locator('.live-graph-canvas-3d canvas')).toBeVisible();
-    await expect(graph.locator('.graph-group-select')).toContainText('Full graph');
+    await expect(page.locator('.graph-group-filter')).toContainText('All groups');
     await page.getByRole('button', { name: 'Method A', exact: true }).click();
-    await expect(graph.locator('.graph-group-select')).toContainText('Full graph');
+    await expect(page.locator('.graph-group-filter')).toContainText('All groups');
     await page.getByRole('button', { name: 'Hypothesis C', exact: true }).click();
     await expect(graph.getByText('3D view is unavailable in this browser')).toHaveCount(0);
-    await graph.getByRole('combobox', { name: '3D graph labels' }).click();
+    await graph.getByRole('combobox', { name: 'Graph labels' }).click();
     await page.getByRole('option', { name: 'All labels' }).click();
-    await graph.getByRole('combobox', { name: '3D graph labels' }).click();
+    await graph.getByRole('combobox', { name: 'Graph labels' }).click();
     await page.getByRole('option', { name: 'Key labels' }).click();
     await expect(graph.getByRole('button', { name: 'Focus connected group' })).toBeVisible();
     await graph.getByRole('button', { name: 'Focus connected group' }).click();
@@ -230,24 +230,21 @@ test('graph filters, layout and source inspection stay synchronized without extr
     await expect(page.getByRole('heading', { name: 'Connected literature' })).toBeVisible();
     await route(page, `${project}/graph`);
     await expect(graph.locator('.live-graph-canvas-3d canvas')).toBeVisible();
-    await expect(graph.locator('.graph-group-select')).toContainText('Full graph');
+    await expect(page.locator('.graph-group-filter')).toContainText('All groups');
     await expect(
       page.getByRole('heading', { name: 'Evidence and independent assertions' }),
     ).toBeVisible();
     await graph.getByText('2D', { exact: true }).click();
   }
   await expect(graph.locator('.live-graph-canvas-3d')).toHaveCount(0);
-  await page.getByRole('combobox', { name: 'Relation status', exact: true }).click();
-  await page.getByRole('option', { name: 'Needs review relations', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Close inspector' })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Observation B', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('combobox', { name: 'Relation status' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Observation B', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Unresolved concept', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Requires review', exact: true }).click();
   await expect(
     page.getByRole('heading', { name: 'Evidence and independent assertions' }),
   ).toBeVisible();
   await page.getByRole('button', { name: 'Focus selection', exact: true }).click();
-  await page.getByRole('button', { name: 'Clear filters' }).click();
   await page.getByRole('textbox', { name: 'Filter graph items' }).fill('Unresolved');
   await expect(page.getByRole('button', { name: 'Hypothesis C', exact: true })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Unresolved concept', exact: true })).toBeVisible();
@@ -269,7 +266,7 @@ test('graph filters, layout and source inspection stay synchronized without extr
     'true',
   );
   await expect(graph.locator('canvas').first()).toBeVisible();
-  expect(queries).toEqual([{ queryType: 'SEARCH', maxDepth: 1, maxNodes: 500 }]);
+  expect(queries).toEqual([{ queryType: 'SEARCH', maxDepth: 1, maxNodes: 500, offset: 0 }]);
   await route(page, project);
   await route(page, project + '/graph');
   await expect(page.getByText('PROJECT OVERVIEW', { exact: true })).toBeVisible();
@@ -282,6 +279,75 @@ test('graph filters, layout and source inspection stay synchronized without extr
   );
   expect(queries).toHaveLength(1);
   expect(errors).toEqual([]);
+});
+
+test('all entities keeps every relation and shares group filters across 2D and 3D', async ({
+  page,
+}) => {
+  test.setTimeout(90000);
+  await login(page);
+  await page.evaluate(async (modulePath) => {
+    const { mockState } = await import(/* @vite-ignore */ modulePath);
+    const nodeId = (value: number) => `00000000-0000-4000-8000-${String(value).padStart(12, '0')}`;
+    const node = mockState.graph.nodes[0];
+    const edge = mockState.graph.edges[0];
+    mockState.graph.nodes = Array.from({ length: 121 }, (_, index) => ({
+      ...node,
+      id: nodeId(5000 + index),
+      label: `Entity ${String(index).padStart(3, '0')}`,
+    }));
+    mockState.graph.edges = Array.from({ length: 119 }, (_, index) => ({
+      ...edge,
+      id: nodeId(6000 + index),
+      sourceId: nodeId(5000),
+      targetId: nodeId(5001 + index),
+    }));
+  }, '/src/mocks/state.ts');
+  await route(page, `${project}/graph`);
+  await expect(page.getByText('PROJECT OVERVIEW', { exact: true })).toBeVisible();
+  await expect(page.getByRole('combobox', { name: 'Entity type' })).toHaveCount(0);
+  await expect(page.getByRole('combobox', { name: 'Relation status' })).toHaveCount(0);
+  const entityFilter = await page
+    .locator('.graph-filter-bar > .ant-space .ant-select')
+    .first()
+    .boundingBox();
+  const groupFilter = await page.locator('.graph-group-filter').boundingBox();
+  const expandGraph = await page.getByRole('button', { name: 'Expand graph' }).boundingBox();
+  expect(entityFilter!.x).toBeLessThan(groupFilter!.x);
+  expect(groupFilter!.x + groupFilter!.width).toBeLessThan(expandGraph!.x);
+  expect(Math.abs(entityFilter!.y - expandGraph!.y)).toBeLessThan(12);
+  const filterRowOffset = () =>
+    page.locator('.graph-filter-bar').evaluate((bar) => {
+      const control = bar.querySelector('.ant-space')!;
+      return control.getBoundingClientRect().top - bar.getBoundingClientRect().top;
+    });
+  const initialFilterY = await filterRowOffset();
+  await page.getByRole('combobox', { name: 'Number of graph entities' }).click();
+  await page.getByRole('option', { name: 'All entities' }).click();
+  await expect(page.getByText(/All 121 entities and 119 relations in 3D/)).toBeVisible();
+  expect(await filterRowOffset()).toBe(initialFilterY);
+  await expect(page.getByRole('button', { name: 'Next graph page' })).toHaveCount(0);
+
+  await page.getByRole('combobox', { name: 'Connected group' }).click();
+  await page.getByRole('option', { name: /Group 2: Entity 120 \(1\)/ }).click();
+  await expect(page.getByText(/All 1 entity and 0 relations in 3D/)).toBeVisible();
+  await page.getByText('2D', { exact: true }).click();
+  await expect(page.getByText(/All 1 entity and 0 relations in 2D/)).toBeVisible();
+  await expect(page.locator('.graph-group-filter')).toContainText('Group 2');
+
+  await page.getByRole('combobox', { name: 'Connected group' }).click();
+  await page.getByRole('option', { name: 'All groups (2)' }).click();
+  await expect(page.getByText(/All 121 entities and 119 relations in 2D/)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Next graph page' })).toHaveCount(0);
+  const layout = await page.getByRole('combobox', { name: 'Graph layout' }).boundingBox();
+  const dimension = await page.locator('.graph-stage-toolbar .ant-segmented').boundingBox();
+  expect(layout!.x + layout!.width).toBeLessThan(dimension!.x);
+  await page.getByRole('combobox', { name: 'Graph layout' }).click();
+  await expect(page.getByRole('option', { name: 'Network' })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await page.getByText('3D', { exact: true }).click();
+  await expect(page.getByText(/All 121 entities and 119 relations in 3D/)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Next graph page' })).toHaveCount(0);
 });
 
 test('mobile graph fits the viewport and its inspector returns focus to the selected item', async ({
@@ -321,7 +387,7 @@ test('empty graph search and insufficient evidence have recoverable states', asy
   await expect(page.getByRole('link', { name: /Open source paper/ })).toHaveCount(0);
   await page.getByLabel('Research question').fill('What supports observation B?');
   await page.getByRole('button', { name: 'Ask the graph' }).click();
-  await page.getByRole('button', { name: 'View evidence' }).click();
+  await expect(page.getByRole('button', { name: 'Hide evidence' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'View evidence in paper' }).first()).toBeVisible();
 });
 
@@ -596,9 +662,7 @@ test('dense 3D graph labels stay separated and selected neighbors stand out', as
   await route(page, `${project}/graph`);
   await expect(page.getByText('PROJECT OVERVIEW', { exact: true })).toBeVisible();
   const graph = page.getByRole('region', { name: 'Graph visualization' });
-  await expect(graph.getByRole('combobox', { name: 'Graph layout', exact: true })).toBeVisible();
-  await expect(graph.locator('.live-graph-canvas-3d')).toHaveCount(0);
-  await graph.getByText('3D', { exact: true }).click();
+  await expect(graph.locator('.live-graph-canvas-3d')).toBeVisible();
   const webgl = await page.evaluate(() =>
     Boolean(document.createElement('canvas').getContext('webgl2')),
   );
@@ -665,6 +729,20 @@ test('dense 3D graph labels stay separated and selected neighbors stand out', as
   await graph.getByText('2D', { exact: true }).click();
   await expect(graph.getByRole('combobox', { name: 'Graph layout', exact: true })).toBeVisible();
   expect(errors).toEqual([]);
+});
+
+test('build papers open readable details and return to the same build', async ({ page }) => {
+  await login(page);
+  await route(page, `${project}/builds/${id(70)}`);
+  await expect(page.getByRole('heading', { name: 'Graph build 1' })).toBeVisible();
+  const papers = page.getByRole('region', { name: 'Papers used for this build' });
+  await expect(papers.getByText('PDF SHA-256')).toHaveCount(0);
+  await papers.getByRole('link', { name: 'Synthetic scientific source 1' }).click();
+  await expect(page.getByRole('heading', { name: 'About this paper' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Read the paper' })).toBeVisible();
+  await expect(page.getByText('SHA-256')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Back to build 1' }).click();
+  await expect(page.getByRole('heading', { name: 'Graph build 1' })).toBeVisible();
 });
 
 test('paper preview maximizes and restores without reloading the PDF', async ({ page }) => {
@@ -735,7 +813,7 @@ test('entity mentions and remote Discovery selection beyond the first 100 nodes'
     );
   });
   await route(page, `${project}/graph`);
-  await expect(page.getByText(/up to 500 entities shown/i)).toBeVisible();
+  await expect(page.getByText(/full project graph/i)).toBeVisible();
   await page.getByRole('button', { name: 'Method A', exact: true }).click();
   const mentions = page.getByRole('region', { name: 'Paper mentions' });
   await expect(mentions.getByRole('link', { name: 'Open mentioning paper 1' })).toHaveAttribute(
@@ -1020,6 +1098,17 @@ test('Admin stays outside private Projects and removed/blocked scopes stay close
   await route(page, '/exports');
   await expect(page.getByText('This feature is not available yet')).toBeVisible();
 });
+test('Admin dashboard presents access, domains, and audit actions', async ({ page }) => {
+  await login(page, 'admin');
+  await route(page, '/admin');
+  await expect(page.getByRole('heading', { name: 'Platform overview' })).toBeVisible();
+  await expect(page.getByRole('link', { name: /Manage accounts/ })).toBeVisible();
+  await expect(page.getByRole('link', { name: /Open domain catalog/ })).toBeVisible();
+  await expect(page.getByRole('link', { name: /View audit log/ })).toBeVisible();
+  await page.getByRole('link', { name: /Manage accounts/ }).click();
+  await expect(page.getByRole('heading', { name: 'Account administration' })).toBeVisible();
+});
+
 test('Admin manages a Domain and its immutable ontology release', async ({ page }) => {
   await login(page, 'admin');
   await route(page, '/admin/domains');
