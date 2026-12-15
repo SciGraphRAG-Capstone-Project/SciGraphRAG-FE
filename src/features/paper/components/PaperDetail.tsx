@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import { useConfirmMutation } from '@/shared/hooks/useConfirmMutation';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, Button, Collapse, Descriptions, Modal, Space, Table, Tag, Typography } from 'antd';
+import { Alert, Button, Descriptions, Modal, Space, Table, Tag } from 'antd';
 import type { ProcessingVersion } from '@/entities/paper/types';
 import { canResearch } from '@/entities/project/types';
 import { useProject } from '@/entities/project';
@@ -18,6 +18,11 @@ export function PaperDetail() {
   const project = useProject();
   const { paperId = '' } = useParams();
   const navigate = useNavigate();
+  const location = useLocation();
+  const fromBuild = (location.state as { fromBuild?: string; buildNumber?: number } | null)
+    ?.fromBuild;
+  const buildNumber = (location.state as { fromBuild?: string; buildNumber?: number } | null)
+    ?.buildNumber;
   const client = useQueryClient();
   const confirmMutation = useConfirmMutation();
   const [selectedVersion, setSelectedVersion] = useState<ProcessingVersion>();
@@ -60,32 +65,52 @@ export function PaperDetail() {
       }}
     >
       {item && (
-        <div className="page-stack">
+        <div className="page-stack paper-detail-page">
           <PageHeading
             title={item.title}
             description={`${item.authors?.join(', ') || 'Authors not provided'} · ${item.publicationYear ?? 'Year not provided'}`}
-            actions={<Link to={`/projects/${project.id}/papers`}>Back to Library</Link>}
+            actions={
+              <Space wrap>
+                {fromBuild && (
+                  <Button
+                    onClick={() =>
+                      navigate(`/projects/${project.id}/builds/${encodeURIComponent(fromBuild)}`)
+                    }
+                  >
+                    Back to build {buildNumber ?? ''}
+                  </Button>
+                )}
+                <Link to={`/projects/${project.id}/papers`}>Paper library</Link>
+              </Space>
+            }
           />
-          <section className="surface panel">
-            <h2>Paper metadata</h2>
+          <section className="surface panel paper-detail-overview">
+            <div className="section-heading">
+              <div>
+                <h2>About this paper</h2>
+                <p className="muted">Publication details and summary.</p>
+              </div>
+              {source && <StatusTag value={source.status} />}
+            </div>
+            <div className="paper-detail-abstract">
+              <h3>Abstract</h3>
+              <p>{item.abstract || 'No abstract is available for this paper.'}</p>
+            </div>
             <Descriptions
               column={{ xs: 1, md: 2 }}
               items={[
-                { key: 'doi', label: 'DOI', children: item.doi || 'Not provided' },
-                { key: 'arxiv', label: 'arXiv ID', children: item.arxivId || 'Not provided' },
                 { key: 'venue', label: 'Venue', children: item.venue || 'Not provided' },
-                { key: 'created', label: 'Created', children: displayDate(item.createdAt) },
-                {
-                  key: 'abstract',
-                  label: 'Abstract',
-                  span: 'filled',
-                  children: item.abstract || 'Not provided',
-                },
+                { key: 'added', label: 'Added to library', children: displayDate(item.createdAt) },
               ]}
             />
           </section>
-          <section className="surface panel">
-            <h2>Source and provenance</h2>
+          <section className="surface panel paper-detail-source">
+            <div className="section-heading">
+              <div>
+                <h2>Read the paper</h2>
+                <p className="muted">Full text access depends on the source permissions.</p>
+              </div>
+            </div>
             <RemoteState
               pending={entry.isPending}
               error={entry.error}
@@ -95,7 +120,6 @@ export function PaperDetail() {
             >
               {source ? (
                 <>
-                  <StatusTag value={source.status} />
                   {source.domainSoftWarning && (
                     <Alert
                       type="warning"
@@ -103,6 +127,8 @@ export function PaperDetail() {
                       description={source.domainSoftWarning}
                     />
                   )}
+                  <PaperContent item={source} />
+                  <h3>Source information</h3>
                   <Descriptions
                     column={{ xs: 1, md: 2 }}
                     items={[
@@ -114,27 +140,17 @@ export function PaperDetail() {
                       {
                         key: 'source',
                         label: 'Full-text source',
-                        children: source.provenance.fullTextSource,
+                        children: displayLabel(source.provenance.fullTextSource),
                       },
                       {
                         key: 'metadata',
                         label: 'Metadata source',
-                        children: source.provenance.metadataSource,
+                        children: displayLabel(source.provenance.metadataSource),
                       },
                       {
                         key: 'retrieved',
                         label: 'Retrieved',
                         children: displayDate(source.provenance.retrievedAt),
-                      },
-                      {
-                        key: 'sha',
-                        label: 'SHA-256',
-                        children: (
-                          <details>
-                            <summary>View checksum</summary>
-                            <code className="break-text">{source.provenance.sha256}</code>
-                          </details>
-                        ),
                       },
                       {
                         key: 'rights',
@@ -146,7 +162,7 @@ export function PaperDetail() {
                       {
                         key: 'basis',
                         label: 'Rights basis',
-                        children: source.provenance.rightsBasis,
+                        children: displayLabel(source.provenance.rightsBasis),
                       },
                       {
                         key: 'terms',
@@ -155,15 +171,19 @@ export function PaperDetail() {
                       },
                     ]}
                   />
-                  <PaperContent item={source} />
                 </>
               ) : (
                 <Alert type="info" title="This Paper is not linked in the current Library." />
               )}
             </RemoteState>
           </section>
-          <section className="surface panel">
-            <h2>Processing history</h2>
+          <section className="surface panel paper-detail-processing">
+            <div className="section-heading">
+              <div>
+                <h2>Processing history</h2>
+                <p className="muted">See whether the document was prepared for graph research.</p>
+              </div>
+            </div>
             <RemoteState pending={versions.isPending} error={versions.error}>
               <Table
                 rowKey="id"
@@ -367,58 +387,6 @@ function ProcessingVersionModal({
         <h3>Processing quality</h3>
         <Descriptions size="small" column={1} items={qualityItems} />
       </section>
-
-      <Collapse
-        className="processing-technical-details"
-        size="small"
-        items={[
-          {
-            key: 'technical',
-            label: 'Technical details',
-            children: (
-              <Descriptions
-                size="small"
-                column={1}
-                items={[
-                  {
-                    key: 'job',
-                    label: 'Processing job ID',
-                    children: <CopyableTechnicalValue value={value.jobId} />,
-                  },
-                  {
-                    key: 'source',
-                    label: 'Source ID',
-                    children: <CopyableTechnicalValue value={value.sourceId} />,
-                  },
-                  {
-                    key: 'input',
-                    label: 'Input checksum',
-                    children: <CopyableTechnicalValue value={value.inputSha256} />,
-                  },
-                  ...(value.parseArtifact.sha256
-                    ? [
-                        {
-                          key: 'parse-checksum',
-                          label: 'Parsed document checksum',
-                          children: <CopyableTechnicalValue value={value.parseArtifact.sha256} />,
-                        },
-                      ]
-                    : []),
-                  ...(value.chunkArtifact.sha256
-                    ? [
-                        {
-                          key: 'chunk-checksum',
-                          label: 'Search chunks checksum',
-                          children: <CopyableTechnicalValue value={value.chunkArtifact.sha256} />,
-                        },
-                      ]
-                    : []),
-                ]}
-              />
-            ),
-          },
-        ]}
-      />
     </Modal>
   );
 }
@@ -440,14 +408,6 @@ function ProcessingOutput({
       </div>
       <span>{description}</span>
     </div>
-  );
-}
-
-function CopyableTechnicalValue({ value }: { value: string }) {
-  return (
-    <Typography.Text className="processing-technical-value" code copyable={{ text: value }}>
-      {value}
-    </Typography.Text>
   );
 }
 

@@ -11,7 +11,7 @@ import { Discovery } from '@/features/graph/components/Discovery';
 import { GraphExplorer } from '@/features/graph/components/GraphExplorer';
 import type { GraphNode, GraphQuery, GraphResult } from '@/features/graph/types';
 import { buildFixture, demoUsers, fixtureId, fixtureProject, graphFixture } from '@/mocks/fixtures';
-import { graphKeys } from '@/features/graph/api';
+import { graphApi, graphKeys } from '@/features/graph/api';
 import { explorationCache, graphViewCache, graph3DCache } from '@/features/graph/graphViewCache';
 import { jobKeys } from '@/features/job/api';
 import { server } from '@/mocks/server';
@@ -28,7 +28,7 @@ vi.mock('cytoscape', () => ({
     pan: () => ({ x: 0, y: 0 }),
     elements: () => ({ removeClass: vi.fn(), addClass: vi.fn() }),
     nodes: () => ({ addClass: vi.fn(), style: vi.fn(), forEach: vi.fn() }),
-    edges: () => ({ style: vi.fn() }),
+    edges: () => ({ style: vi.fn(), toggleClass: vi.fn() }),
     getElementById: () => ({ empty: () => true }),
   }),
 }));
@@ -49,7 +49,11 @@ const initial: GraphResult = {
 const source = node(2000, 'Outside initial hundred');
 const target = node(2001, 'Rare target entity');
 
-beforeAll(() => server.listen({ onUnhandledRequest: 'error' }));
+const originalGetContext = HTMLCanvasElement.prototype.getContext;
+beforeAll(() => {
+  server.listen({ onUnhandledRequest: 'error' });
+  HTMLCanvasElement.prototype.getContext = (() => null) as typeof originalGetContext;
+});
 beforeEach(async () => {
   resetMockState();
   session.set(null);
@@ -63,7 +67,10 @@ afterEach(() => {
   server.resetHandlers();
   session.set(null);
 });
-afterAll(() => server.close());
+afterAll(() => {
+  server.close();
+  HTMLCanvasElement.prototype.getContext = originalGetContext;
+});
 
 function mount(
   content: ReactNode,
@@ -109,6 +116,43 @@ async function select(label: string, text: string) {
 }
 
 describe('F14/F15 graph overview', () => {
+  it('shows every entity and relation in both dimensions without refetching the graph', async () => {
+    const graph = {
+      ...graphFixture,
+      nodes: Array.from({ length: 120 }, (_, index) =>
+        node(3000 + index, `Entity ${String(index).padStart(3, '0')}`),
+      ),
+      edges: Array.from({ length: 119 }, (_, index) => ({
+        ...graphFixture.edges[0],
+        id: fixtureId(4000 + index),
+        sourceId: fixtureId(3000),
+        targetId: fixtureId(3001 + index),
+      })),
+    };
+    const query = vi.fn(() => ok(graph));
+    server.use(http.post(queryUrl, query));
+    mount(<GraphExplorer />);
+    expect(await screen.findByRole('button', { name: 'Entity 000' })).toBeVisible();
+    expect(await screen.findByText('3D', { exact: true })).toBeVisible();
+    fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Number of graph entities' }));
+    fireEvent.click(await screen.findByRole('option', { name: 'All entities' }));
+    expect(screen.getByText(/All 120 entities and 119 relations in 3D/)).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Next graph page' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByText('2D', { exact: true }));
+    expect(screen.getByText(/All 120 entities and 119 relations in 2D/)).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Next graph page' })).not.toBeInTheDocument();
+    const allKey =
+      graph.buildId +
+      ':' +
+      graph.nodes
+        .map((item) => item.id)
+        .sort()
+        .join(',');
+    expect(graphViewCache.get(allKey)?.layout).toBe('grid');
+    expect(screen.getByRole('button', { name: 'Entity 000' })).toBeVisible();
+    expect(query).toHaveBeenCalledTimes(1);
+  });
+
   it('retains the selection and cached overview when returning from another screen', async () => {
     const query = vi.fn(() => ok(graphFixture));
     server.use(http.post(queryUrl, query));
@@ -136,7 +180,12 @@ describe('F14/F15 graph overview', () => {
     server.use(
       http.post(queryUrl, async ({ request }) => {
         expect(new URL(request.url).searchParams.get('buildId')).toBe(historicalBuildId);
-        expect(await request.json()).toEqual({ queryType: 'SEARCH', maxDepth: 1, maxNodes: 500 });
+        expect(await request.json()).toEqual({
+          queryType: 'SEARCH',
+          maxDepth: 1,
+          maxNodes: 500,
+          offset: 0,
+        });
         return ok({ ...graphFixture, buildId: historicalBuildId, buildNumber: 2, readOnly: true });
       }),
     );
@@ -197,22 +246,56 @@ describe('F14/F15 graph overview', () => {
     expect(await screen.findByRole('button', { name: 'Method A' })).toBeVisible();
   });
 
-  it('keeps a truncated response usable when connections point outside its returned nodes', async () => {
+  it('loads every overview page and retains relations crossing page boundaries', async () => {
+    const nodes = Array.from({ length: 1371 }, (_, index) => node(4000 + index, `Entity ${index}`));
+    const edge = {
+      ...graphFixture.edges[0],
+      id: fixtureId(9900),
+      sourceId: nodes[0].id,
+      targetId: nodes[500].id,
+    };
+    const offsets: number[] = [];
     server.use(
-      http.post(queryUrl, () =>
-        ok({ ...graphFixture, nodes: graphFixture.nodes.slice(0, 2), truncated: true }),
-      ),
+      http.post(queryUrl, async ({ request }) => {
+        const input = (await request.json()) as GraphQuery;
+        offsets.push(input.offset ?? -1);
+        return ok({
+          ...graphFixture,
+          nodes: nodes.slice(input.offset ?? 0, (input.offset ?? 0) + 500),
+          edges: input.offset === 0 ? [edge] : [],
+          truncated: (input.offset ?? 0) + 500 < nodes.length,
+        });
+      }),
+    );
+
+    const result = await graphApi.fullOverview(fixtureProject().id);
+
+    expect(offsets).toEqual([0, 500, 1000]);
+    expect(result.nodes).toHaveLength(1371);
+    expect(result.edges).toEqual([edge]);
+    expect(result.truncated).toBe(false);
+  });
+
+  it('keeps a truncated neighborhood usable when connections point outside its returned nodes', async () => {
+    server.use(
+      http.post(queryUrl, async ({ request }) => {
+        const input = (await request.json()) as GraphQuery;
+        return ok(
+          input.offset !== undefined
+            ? graphFixture
+            : { ...graphFixture, nodes: graphFixture.nodes.slice(0, 2), truncated: true },
+        );
+      }),
     );
     mount(<GraphExplorer />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Method A' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Explore one-hop neighbors' }));
     expect(await screen.findByText('Showing a bounded graph view')).toBeVisible();
     expect(screen.getByText('Some connections could not be shown')).toBeVisible();
     expect(screen.getByText(/2 entities · 1 relations loaded/)).toBeVisible();
     expect(screen.queryByRole('button', { name: 'Requires review' })).not.toBeInTheDocument();
     expect(await screen.findByRole('region', { name: 'Graph visualization' })).toBeVisible();
-    fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Relation status' }));
-    fireEvent.click(await screen.findByRole('option', { name: 'Needs review relations' }));
-    expect(await screen.findByText(/No entities match these filters/)).toBeVisible();
-    fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+    expect(screen.queryByRole('combobox', { name: 'Relation status' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Method A' })).toBeVisible();
   });
 
@@ -245,29 +328,24 @@ describe('F14/F15 graph overview', () => {
 describe('F14/F15 entity paper mentions', () => {
   it('filters a loaded graph locally and clears evidence selection when its view changes', async () => {
     const graph = structuredClone(graphFixture);
-    graph.nodes[0].nodeType = 'METHOD';
+    graph.nodes.push(node(9998, 'Isolated concept'));
     const query = vi.fn(() => ok(graph));
     server.use(http.post(queryUrl, query));
     mount(<GraphExplorer />);
     fireEvent.click(await screen.findByRole('button', { name: 'Method A' }));
     expect(await screen.findByText('Evidence and independent assertions')).toBeVisible();
-    fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Entity type' }));
-    fireEvent.click(await screen.findByRole('option', { name: 'Method' }));
-    expect(screen.getByRole('button', { name: 'Method A' })).toHaveAttribute(
-      'aria-pressed',
-      'false',
-    );
-    expect(screen.queryByRole('button', { name: 'Observation B' })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
-    fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Relation status' }));
-    fireEvent.click(await screen.findByRole('option', { name: 'Needs review relations' }));
-    expect(screen.getByRole('button', { name: 'Requires review' })).toBeVisible();
+    expect(screen.queryByRole('combobox', { name: 'Entity type' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('combobox', { name: 'Relation status' })).not.toBeInTheDocument();
+    fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Connected group' }));
+    fireEvent.click(await screen.findByRole('option', { name: /Group 2: Isolated concept/ }));
+    expect(screen.queryByText('Evidence and independent assertions')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Method A' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+    expect(screen.getByRole('button', { name: 'Requires review' })).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: 'Requires review' }));
     const inspector = await screen.findByRole('dialog', { name: 'Source inspector' });
     expect(within(inspector).getByText('Hypothesis C → Unresolved concept')).toBeVisible();
     fireEvent.click(within(inspector).getByRole('button', { name: 'Close' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
     const localSearch = screen.getByRole('textbox', { name: 'Filter graph items' });
     fireEvent.change(localSearch, { target: { value: 'Example 4' } });
     expect(screen.getByRole('button', { name: 'Unresolved concept' })).toBeVisible();
@@ -275,6 +353,7 @@ describe('F14/F15 entity paper mentions', () => {
     fireEvent.change(localSearch, { target: { value: 'No matching item' } });
     expect(screen.getByText('No matching entities in this view.')).toBeVisible();
     expect(screen.getByText('No matching relations in this view.')).toBeVisible();
+    fireEvent.click(screen.getByText('2D', { exact: true }));
     fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Graph layout' }));
     fireEvent.click(await screen.findByRole('option', { name: 'Circle' }));
     fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Graph labels' }));
@@ -328,6 +407,32 @@ describe('F14/F15 entity paper mentions', () => {
 });
 
 describe('F18 remote entity selection', () => {
+  it('can retry a failed ranked overview without changing the hop selection', async () => {
+    let requests = 0;
+    server.use(
+      http.post(
+        'http://localhost:8080/api/v1/projects/:projectId/graph/hidden-paths/overview',
+        async ({ request }) => {
+          requests += 1;
+          expect(await request.json()).toEqual({ maxHops: 3 });
+          if (requests === 1)
+            return HttpResponse.json({ errorCode: 'AI_TIMEOUT' }, { status: 504 });
+          return ok({
+            resultId: fixtureId(3901),
+            buildId: graphFixture.buildId,
+            outcome: 'NO_GROUNDED_PATH',
+            paths: [],
+            hasMore: false,
+          });
+        },
+      ),
+    );
+    mount(<Discovery />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('No grounded path found in this scope')).toBeVisible();
+    expect(requests).toBe(2);
+  });
+
   it('loads the ranked overview, paginates it and returns from pair search', async () => {
     const overviewRequests: Record<string, unknown>[] = [];
     server.use(

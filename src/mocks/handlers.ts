@@ -676,14 +676,15 @@ export const handlers = [
           )
         )
           return fail(request, 409, 'INVALID_STATE_TRANSITION');
+        const createdAt = new Date();
         const invite: Invitation & { token: string } = {
           id: crypto.randomUUID(),
           projectId,
           email: body.email,
           role: body.role as 'RESEARCHER' | 'CURATOR',
           status: 'PENDING',
-          createdAt: new Date().toISOString(),
-          expiresAt: new Date(Date.now() + 7 * 86400000).toISOString(),
+          createdAt: createdAt.toISOString(),
+          expiresAt: new Date(createdAt.getTime() + 7 * 86400000).toISOString(),
           token: crypto.randomUUID(),
         };
         db.invitations.push(invite);
@@ -990,6 +991,21 @@ export const handlers = [
           id: crypto.randomUUID(),
           projectId,
           paperIds: body.paperIds as string[],
+          papers: (body.paperIds as string[]).map((paperId) => {
+            const selected = db.papers.find((item) => item.paper.id === paperId);
+            return {
+              paperId,
+              title: selected?.paper.title,
+              authors: selected?.paper.authors,
+              publicationYear: selected?.paper.publicationYear,
+              venue: selected?.paper.venue,
+              doi: selected?.paper.doi,
+              arxivId: selected?.paper.arxivId,
+              sourceSha256: selected?.paper.contentSha256,
+              processingRunId: selected?.provenance.ingestionRunId,
+              processingConfigId: 'synthetic-processing-v1',
+            };
+          }),
           jobId: crypto.randomUUID(),
           buildNumber: db.builds.length + 1,
           status: 'QUEUED' as const,
@@ -1085,6 +1101,25 @@ export const handlers = [
       if (suffix === '/graph/query') {
         if (body.text !== undefined && (typeof body.text !== 'string' || body.text.length > 2000))
           return fail(request, 422, 'VALIDATION_ERROR');
+        const overview = body.queryType === 'SEARCH' && !String(body.text ?? '').trim();
+        if (overview) {
+          const offset = typeof body.offset === 'number' ? body.offset : 0;
+          const limit = typeof body.maxNodes === 'number' ? body.maxNodes : 100;
+          if (!Number.isInteger(offset) || offset < 0 || limit < 1 || limit > 500)
+            return fail(request, 422, 'VALIDATION_ERROR');
+          const ordered = [...db.graph.nodes].sort(
+            (left, right) =>
+              left.label.localeCompare(right.label) || left.id.localeCompare(right.id),
+          );
+          const selected = ordered.slice(offset, offset + limit);
+          const ids = new Set(selected.map((node) => node.id));
+          return ok({
+            ...db.graph,
+            truncated: offset + limit < ordered.length,
+            nodes: selected,
+            edges: db.graph.edges.filter((edge) => ids.has(edge.sourceId)),
+          });
+        }
         const text = String(body.text ?? '').toLowerCase();
         const seeds = db.graph.nodes.filter((node) =>
           body.queryType === 'NEIGHBORHOOD'

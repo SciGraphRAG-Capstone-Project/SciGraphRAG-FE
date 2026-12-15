@@ -69,6 +69,53 @@ export const graphApi = {
       })
     ).data.data;
   },
+  async fullOverview(id: string, signal?: AbortSignal, buildId?: string): Promise<GraphResult> {
+    const nodes = new Map<string, GraphResult['nodes'][number]>();
+    const edges = new Map<string, GraphResult['edges'][number]>();
+    const first = await graphApi.query(
+      id,
+      { queryType: 'SEARCH', maxDepth: 1, maxNodes: 500, offset: 0 },
+      signal,
+      buildId,
+    );
+    const append = (page: GraphResult) => {
+      if (page.buildId !== first.buildId)
+        throw new Error('The graph build changed while loading its overview. Refresh the graph.');
+      const countBefore = nodes.size;
+      for (const node of page.nodes) nodes.set(node.id, node);
+      for (const edge of page.edges) edges.set(edge.id, edge);
+      if (page.truncated && nodes.size === countBefore)
+        throw new Error('The graph overview did not advance to the next page. Refresh the graph.');
+    };
+    const complete = (): GraphResult => ({
+      ...first,
+      nodes: [...nodes.values()],
+      edges: [...edges.values()],
+      truncated: false,
+    });
+    append(first);
+    if (!first.truncated) return complete();
+    let offset = 500;
+    while (true) {
+      // Bound concurrent requests to two pages so one browser cannot flood Neo4j.
+      const pages = await Promise.allSettled(
+        [offset, offset + 500].map((pageOffset) =>
+          graphApi.query(
+            id,
+            { queryType: 'SEARCH', maxDepth: 1, maxNodes: 500, offset: pageOffset },
+            signal,
+            buildId,
+          ),
+        ),
+      );
+      for (const page of pages) {
+        if (page.status === 'rejected') throw page.reason;
+        append(page.value);
+        if (!page.value.truncated) return complete();
+      }
+      offset += 1000;
+    }
+  },
   async evidence(id: string, kind: 'entities' | 'relations', targetId: string, buildId?: string) {
     return (
       await api.get<Envelope<EvidenceResult>>(

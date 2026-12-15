@@ -75,6 +75,7 @@ export interface GraphQuery {
   entityIds?: string[];
   maxDepth?: number;
   maxNodes?: number;
+  offset?: number;
 }
 export interface QaResult {
   resultId: string;

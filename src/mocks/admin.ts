@@ -74,6 +74,20 @@ export function adminMock(request: Request, body: Record<string, unknown>) {
       db.idempotency.set(cacheKey, { fingerprint, body: structuredClone(data), status: 201 });
     return ok(data, 201);
   }
+  if (path === '/api/v1/admin/overview' && method === 'GET')
+    return ok({
+      accounts: db.users.length,
+      activeAccounts: db.users.filter((user) => user.status === 'ACTIVE').length,
+      suspendedAccounts: db.users.filter((user) => user.status === 'SUSPENDED').length,
+      projects: db.projects.length,
+      activeProjects: db.projects.filter((item) => item.project.status === 'ACTIVE').length,
+      papers: db.papers.length,
+      papersWithoutAbstract: db.papers.filter((entry) => !entry.paper.abstract).length,
+      builds: db.builds.length,
+      activeBuilds: db.builds.filter((build) => build.active).length,
+      runningJobs: 0,
+      failedJobsLast7Days: 0,
+    });
   if (path === '/api/v1/admin/audit-events' && method === 'GET') {
     const events = db.auditEvents.filter((event) =>
       (['action', 'targetType', 'targetId'] as const).every(

@@ -2,19 +2,22 @@ import { test, expect, type Page } from '@playwright/test';
 const id = (value: number) => `00000000-0000-4000-8000-${String(value).padStart(12, '0')}`;
 const project = `/projects/${id(10)}`;
 function contrast(foreground: string, background: string) {
-  const luminance = (color: string) =>
-    color
-      .match(/[\d.]+/g)!
-      .slice(0, 3)
-      .map(Number)
-      .reduce((sum, value, index) => {
-        const channel = value / 255;
-        return (
-          sum +
-          [0.2126, 0.7152, 0.0722][index] *
-            (channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4)
-        );
-      }, 0);
+  const luminance = (color: string) => {
+    const channels = color.startsWith('#')
+      ? [1, 3, 5].map((index) => parseInt(color.slice(index, index + 2), 16))
+      : color
+          .match(/[\d.]+/g)!
+          .slice(0, 3)
+          .map(Number);
+    return channels.reduce((sum, value, index) => {
+      const channel = value / 255;
+      return (
+        sum +
+        [0.2126, 0.7152, 0.0722][index] *
+          (channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4)
+      );
+    }, 0);
+  };
   const a = luminance(foreground),
     b = luminance(background);
   return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
@@ -208,14 +211,14 @@ test('graph filters, layout and source inspection stay synchronized without extr
     await graph.getByRole('button', { name: 'Use 2D view' }).click();
   } else {
     await expect(graph.locator('.live-graph-canvas-3d canvas')).toBeVisible();
-    await expect(graph.locator('.graph-group-select')).toContainText('Full graph');
+    await expect(page.locator('.graph-group-filter')).toContainText('All groups');
     await page.getByRole('button', { name: 'Method A', exact: true }).click();
-    await expect(graph.locator('.graph-group-select')).toContainText('Full graph');
+    await expect(page.locator('.graph-group-filter')).toContainText('All groups');
     await page.getByRole('button', { name: 'Hypothesis C', exact: true }).click();
     await expect(graph.getByText('3D view is unavailable in this browser')).toHaveCount(0);
-    await graph.getByRole('combobox', { name: '3D graph labels' }).click();
+    await graph.getByRole('combobox', { name: 'Graph labels' }).click();
     await page.getByRole('option', { name: 'All labels' }).click();
-    await graph.getByRole('combobox', { name: '3D graph labels' }).click();
+    await graph.getByRole('combobox', { name: 'Graph labels' }).click();
     await page.getByRole('option', { name: 'Key labels' }).click();
     await expect(graph.getByRole('button', { name: 'Focus connected group' })).toBeVisible();
     await graph.getByRole('button', { name: 'Focus connected group' }).click();
@@ -230,24 +233,21 @@ test('graph filters, layout and source inspection stay synchronized without extr
     await expect(page.getByRole('heading', { name: 'Connected literature' })).toBeVisible();
     await route(page, `${project}/graph`);
     await expect(graph.locator('.live-graph-canvas-3d canvas')).toBeVisible();
-    await expect(graph.locator('.graph-group-select')).toContainText('Full graph');
+    await expect(page.locator('.graph-group-filter')).toContainText('All groups');
     await expect(
       page.getByRole('heading', { name: 'Evidence and independent assertions' }),
     ).toBeVisible();
     await graph.getByText('2D', { exact: true }).click();
   }
   await expect(graph.locator('.live-graph-canvas-3d')).toHaveCount(0);
-  await page.getByRole('combobox', { name: 'Relation status', exact: true }).click();
-  await page.getByRole('option', { name: 'Needs review relations', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Close inspector' })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Observation B', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('combobox', { name: 'Relation status' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Observation B', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Unresolved concept', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Requires review', exact: true }).click();
   await expect(
     page.getByRole('heading', { name: 'Evidence and independent assertions' }),
   ).toBeVisible();
   await page.getByRole('button', { name: 'Focus selection', exact: true }).click();
-  await page.getByRole('button', { name: 'Clear filters' }).click();
   await page.getByRole('textbox', { name: 'Filter graph items' }).fill('Unresolved');
   await expect(page.getByRole('button', { name: 'Hypothesis C', exact: true })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Unresolved concept', exact: true })).toBeVisible();
@@ -269,7 +269,7 @@ test('graph filters, layout and source inspection stay synchronized without extr
     'true',
   );
   await expect(graph.locator('canvas').first()).toBeVisible();
-  expect(queries).toEqual([{ queryType: 'SEARCH', maxDepth: 1, maxNodes: 500 }]);
+  expect(queries).toEqual([{ queryType: 'SEARCH', maxDepth: 1, maxNodes: 500, offset: 0 }]);
   await route(page, project);
   await route(page, project + '/graph');
   await expect(page.getByText('PROJECT OVERVIEW', { exact: true })).toBeVisible();
@@ -282,6 +282,75 @@ test('graph filters, layout and source inspection stay synchronized without extr
   );
   expect(queries).toHaveLength(1);
   expect(errors).toEqual([]);
+});
+
+test('all entities keeps every relation and shares group filters across 2D and 3D', async ({
+  page,
+}) => {
+  test.setTimeout(90000);
+  await login(page);
+  await page.evaluate(async (modulePath) => {
+    const { mockState } = await import(/* @vite-ignore */ modulePath);
+    const nodeId = (value: number) => `00000000-0000-4000-8000-${String(value).padStart(12, '0')}`;
+    const node = mockState.graph.nodes[0];
+    const edge = mockState.graph.edges[0];
+    mockState.graph.nodes = Array.from({ length: 121 }, (_, index) => ({
+      ...node,
+      id: nodeId(5000 + index),
+      label: `Entity ${String(index).padStart(3, '0')}`,
+    }));
+    mockState.graph.edges = Array.from({ length: 119 }, (_, index) => ({
+      ...edge,
+      id: nodeId(6000 + index),
+      sourceId: nodeId(5000),
+      targetId: nodeId(5001 + index),
+    }));
+  }, '/src/mocks/state.ts');
+  await route(page, `${project}/graph`);
+  await expect(page.getByText('PROJECT OVERVIEW', { exact: true })).toBeVisible();
+  await expect(page.getByRole('combobox', { name: 'Entity type' })).toHaveCount(0);
+  await expect(page.getByRole('combobox', { name: 'Relation status' })).toHaveCount(0);
+  const entityFilter = await page
+    .locator('.graph-filter-bar > .ant-space .ant-select')
+    .first()
+    .boundingBox();
+  const groupFilter = await page.locator('.graph-group-filter').boundingBox();
+  const expandGraph = await page.getByRole('button', { name: 'Expand graph' }).boundingBox();
+  expect(entityFilter!.x).toBeLessThan(groupFilter!.x);
+  expect(groupFilter!.x + groupFilter!.width).toBeLessThan(expandGraph!.x);
+  expect(Math.abs(entityFilter!.y - expandGraph!.y)).toBeLessThan(12);
+  const filterRowOffset = () =>
+    page.locator('.graph-filter-bar').evaluate((bar) => {
+      const control = bar.querySelector('.ant-space')!;
+      return control.getBoundingClientRect().top - bar.getBoundingClientRect().top;
+    });
+  const initialFilterY = await filterRowOffset();
+  await page.getByRole('combobox', { name: 'Number of graph entities' }).click();
+  await page.getByRole('option', { name: 'All entities' }).click();
+  await expect(page.getByText(/All 121 entities and 119 relations in 3D/)).toBeVisible();
+  expect(await filterRowOffset()).toBe(initialFilterY);
+  await expect(page.getByRole('button', { name: 'Next graph page' })).toHaveCount(0);
+
+  await page.getByRole('combobox', { name: 'Connected group' }).click();
+  await page.getByRole('option', { name: /Group 2: Entity 120 \(1\)/ }).click();
+  await expect(page.getByText(/All 1 entity and 0 relations in 3D/)).toBeVisible();
+  await page.getByText('2D', { exact: true }).click();
+  await expect(page.getByText(/All 1 entity and 0 relations in 2D/)).toBeVisible();
+  await expect(page.locator('.graph-group-filter')).toContainText('Group 2');
+
+  await page.getByRole('combobox', { name: 'Connected group' }).click();
+  await page.getByRole('option', { name: 'All groups (2)' }).click();
+  await expect(page.getByText(/All 121 entities and 119 relations in 2D/)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Next graph page' })).toHaveCount(0);
+  const layout = await page.getByRole('combobox', { name: 'Graph layout' }).boundingBox();
+  const dimension = await page.locator('.graph-stage-toolbar .ant-segmented').boundingBox();
+  expect(layout!.x + layout!.width).toBeLessThan(dimension!.x);
+  await page.getByRole('combobox', { name: 'Graph layout' }).click();
+  await expect(page.getByRole('option', { name: 'Network' })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await page.getByText('3D', { exact: true }).click();
+  await expect(page.getByText(/All 121 entities and 119 relations in 3D/)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Next graph page' })).toHaveCount(0);
 });
 
 test('mobile graph fits the viewport and its inspector returns focus to the selected item', async ({
@@ -321,7 +390,7 @@ test('empty graph search and insufficient evidence have recoverable states', asy
   await expect(page.getByRole('link', { name: /Open source paper/ })).toHaveCount(0);
   await page.getByLabel('Research question').fill('What supports observation B?');
   await page.getByRole('button', { name: 'Ask the graph' }).click();
-  await page.getByRole('button', { name: 'View evidence' }).click();
+  await expect(page.getByRole('button', { name: 'Hide evidence' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'View evidence in paper' }).first()).toBeVisible();
 });
 
@@ -430,6 +499,7 @@ test('light mode panels and control outlines stay distinct across shared screens
   await route(page, `${project}/graph`);
   const search = page.locator('.graph-filter-bar');
   await expect(search).toBeVisible();
+  await page.getByRole('radiogroup', { name: 'Graph view' }).getByText('2D').click();
   await expect(search).toHaveCSS('border-bottom-width', '1px');
   const colors = await search.evaluate((element) => {
     const panel = getComputedStyle(element);
@@ -446,9 +516,14 @@ test('light mode panels and control outlines stay distinct across shared screens
   expect(contrast(colors.control, colors.surface)).toBeGreaterThanOrEqual(4.5);
   const grid = await page.locator('.live-graph-canvas').evaluate((element) => {
     const style = getComputedStyle(element);
-    return [style.backgroundImage.match(/rgb\([^)]+\)/)![0], style.backgroundColor];
+    return [
+      style.backgroundImage,
+      style.getPropertyValue('--grid-line').trim(),
+      style.backgroundColor,
+    ];
   });
-  expect(contrast(grid[0], grid[1])).toBeLessThan(contrast(colors.panel, colors.surface));
+  expect(grid[0]).toContain('radial-gradient');
+  expect(contrast(grid[1], grid[2])).toBeLessThan(contrast(colors.panel, colors.surface));
   await route(page, `${project}/workspace`);
   await page.getByRole('button', { name: 'New chat' }).first().click();
   const composer = page.locator('.chat-composer-form');
@@ -512,7 +587,7 @@ test('OWNER creates a private Draft and uses Project-scoped navigation', async (
   await page.getByRole('button', { name: 'Start Full Build (1 Papers)' }).click();
   await expect(page.getByRole('heading', { name: 'Graph build 2' })).toBeVisible();
   await expect(page.locator('[data-status="ACTIVE"]').first()).toBeVisible({ timeout: 20000 });
-  await expect(page.getByRole('link', { name: 'Explore active graph' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Explore active graph' })).toBeVisible();
   expect(errors).toEqual([]);
 });
 test('single candidate import and reference batch cancellation stay separate', async ({ page }) => {
@@ -596,9 +671,7 @@ test('dense 3D graph labels stay separated and selected neighbors stand out', as
   await route(page, `${project}/graph`);
   await expect(page.getByText('PROJECT OVERVIEW', { exact: true })).toBeVisible();
   const graph = page.getByRole('region', { name: 'Graph visualization' });
-  await expect(graph.getByRole('combobox', { name: 'Graph layout', exact: true })).toBeVisible();
-  await expect(graph.locator('.live-graph-canvas-3d')).toHaveCount(0);
-  await graph.getByText('3D', { exact: true }).click();
+  await expect(graph.locator('.live-graph-canvas-3d')).toBeVisible();
   const webgl = await page.evaluate(() =>
     Boolean(document.createElement('canvas').getContext('webgl2')),
   );
@@ -643,12 +716,10 @@ test('dense 3D graph labels stay separated and selected neighbors stand out', as
     const colors = await graph.locator('.live-graph-canvas-3d').evaluate((element) => {
       const label = element.querySelector('.graph-3d-node-label.is-highlighted')!;
       const hint = element.parentElement!.querySelector('.graph-map-hint')!;
-      const button = element.parentElement!.querySelector('button')!;
       return {
         background: getComputedStyle(element).backgroundColor,
         label: [getComputedStyle(label).color, getComputedStyle(label).backgroundColor],
         hint: getComputedStyle(hint).color,
-        button: [getComputedStyle(button).color, getComputedStyle(button).backgroundColor],
       };
     });
     expect(colors.background).toBe(
@@ -656,7 +727,18 @@ test('dense 3D graph labels stay separated and selected neighbors stand out', as
     );
     expect(contrast(colors.label[0], colors.label[1])).toBeGreaterThanOrEqual(4.5);
     expect(contrast(colors.hint, colors.background)).toBeGreaterThanOrEqual(4.5);
-    expect(contrast(colors.button[0], colors.button[1])).toBeGreaterThanOrEqual(4.5);
+    await expect
+      .poll(async () => {
+        const [foreground, background] = await graph
+          .locator('.graph-viewport-tools')
+          .getByRole('button', { name: 'Fit graph' })
+          .evaluate((button) => {
+            const style = getComputedStyle(button);
+            return [style.color, style.backgroundColor];
+          });
+        return contrast(foreground, background);
+      })
+      .toBeGreaterThanOrEqual(4.5);
     await expect(selectedLabel).toHaveText('Scientific concept 1');
     expect(await canvas.evaluate((element, original) => element === original, originalCanvas)).toBe(
       true,
@@ -665,6 +747,20 @@ test('dense 3D graph labels stay separated and selected neighbors stand out', as
   await graph.getByText('2D', { exact: true }).click();
   await expect(graph.getByRole('combobox', { name: 'Graph layout', exact: true })).toBeVisible();
   expect(errors).toEqual([]);
+});
+
+test('build papers open readable details and return to the same build', async ({ page }) => {
+  await login(page);
+  await route(page, `${project}/builds/${id(70)}`);
+  await expect(page.getByRole('heading', { name: 'Graph build 1' })).toBeVisible();
+  const papers = page.getByRole('region', { name: 'Papers used for this build' });
+  await expect(papers.getByText('PDF SHA-256')).toHaveCount(0);
+  await papers.getByRole('link', { name: 'Synthetic scientific source 1' }).click();
+  await expect(page.getByRole('heading', { name: 'About this paper' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Read the paper' })).toBeVisible();
+  await expect(page.getByText('SHA-256')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Back to build 1' }).click();
+  await expect(page.getByRole('heading', { name: 'Graph build 1' })).toBeVisible();
 });
 
 test('paper preview maximizes and restores without reloading the PDF', async ({ page }) => {
@@ -735,7 +831,10 @@ test('entity mentions and remote Discovery selection beyond the first 100 nodes'
     );
   });
   await route(page, `${project}/graph`);
-  await expect(page.getByText(/up to 500 entities shown/i)).toBeVisible();
+  await expect(page.getByText(/full project graph/i)).toBeVisible();
+  await page.getByRole('combobox', { name: 'Number of graph entities' }).click();
+  await page.getByRole('option', { name: 'Top 500 connected' }).click();
+  await page.getByRole('textbox', { name: 'Filter graph items' }).fill('Method A');
   await page.getByRole('button', { name: 'Method A', exact: true }).click();
   const mentions = page.getByRole('region', { name: 'Paper mentions' });
   await expect(mentions.getByRole('link', { name: 'Open mentioning paper 1' })).toHaveAttribute(
@@ -1020,6 +1119,19 @@ test('Admin stays outside private Projects and removed/blocked scopes stay close
   await route(page, '/exports');
   await expect(page.getByText('This feature is not available yet')).toBeVisible();
 });
+test('Admin dashboard presents access, domains, and audit actions', async ({ page }) => {
+  await login(page, 'admin');
+  await route(page, '/admin');
+  await expect(page.getByRole('heading', { name: 'Platform overview' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Account management' })).toBeVisible();
+  await expect(page.getByRole('main').getByRole('link', { name: /Domain catalog/ })).toBeVisible();
+  await expect(
+    page.getByRole('main').getByRole('link', { name: 'audit Audit trail' }),
+  ).toBeVisible();
+  await page.getByRole('link', { name: 'Account management' }).click();
+  await expect(page.getByRole('heading', { name: 'Account administration' })).toBeVisible();
+});
+
 test('Admin manages a Domain and its immutable ontology release', async ({ page }) => {
   await login(page, 'admin');
   await route(page, '/admin/domains');

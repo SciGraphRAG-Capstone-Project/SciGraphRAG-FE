@@ -11,8 +11,9 @@ import { RemoteState } from '@/shared/components/RemoteState';
 import { MutationFeedback } from '@/shared/components/MutationFeedback';
 import { RecordedValue } from '@/shared/components/RecordedValue';
 import { useCommand } from '@/shared/hooks/useCommand';
+import { ApiError } from '@/shared/api/client';
 import { jobApi, jobKeys } from '../api';
-import { buildTerminal, type BuildInput, type GraphBuild } from '../types';
+import { buildTerminal, type BuildInput, type BuildPaper, type GraphBuild } from '../types';
 import { StatusTag } from '@/shared/components/StatusTag';
 import { displayDate, displayLabel } from '@/shared/lib/presentation';
 export function GraphBuilds() {
@@ -210,7 +211,14 @@ export function GraphBuilds() {
               Start Full Build ({selected.length} Papers)
             </Button>
           </div>
-          <MutationFeedback error={start.error} />
+          <MutationFeedback
+            error={start.error}
+            errorTitle={
+              start.error instanceof ApiError && start.error.code === 'DOMAIN_INACTIVE'
+                ? 'Publish the Project domain ontology release before starting a graph build.'
+                : undefined
+            }
+          />
         </section>
       )}
     </div>
@@ -218,6 +226,7 @@ export function GraphBuilds() {
 }
 export function BuildDetail() {
   const project = useProject();
+  const navigate = useNavigate();
   const client = useQueryClient();
   const { message, modal } = App.useApp();
   const { buildId = '' } = useParams();
@@ -247,6 +256,9 @@ export function BuildDetail() {
       void client.invalidateQueries({ queryKey: ['project', project.id, resource] });
     void client.invalidateQueries({ queryKey: jobKeys.active(project.id) });
   }, [build.data?.active, buildId, client, project.id]);
+  const qualityEntries = Object.entries(build.data?.qualitySummary ?? {}).filter(
+    ([key, value]) => !/(?:^id$|Id$|sha|hash|config)/i.test(key) && typeof value !== 'object',
+  );
   return (
     <RemoteState
       pending={build.isPending}
@@ -259,8 +271,15 @@ export function BuildDetail() {
         <div className="page-stack">
           <PageHeading
             title={`Graph build ${build.data.buildNumber}`}
-            description="Immutable input selection and candidate progress."
-            actions={<Link to={`/projects/${project.id}/builds`}>All builds</Link>}
+            description="Follow the build progress, review its papers, and open the resulting graph."
+            actions={
+              <Space wrap>
+                <Button onClick={() => void build.refetch()} loading={build.isFetching}>
+                  Refresh status
+                </Button>
+                <Link to={`/projects/${project.id}/builds`}>All builds</Link>
+              </Space>
+            }
           />
           {build.data.status !== 'FAILED' && (
             <section className="surface panel">
@@ -296,9 +315,15 @@ export function BuildDetail() {
               />
             </section>
           )}
-          <section className="surface panel">
+          <section className="surface panel build-summary-panel">
+            <div className="section-heading">
+              <div>
+                <h2>Build summary</h2>
+                <p className="muted">Status and timing for this graph version.</p>
+              </div>
+            </div>
             <Descriptions
-              column={1}
+              column={{ xs: 1, md: 2 }}
               items={[
                 {
                   key: 'status',
@@ -311,13 +336,6 @@ export function BuildDetail() {
                   children: build.data.active ? 'Yes' : 'No',
                 },
                 { key: 'papers', label: 'Selected Papers', children: build.data.paperIds.length },
-                {
-                  key: 'config',
-                  label: 'Pipeline configuration',
-                  children: build.data.pipelineConfigId
-                    ? 'Recorded for this build'
-                    : 'Recorded by the server',
-                },
                 {
                   key: 'started',
                   label: 'Build started',
@@ -341,28 +359,23 @@ export function BuildDetail() {
                   : []),
               ]}
             />
-            <Space>
-              <Button
-                onClick={() => {
-                  void build.refetch();
-                }}
-              >
-                Refresh status
-              </Button>
+            <Space wrap className="build-summary-actions">
               {(build.data.status === 'ACTIVE' || build.data.status === 'SUPERSEDED') && (
-                <Link
-                  to={
-                    build.data.active
-                      ? `/projects/${project.id}/graph`
-                      : `/projects/${project.id}/graph?buildId=${encodeURIComponent(build.data.id)}`
+                <Button
+                  type="primary"
+                  onClick={() =>
+                    navigate(
+                      build.data!.active
+                        ? `/projects/${project.id}/graph`
+                        : `/projects/${project.id}/graph?buildId=${encodeURIComponent(build.data!.id)}`,
+                    )
                   }
                 >
                   {build.data.active ? 'Explore active graph' : 'View historical graph'}
-                </Link>
+                </Button>
               )}
               {allowed && !build.data.active && build.data.status === 'SUPERSEDED' && (
                 <Button
-                  type="primary"
                   loading={activate.isPending}
                   onClick={() =>
                     modal.confirm({
@@ -380,12 +393,49 @@ export function BuildDetail() {
             </Space>
             <MutationFeedback error={activate.error} />
           </section>
-          {build.data.qualitySummary && Object.keys(build.data.qualitySummary).length > 0 && (
+          <section className="surface panel" aria-label="Papers used for this build">
+            <h2>Papers used for this build</h2>
+            <p className="muted small">
+              Select a paper to read its details. The source used by this build remains fixed.
+            </p>
+            <Table<BuildPaper>
+              className="build-papers-table"
+              rowKey="paperId"
+              pagination={false}
+              scroll={{ x: 680 }}
+              dataSource={build.data.papers ?? build.data.paperIds.map((paperId) => ({ paperId }))}
+              columns={[
+                {
+                  title: 'Paper',
+                  render: (_, paper) => (
+                    <Link
+                      className="record-title"
+                      to={`/projects/${project.id}/papers/${paper.paperId}`}
+                      state={{ fromBuild: build.data.id, buildNumber: build.data.buildNumber }}
+                    >
+                      {paper.title || 'View paper details'}
+                    </Link>
+                  ),
+                },
+                {
+                  title: 'Authors',
+                  render: (_, paper) => paper.authors?.join(', ') || 'Not recorded',
+                },
+                {
+                  title: 'Year',
+                  dataIndex: 'publicationYear',
+                  render: (value) => value ?? 'Not recorded',
+                },
+                { title: 'Venue', dataIndex: 'venue', render: (value) => value || 'Not recorded' },
+              ]}
+            />
+          </section>
+          {qualityEntries.length > 0 && (
             <section className="surface panel" aria-label="Build quality">
               <h2>Build quality</h2>
               <Descriptions
                 column={1}
-                items={Object.entries(build.data.qualitySummary).map(([key, value]) => ({
+                items={qualityEntries.map(([key, value]) => ({
                   key,
                   label:
                     (
@@ -394,7 +444,6 @@ export function BuildDetail() {
                         claims: 'Scientific claims',
                         eligibleClaims: 'Eligible claims',
                         tripleContextEmbeddings: 'Triple Context embeddings',
-                        pipelineConfigId: 'Pipeline configuration',
                       } as Record<string, string>
                     )[key] ?? displayLabel(key.replace(/([a-z0-9])([A-Z])/g, '$1_$2')),
                   children: <RecordedValue value={value} />,

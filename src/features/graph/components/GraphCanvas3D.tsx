@@ -1,11 +1,11 @@
 import { graph3DCache } from '../graphViewCache';
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { AimOutlined } from '@ant-design/icons';
-import { Alert, Button, Empty, Select, theme } from 'antd';
+import { Alert, Button, Empty, theme } from 'antd';
 import ForceGraph3D, { type ForceGraphMethods } from 'react-force-graph-3d';
 import { AmbientLight, DirectionalLight, PerspectiveCamera } from 'three';
 import type { GraphResult } from '../types';
-import { graphConnections, type GraphSelection } from '../graphPresentation';
+import { graphComponents, graphConnections, type GraphSelection } from '../graphPresentation';
 import { displayLabel } from '@/shared/lib/presentation';
 import {
   graphCameraFrame,
@@ -50,22 +50,23 @@ export function GraphCanvas3D({
   selection,
   onSelect,
   onReturnTo2D,
+  labelMode,
   emptyDescription,
 }: {
   data: GraphResult;
   selection?: GraphSelection;
   onSelect: (kind: 'entities' | 'relations', id: string) => void;
   onReturnTo2D: () => void;
+  labelMode: LabelMode;
   emptyDescription: string;
 }) {
   const cacheKey =
     data.buildId +
-    ':' +
+    ':sphere-v1:' +
     data.nodes
       .map((node) => node.id)
       .sort()
       .join(',');
-  const saved = graph3DCache.get(cacheKey);
   const { colorBgContainer } = theme.useToken().token;
   const presentation = useMemo(() => graph3DTheme(colorBgContainer), [colorBgContainer]);
   const container = useRef<HTMLDivElement>(null);
@@ -74,88 +75,37 @@ export function GraphCanvas3D({
   const [size, setSize] = useState({ width: 0, height: 0 });
   const hasSize = size.width > 0 && size.height > 0;
   const [webglAvailable, setWebglAvailable] = useState<boolean | null>(null);
-  const [labelMode, setLabelMode] = useState<LabelMode>(saved?.labels ?? 'key');
   const [hoveredId, setHoveredId] = useState<string>();
   const connections = useMemo(() => graphConnections(data), [data]);
-  const groups = useMemo(() => {
-    const neighbors = new Map(data.nodes.map((node) => [node.id, new Set<string>()]));
-    for (const edge of data.edges) {
-      neighbors.get(edge.sourceId)?.add(edge.targetId);
-      neighbors.get(edge.targetId)?.add(edge.sourceId);
-    }
-    const byNode = new Map<string, Set<string>>();
-    const list: Set<string>[] = [];
-    let isolated = 0;
-    for (const node of data.nodes) {
-      if (byNode.has(node.id)) continue;
-      const group = new Set<string>();
-      const pending = [node.id];
-      while (pending.length) {
-        const id = pending.pop()!;
-        if (group.has(id)) continue;
-        group.add(id);
-        for (const neighbor of neighbors.get(id) ?? []) {
-          if (!group.has(neighbor)) pending.push(neighbor);
-        }
-      }
-      for (const id of group) byNode.set(id, group);
-      list.push(group);
-      if (group.size === 1) isolated += 1;
-    }
-    list.sort((a, b) => b.size - a.size);
-    return { byNode, list, count: list.length, isolated };
-  }, [data]);
-  const [viewedGroupId, setViewedGroupId] = useState<string>(saved?.group ?? 'all');
-  const viewedGroup = viewedGroupId === 'all' ? undefined : groups.byNode.get(viewedGroupId);
-  const groupOptions = useMemo(() => {
-    const labels = new Map(data.nodes.map((node) => [node.id, node.label]));
-    return [
-      { value: 'all', label: `Full graph (${groups.count} groups)` },
-      ...groups.list.map((group, index) => {
-        const id = group.values().next().value!;
-        const name = labels.get(id) ?? 'Unnamed entity';
-        return {
-          value: id,
-          label: `Group ${index + 1}: ${name.length > 24 ? `${name.slice(0, 21)}…` : name} (${group.size})`,
-        };
-      }),
-    ];
-  }, [data.nodes, groups]);
+  const groups = useMemo(() => graphComponents(data), [data]);
   const scene = useMemo<{ nodes: SceneNode[]; links: SceneLink[] }>(
     () => ({
-      nodes: data.nodes
-        .filter((node) => !viewedGroup || viewedGroup.has(node.id))
-        .map((node, index, nodes) => ({
-          id: node.id,
-          label: node.label,
-          nodeType: node.nodeType,
-          status: node.status,
-          size:
-            (6 + Math.min(4, Math.sqrt(connections.get(node.id) ?? 0))) *
-            (1 + Math.min(0.8, Math.sqrt(Math.max(0, nodes.length - 12)) / 10)),
-          ...initialGraphPosition(index, nodes.length),
-          ...(() => {
-            const position = graph3DCache.get(cacheKey)?.positions[node.id];
-            // Restored layouts stay where the user left them instead of running a new simulation.
-            return position ? { ...position, fx: position.x, fy: position.y, fz: position.z } : {};
-          })(),
-        })),
-      links: data.edges
-        .filter(
-          (edge) =>
-            !viewedGroup || (viewedGroup.has(edge.sourceId) && viewedGroup.has(edge.targetId)),
-        )
-        .map((edge) => ({
-          id: edge.id,
-          source: edge.sourceId,
-          target: edge.targetId,
-          relationType: edge.relationType,
-          status: edge.status,
-          active: edge.active,
-          valid: edge.valid,
-        })),
+      nodes: data.nodes.map((node, index, nodes) => ({
+        id: node.id,
+        label: node.label,
+        nodeType: node.nodeType,
+        status: node.status,
+        size:
+          (6 + Math.min(4, Math.sqrt(connections.get(node.id) ?? 0))) *
+          (1 + Math.min(0.8, Math.sqrt(Math.max(0, nodes.length - 12)) / 10)),
+        ...initialGraphPosition(index, nodes.length),
+        ...(() => {
+          const position = graph3DCache.get(cacheKey)?.positions[node.id];
+          // Restored layouts stay where the user left them instead of running a new simulation.
+          return position ? { ...position, fx: position.x, fy: position.y, fz: position.z } : {};
+        })(),
+      })),
+      links: data.edges.map((edge) => ({
+        id: edge.id,
+        source: edge.sourceId,
+        target: edge.targetId,
+        relationType: edge.relationType,
+        status: edge.status,
+        active: edge.active,
+        valid: edge.valid,
+      })),
     }),
-    [cacheKey, data, connections, viewedGroup],
+    [cacheKey, data, connections],
   );
   const labeledIds = useMemo(() => {
     const count = Math.min(10, data.nodes.length);
@@ -224,16 +174,7 @@ export function GraphCanvas3D({
       labelMode === 'all'
         ? new Set(data.nodes.map((node) => node.id))
         : labelMode === 'key'
-          ? new Set(
-              viewedGroup
-                ? [...viewedGroup]
-                    .sort(
-                      (a, b) =>
-                        (connections.get(b) ?? 0) - (connections.get(a) ?? 0) || a.localeCompare(b),
-                    )
-                    .slice(0, 10)
-                : labeledIds,
-            )
+          ? new Set(labeledIds)
           : new Set<string>();
     if (selection?.kind === 'entities') ids.add(selection.id);
     if (selection?.kind === 'relations') {
@@ -245,16 +186,7 @@ export function GraphCanvas3D({
     }
     if (hoveredId) ids.add(hoveredId);
     return ids;
-  }, [
-    connections,
-    data.edges,
-    data.nodes,
-    hoveredId,
-    labelMode,
-    labeledIds,
-    selection,
-    viewedGroup,
-  ]);
+  }, [data.edges, data.nodes, hoveredId, labelMode, labeledIds, selection]);
   const nodeObjects = useMemo(
     () => (webglAvailable ? createGraphNodeObjects(scene.nodes) : undefined),
     [scene.nodes, webglAvailable],
@@ -315,16 +247,18 @@ export function GraphCanvas3D({
     } else instance.cameraPosition({ x: extent * 0.5, y: extent * 0.25, z: extent * 2.4 });
     instance.d3Force('charge')?.strength(-100);
     instance.d3Force('link')?.distance(90);
-    instance.d3Force('depth', (alpha: number) => {
-      const depthLimit = Math.min(40, 8 + Math.sqrt(scene.nodes.length) * 4);
+    instance.d3Force('sphere', (alpha: number) => {
+      const radius = Math.max(90, 22 * Math.sqrt(scene.nodes.length));
       for (const node of scene.nodes) {
-        node.vx = (node.vx ?? 0) - (node.x ?? 0) * alpha * 0.012;
-        node.vy = (node.vy ?? 0) - (node.y ?? 0) * alpha * 0.012;
-        node.vz = (node.vz ?? 0) - (node.z ?? 0) * alpha * 0.12;
-        if (node.fz == null && Math.abs(node.z ?? 0) > depthLimit) {
-          node.z = Math.sign(node.z!) * depthLimit;
-          node.vz = 0;
-        }
+        if (node.fx != null || node.fy != null || node.fz != null) continue;
+        const x = node.x ?? 0;
+        const y = node.y ?? 0;
+        const z = node.z ?? 0;
+        const distance = Math.hypot(x, y, z) || 1;
+        const pull = ((radius - distance) * alpha * 0.3) / distance;
+        node.vx = (node.vx ?? 0) + x * pull;
+        node.vy = (node.vy ?? 0) + y * pull;
+        node.vz = (node.vz ?? 0) + z * pull;
       }
     });
     instance.d3ReheatSimulation();
@@ -364,23 +298,28 @@ export function GraphCanvas3D({
           fz: node.fz,
         };
       graph3DCache.set(cacheKey, {
-        group: viewedGroupId,
+        group: 'all',
         labels: labelMode,
         positions,
         camera: camera && { x: camera.x, y: camera.y, z: camera.z },
         target: target && { x: target.x, y: target.y, z: target.z },
       });
     };
-  }, [cacheKey, scene, viewedGroupId, labelMode, hasSize, webglAvailable]);
+  }, [cacheKey, scene, labelMode, hasSize, webglAvailable]);
 
-  const groupSummary = viewedGroup
-    ? `Viewing ${viewedGroup.size} of ${data.nodes.length} entities in one connected group`
-    : `${groups.count} connected ${groups.count === 1 ? 'group' : 'groups'}${groups.isolated > 0 ? `, including ${groups.isolated} isolated entities` : ''}`;
+  const groupSummary = `${groups.groups.length} connected ${groups.groups.length === 1 ? 'group' : 'groups'}${groups.isolated > 0 ? `, including ${groups.isolated} isolated entities` : ''}`;
   const viewHint = selection
     ? selection.kind === 'entities'
       ? 'Bright nodes and links show the selected entity and its one-hop connections.'
       : 'Bright endpoints and link show the selected relation.'
     : `${groupSummary}. Select an entity to inspect its evidence.`;
+  const linkIsEmphasized = (link: SceneLink) =>
+    Boolean(
+      focusedLinks?.has(link.id) ||
+      (hoveredId &&
+        ((typeof link.source === 'string' ? link.source : link.source.id) === hoveredId ||
+          (typeof link.target === 'string' ? link.target : link.target.id) === hoveredId)),
+    );
 
   return (
     <div
@@ -423,14 +362,10 @@ export function GraphCanvas3D({
             }
             nodeThreeObject={nodeObject}
             linkColor={(link) =>
-              (selection && !focusedLinks?.has(link.id)) ||
-              (hoveredId &&
-                !selection &&
-                (typeof link.source === 'string' ? link.source : link.source.id) !== hoveredId &&
-                (typeof link.target === 'string' ? link.target : link.target.id) !== hoveredId)
-                ? presentation.dimmed
-                : selection?.kind === 'relations' && selection.id === link.id
-                  ? presentation.selected
+              selection?.kind === 'relations' && selection.id === link.id
+                ? presentation.selected
+                : !linkIsEmphasized(link)
+                  ? presentation.dimmed
                   : !link.active || !link.valid
                     ? presentation.inactive
                     : link.status === 'NEEDS_REVIEW'
@@ -443,13 +378,13 @@ export function GraphCanvas3D({
             linkWidth={(link) =>
               selection?.kind === 'relations' && selection.id === link.id
                 ? 2.8
-                : focusedLinks?.has(link.id)
+                : linkIsEmphasized(link)
                   ? 2.2
-                  : 1.25
+                  : 0.7
             }
             linkOpacity={1}
             linkResolution={6}
-            linkDirectionalArrowLength={(link) => (focusedLinks?.has(link.id) ? 4.5 : 3)}
+            linkDirectionalArrowLength={(link) => (linkIsEmphasized(link) ? 4.5 : 0)}
             linkDirectionalArrowRelPos={0.78}
             linkDirectionalParticles={(link) =>
               focusedLinks && focusedLinks.size <= 12 && focusedLinks.has(link.id) ? 1 : 0
@@ -464,7 +399,7 @@ export function GraphCanvas3D({
               const previous = graph3DCache.get(cacheKey);
               graph3DCache.set(cacheKey, {
                 ...previous,
-                group: viewedGroupId,
+                group: 'all',
                 labels: labelMode,
                 positions: {
                   ...previous?.positions,
@@ -485,7 +420,7 @@ export function GraphCanvas3D({
             onEngineStop={() => {
               if (initiallyFitted.current) return;
               initiallyFitted.current = true;
-              fitGraph(viewedGroup);
+              fitGraph();
             }}
           />
         ) : null}
@@ -519,37 +454,10 @@ export function GraphCanvas3D({
             </span>
           </div>
           <div className="graph-viewport-tools" aria-label="Graph viewport controls">
-            {groups.count > 1 && (
-              <Select
-                className="graph-group-select"
-                aria-label="3D connected group"
-                value={viewedGroupId}
-                options={groupOptions}
-                onChange={(id: string) => {
-                  setViewedGroupId(id);
-                  fitGraph(id === 'all' ? undefined : groups.byNode.get(id));
-                }}
-              />
-            )}
-            <Select<LabelMode>
-              aria-label="3D graph labels"
-              aria-description="Labels avoid overlaps. Zoom in to reveal more labels."
-              value={labelMode}
-              onChange={setLabelMode}
-              options={[
-                { value: 'key', label: 'Key labels' },
-                { value: 'all', label: 'All labels' },
-                { value: 'none', label: 'Selected labels' },
-              ]}
-            />
-            <Button
-              aria-label={viewedGroup ? 'Fit group' : 'Fit graph'}
-              icon={<AimOutlined />}
-              onClick={() => fitGraph(viewedGroup)}
-            >
+            <Button aria-label="Fit graph" icon={<AimOutlined />} onClick={() => fitGraph()}>
               Fit view
             </Button>
-            {selectedGroup && selectedGroup.size > 1 && viewedGroup !== selectedGroup && (
+            {selectedGroup && selectedGroup.size > 1 && groups.groups.length > 1 && (
               <Button aria-label="Focus connected group" onClick={() => fitGraph(selectedGroup)}>
                 Focus group ({selectedGroup.size})
               </Button>

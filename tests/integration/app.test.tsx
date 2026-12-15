@@ -470,8 +470,8 @@ describe('application wiring and session isolation', { timeout: 180000 }, () => 
     );
     await route('/admin/domains', 'Scientific domain catalog');
     expect(await screen.findByText('Computer Science')).toBeVisible();
-    await route('/admin', 'System dashboard');
-    expect(await screen.findByText('Research domains')).toBeVisible();
+    await route('/admin', 'Platform overview');
+    expect(await screen.findByText('Research catalog')).toBeVisible();
   });
   it('denies direct permission and session escalation when the server rejects access', async () => {
     await mount('researcher');

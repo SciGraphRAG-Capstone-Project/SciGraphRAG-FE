@@ -343,7 +343,9 @@ describe('research availability and build quality', () => {
     mount(<BuildDetail />, fixtureProject(), client);
     const quality = await screen.findByRole('region', { name: 'Build quality' });
     expect(within(quality).getByText('Eligible claims')).toBeVisible();
-    expect(within(quality).getByText('test-pipeline')).toBeVisible();
+    expect(within(quality).getByText('4')).toBeVisible();
+    expect(within(quality).getAllByText('2')).toHaveLength(2);
+    expect(within(quality).queryByText('test-pipeline')).not.toBeInTheDocument();
     expect(within(quality).getByText('Extra check')).toBeVisible();
     await waitFor(() =>
       keys.forEach((key) => expect(client.getQueryState(key)?.isInvalidated).toBe(true)),

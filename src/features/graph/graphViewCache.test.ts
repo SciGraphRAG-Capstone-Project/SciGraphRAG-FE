@@ -13,8 +13,6 @@ it('keeps exploration across access-token rotation within the same session', () 
 it('clears graph state when the session identity is replaced or signed out', () => {
   explorationCache.set('project', {
     input: { queryType: 'SEARCH', maxNodes: 500 },
-    entityType: '',
-    relationStatus: 'ALL',
   });
   graphViewCache.set('build', { mode: '3d' });
   graph3DCache.set('build', { group: 'all', labels: 'key', positions: {} });

@@ -49,12 +49,18 @@ describe('3D graph labels', () => {
     ).toEqual([]);
   });
 
-  it('starts a dense graph with finite, distinct positions and limited depth', () => {
+  it('distributes a dense graph over a sphere instead of a flat disk', () => {
     const positions = Array.from({ length: 500 }, (_, index) => initialGraphPosition(index, 500));
     expect(new Set(positions.map(({ x, y, z }) => `${x},${y},${z}`)).size).toBe(500);
-    expect(positions.every(({ x, y, z }) => Number.isFinite(x + y + z) && Math.abs(z) <= 55)).toBe(
+    const radius = Math.hypot(...Object.values(positions[0]));
+    expect(positions.every(({ x, y, z }) => Number.isFinite(x + y + z))).toBe(true);
+    expect(positions.every(({ x, y, z }) => Math.abs(Math.hypot(x, y, z) - radius) < 0.001)).toBe(
       true,
     );
+    for (const axis of ['x', 'y', 'z'] as const) {
+      expect(Math.min(...positions.map((point) => point[axis]))).toBeLessThan(-radius * 0.9);
+      expect(Math.max(...positions.map((point) => point[axis]))).toBeGreaterThan(radius * 0.9);
+    }
   });
 });
 
