@@ -54,7 +54,7 @@ function ProjectResearchWorkspace() {
     queryKey: chatKeys.detail(project.id, selectedId),
     queryFn: () => chatApi.get(project.id, selectedId),
     enabled: Boolean(selectedId),
-    refetchInterval: (query) => query.state.data?.busy ? 3_000 : false,
+    refetchInterval: (query) => (query.state.data?.busy ? 3_000 : false),
   });
   const refetchDetail = detail.refetch;
   const refresh = async (session: ChatSession) => {
@@ -239,48 +239,66 @@ function ProjectResearchWorkspace() {
                     />
                   )}
                   <div ref={messageListRef} className="chat-message-list" aria-live="polite">
-                    {selected.messages.length || selected.busy || (send.isPending && send.variables?.sessionId === selected.sessionId) ? (
+                    {selected.messages.length ||
+                    selected.busy ||
+                    (send.isPending && send.variables?.sessionId === selected.sessionId) ? (
                       <>
-                      {selected.messages.map((message, index) => (
-                        <ChatMessageView
-                          key={message.messageId}
-                          message={message}
-                          allowSave={!selected.readOnly}
-                          onSwitchToProject={() => setMode('PROJECT')}
-                          onRetryQuestion={!selected.readOnly && selected.messages[index - 1]?.role === 'USER'
-                            ? () => {
-                                setMode('GRAPH');
-                                form.setFieldsValue({ question: selected.messages[index - 1].content });
-                              }
-                            : undefined}
-                        />
-                      ))}
-                      {send.isPending && send.variables?.sessionId === selected.sessionId && (
-                        <>
-                          <article className="chat-message chat-message-user">
-                            <span className="chat-message-role">You</span>
-                            <p>{send.variables.question}</p>
-                          </article>
-                          <article className="chat-message chat-message-assistant chat-message-thinking" role="status">
-                            <span className="chat-message-role">SciGraph</span>
-                            <div className="chat-thinking-line">
-                              <Spin size="small" />
-                              <p>{takingLong
-                                ? 'Vẫn đang tiếp tục tìm kiếm và tổng hợp bằng chứng. Bạn vui lòng chờ một lát…'
-                                : 'Đang tìm bằng chứng và chuẩn bị câu trả lời…'}</p>
-                            </div>
-                          </article>
-                        </>
-                      )}
-                      {selected.busy && !(send.isPending && send.variables?.sessionId === selected.sessionId) && (
-                        <article className="chat-message chat-message-assistant chat-message-thinking" role="status">
-                          <span className="chat-message-role">SciGraph</span>
-                          <div className="chat-thinking-line">
-                            <Spin size="small" />
-                            <p>Vẫn đang tiếp tục tìm kiếm và tổng hợp bằng chứng. Bạn vui lòng chờ một lát…</p>
-                          </div>
-                        </article>
-                      )}
+                        {selected.messages.map((message, index) => (
+                          <ChatMessageView
+                            key={message.messageId}
+                            message={message}
+                            allowSave={!selected.readOnly}
+                            onSwitchToProject={() => setMode('PROJECT')}
+                            onRetryQuestion={
+                              !selected.readOnly && selected.messages[index - 1]?.role === 'USER'
+                                ? () => {
+                                    setMode('GRAPH');
+                                    form.setFieldsValue({
+                                      question: selected.messages[index - 1].content,
+                                    });
+                                  }
+                                : undefined
+                            }
+                          />
+                        ))}
+                        {send.isPending && send.variables?.sessionId === selected.sessionId && (
+                          <>
+                            <article className="chat-message chat-message-user">
+                              <span className="chat-message-role">You</span>
+                              <p>{send.variables.question}</p>
+                            </article>
+                            <article
+                              className="chat-message chat-message-assistant chat-message-thinking"
+                              role="status"
+                            >
+                              <span className="chat-message-role">SciGraph</span>
+                              <div className="chat-thinking-line">
+                                <Spin size="small" />
+                                <p>
+                                  {takingLong
+                                    ? 'Vẫn đang tiếp tục tìm kiếm và tổng hợp bằng chứng. Bạn vui lòng chờ một lát…'
+                                    : 'Đang tìm bằng chứng và chuẩn bị câu trả lời…'}
+                                </p>
+                              </div>
+                            </article>
+                          </>
+                        )}
+                        {selected.busy &&
+                          !(send.isPending && send.variables?.sessionId === selected.sessionId) && (
+                            <article
+                              className="chat-message chat-message-assistant chat-message-thinking"
+                              role="status"
+                            >
+                              <span className="chat-message-role">SciGraph</span>
+                              <div className="chat-thinking-line">
+                                <Spin size="small" />
+                                <p>
+                                  Vẫn đang tiếp tục tìm kiếm và tổng hợp bằng chứng. Bạn vui lòng
+                                  chờ một lát…
+                                </p>
+                              </div>
+                            </article>
+                          )}
                       </>
                     ) : (
                       <div className="chat-empty-state">
@@ -289,25 +307,28 @@ function ProjectResearchWorkspace() {
                         <p>The answer will stay in this conversation with its evidence.</p>
                       </div>
                     )}
-                    {!selected.readOnly && send.error && !selected.busy && !detail.isFetching &&
+                    {!selected.readOnly &&
+                      send.error &&
+                      !selected.busy &&
+                      !detail.isFetching &&
                       send.variables?.sessionId === selected.sessionId && (
-                      <div className="chat-send-error">
-                        <ResearchState
-                          error={send.error}
-                          buildConflict={{
-                            previousBuildNumber: selected.buildNumber,
-                            activeBuildNumber: activeBuild.data?.buildNumber,
-                            continuing: fork.isPending,
-                            onContinue: buildChanged
-                              ? () =>
-                                  fork.mutate(selected.sessionId, {
-                                    onSuccess: () => send.reset(),
-                                  })
-                              : undefined,
-                          }}
-                        />
-                      </div>
-                    )}
+                        <div className="chat-send-error">
+                          <ResearchState
+                            error={send.error}
+                            buildConflict={{
+                              previousBuildNumber: selected.buildNumber,
+                              activeBuildNumber: activeBuild.data?.buildNumber,
+                              continuing: fork.isPending,
+                              onContinue: buildChanged
+                                ? () =>
+                                    fork.mutate(selected.sessionId, {
+                                      onSuccess: () => send.reset(),
+                                    })
+                                : undefined,
+                            }}
+                          />
+                        </div>
+                      )}
                   </div>
                   {!selected.readOnly && (
                     <div className="chat-composer">
@@ -405,17 +426,27 @@ export function ChatMessageView({
       </span>
       {result?.outcome === 'INSUFFICIENT_EVIDENCE' ? (
         <div className="chat-insufficient-answer">
-          <strong>{result.mode === 'PROJECT'
-            ? "I couldn't find this in the current Project"
-            : "I couldn't verify this from the active graph"}</strong>
+          <strong>
+            {result.mode === 'PROJECT'
+              ? "I couldn't find this in the current Project"
+              : "I couldn't verify this from the active graph"}
+          </strong>
           <p>{displayedContent}</p>
           {result.mode === 'GRAPH' ? (
             <p className="muted">
-              Graph hiện chưa có đủ bằng chứng để xác minh câu hỏi này. Bạn có thể thử chế độ Project để tìm trong toàn bộ thư viện paper. Câu trả lời của AI trong chế độ đó có thể chưa hoàn toàn chính xác; hãy kiểm tra nguồn trước khi sử dụng.{' '}
-              {onSwitchToProject && <Button type="link" onClick={onSwitchToProject}>Chuyển sang Project</Button>}
+              Graph hiện chưa có đủ bằng chứng để xác minh câu hỏi này. Bạn có thể thử chế độ
+              Project để tìm trong toàn bộ thư viện paper. Câu trả lời của AI trong chế độ đó có thể
+              chưa hoàn toàn chính xác; hãy kiểm tra nguồn trước khi sử dụng.{' '}
+              {onSwitchToProject && (
+                <Button type="link" onClick={onSwitchToProject}>
+                  Chuyển sang Project
+                </Button>
+              )}
             </p>
           ) : (
-            <p className="muted">Thử nêu tên paper hoặc chủ đề cụ thể hơn để tìm trong thư viện dự án.</p>
+            <p className="muted">
+              Thử nêu tên paper hoặc chủ đề cụ thể hơn để tìm trong thư viện dự án.
+            </p>
           )}
         </div>
       ) : (
@@ -423,7 +454,8 @@ export function ChatMessageView({
       )}
       {result?.outcome === 'ANSWERED' && (
         <p className="chat-ai-note">
-          Câu trả lời được tạo bởi AI và có thể chưa chính xác. Vui lòng kiểm tra evidence trước khi sử dụng.
+          Câu trả lời được tạo bởi AI và có thể chưa chính xác. Vui lòng kiểm tra evidence trước khi
+          sử dụng.
         </p>
       )}
       {result?.outcome === 'ANSWERED' && <AnswerDetails result={result} />}
@@ -454,8 +486,13 @@ export function ChatMessageView({
         <div className="chat-answer-evidence">
           {result?.mode === 'GRAPH' && (
             <p className="muted small">
-              Câu trả lời đã lưu này chỉ có citation theo paper. Hỏi lại để xem evidence của từng hop.{' '}
-              {onRetryQuestion && <Button type="link" onClick={onRetryQuestion}>Dùng lại câu hỏi</Button>}
+              Câu trả lời đã lưu này chỉ có citation theo paper. Hỏi lại để xem evidence của từng
+              hop.{' '}
+              {onRetryQuestion && (
+                <Button type="link" onClick={onRetryQuestion}>
+                  Dùng lại câu hỏi
+                </Button>
+              )}
             </p>
           )}
           <h3>Source citations</h3>

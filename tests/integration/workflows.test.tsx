@@ -733,14 +733,18 @@ describe('Paper, job and graph UI', { timeout: 60000 }, () => {
   });
   it('keeps the submitted question visible while the answer is pending', async () => {
     let release!: () => void;
-    const pending = new Promise<void>((resolve) => { release = resolve; });
-    server.use(http.post(
-      'http://localhost:8080/api/v1/projects/:projectId/chat-sessions/:sessionId/messages',
-      async () => {
-        await pending;
-        return HttpResponse.json({ errorCode: 'SERVICE_UNAVAILABLE' }, { status: 503 });
-      },
-    ));
+    const pending = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    server.use(
+      http.post(
+        'http://localhost:8080/api/v1/projects/:projectId/chat-sessions/:sessionId/messages',
+        async () => {
+          await pending;
+          return HttpResponse.json({ errorCode: 'SERVICE_UNAVAILABLE' }, { status: 503 });
+        },
+      ),
+    );
     mount(<ResearchWorkspace />);
     fireEvent.click((await screen.findAllByRole('button', { name: /New chat/ }))[0]);
     await screen.findByLabelText('Research question');
@@ -750,7 +754,9 @@ describe('Paper, job and graph UI', { timeout: 60000 }, () => {
     expect(screen.getByText('Đang tìm bằng chứng và chuẩn bị câu trả lời…')).toBeVisible();
     expect(screen.getByRole('button', { name: 'Ask the graph' })).toBeDisabled();
     release();
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Ask the graph' })).toBeEnabled());
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Ask the graph' })).toBeEnabled(),
+    );
   });
   it('moves a stale conversation to the current graph without exposing technical IDs', async () => {
     const previousBuild = mockState.builds.find((build) => build.active)!;

@@ -107,10 +107,10 @@ export function createApiClient(gatewayOrigin: string): AxiosInstance {
         : config.method?.toLowerCase() === 'post' &&
             /^\/api\/v1\/projects\/[^/]+\/chat-sessions\/[^/]+\/messages$/.test(pathname)
           ? 145_000
-        : config.method?.toLowerCase() === 'post' &&
-            /^\/api\/v1\/projects\/[^/]+\/graph\/hidden-paths(?:\/overview)?$/.test(pathname)
-          ? 29_000
-          : 20_000;
+          : config.method?.toLowerCase() === 'post' &&
+              /^\/api\/v1\/projects\/[^/]+\/graph\/hidden-paths(?:\/overview)?$/.test(pathname)
+            ? 29_000
+            : 20_000;
     config.maxRedirects = 0;
     delete config.auth;
     // Strip caller credentials, then attach only the trusted in-memory access token.

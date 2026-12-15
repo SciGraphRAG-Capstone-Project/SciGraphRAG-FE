@@ -328,10 +328,10 @@ function ProjectDiscovery({ buildNumber }: { buildNumber: number }) {
         <details className="discovery-scoring-note">
           <summary>How are paths ranked?</summary>
           <p className="muted small">
-            Only accepted connections with source evidence are eligible. The score combines
-            semantic relevance to a hidden-connection query (50%), the weakest connection quality
-            along the path (25%), and normalized resource flow (25%). The overview ranks a bounded
-            candidate set, so a higher score indicates search priority, not scientific certainty.
+            Only accepted connections with source evidence are eligible. The score combines semantic
+            relevance to a hidden-connection query (50%), the weakest connection quality along the
+            path (25%), and normalized resource flow (25%). The overview ranks a bounded candidate
+            set, so a higher score indicates search priority, not scientific certainty.
           </p>
         </details>
         <Form

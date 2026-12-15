@@ -22,19 +22,23 @@ export const adminKeys = {
 };
 export const adminApi = {
   async overview() {
-    return (await api.get<Envelope<{
-      accounts: number;
-      activeAccounts: number;
-      suspendedAccounts: number;
-      projects: number;
-      activeProjects: number;
-      papers: number;
-      papersWithoutAbstract: number;
-      builds: number;
-      activeBuilds: number;
-      runningJobs: number;
-      failedJobsLast7Days: number;
-    }>>('/api/v1/admin/overview')).data.data;
+    return (
+      await api.get<
+        Envelope<{
+          accounts: number;
+          activeAccounts: number;
+          suspendedAccounts: number;
+          projects: number;
+          activeProjects: number;
+          papers: number;
+          papersWithoutAbstract: number;
+          builds: number;
+          activeBuilds: number;
+          runningJobs: number;
+          failedJobsLast7Days: number;
+        }>
+      >('/api/v1/admin/overview')
+    ).data.data;
   },
   async domains() {
     return (await api.get<Envelope<Domain[]>>(domainsPath)).data.data;
