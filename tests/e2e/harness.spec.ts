@@ -2,19 +2,22 @@ import { test, expect, type Page } from '@playwright/test';
 const id = (value: number) => `00000000-0000-4000-8000-${String(value).padStart(12, '0')}`;
 const project = `/projects/${id(10)}`;
 function contrast(foreground: string, background: string) {
-  const luminance = (color: string) =>
-    color
-      .match(/[\d.]+/g)!
-      .slice(0, 3)
-      .map(Number)
-      .reduce((sum, value, index) => {
-        const channel = value / 255;
-        return (
-          sum +
-          [0.2126, 0.7152, 0.0722][index] *
-            (channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4)
-        );
-      }, 0);
+  const luminance = (color: string) => {
+    const channels = color.startsWith('#')
+      ? [1, 3, 5].map((index) => parseInt(color.slice(index, index + 2), 16))
+      : color
+          .match(/[\d.]+/g)!
+          .slice(0, 3)
+          .map(Number);
+    return channels.reduce((sum, value, index) => {
+      const channel = value / 255;
+      return (
+        sum +
+        [0.2126, 0.7152, 0.0722][index] *
+          (channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4)
+      );
+    }, 0);
+  };
   const a = luminance(foreground),
     b = luminance(background);
   return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
@@ -496,6 +499,7 @@ test('light mode panels and control outlines stay distinct across shared screens
   await route(page, `${project}/graph`);
   const search = page.locator('.graph-filter-bar');
   await expect(search).toBeVisible();
+  await page.getByRole('radiogroup', { name: 'Graph view' }).getByText('2D').click();
   await expect(search).toHaveCSS('border-bottom-width', '1px');
   const colors = await search.evaluate((element) => {
     const panel = getComputedStyle(element);
@@ -512,9 +516,14 @@ test('light mode panels and control outlines stay distinct across shared screens
   expect(contrast(colors.control, colors.surface)).toBeGreaterThanOrEqual(4.5);
   const grid = await page.locator('.live-graph-canvas').evaluate((element) => {
     const style = getComputedStyle(element);
-    return [style.backgroundImage.match(/rgb\([^)]+\)/)![0], style.backgroundColor];
+    return [
+      style.backgroundImage,
+      style.getPropertyValue('--grid-line').trim(),
+      style.backgroundColor,
+    ];
   });
-  expect(contrast(grid[0], grid[1])).toBeLessThan(contrast(colors.panel, colors.surface));
+  expect(grid[0]).toContain('radial-gradient');
+  expect(contrast(grid[1], grid[2])).toBeLessThan(contrast(colors.panel, colors.surface));
   await route(page, `${project}/workspace`);
   await page.getByRole('button', { name: 'New chat' }).first().click();
   const composer = page.locator('.chat-composer-form');
@@ -578,7 +587,7 @@ test('OWNER creates a private Draft and uses Project-scoped navigation', async (
   await page.getByRole('button', { name: 'Start Full Build (1 Papers)' }).click();
   await expect(page.getByRole('heading', { name: 'Graph build 2' })).toBeVisible();
   await expect(page.locator('[data-status="ACTIVE"]').first()).toBeVisible({ timeout: 20000 });
-  await expect(page.getByRole('link', { name: 'Explore active graph' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Explore active graph' })).toBeVisible();
   expect(errors).toEqual([]);
 });
 test('single candidate import and reference batch cancellation stay separate', async ({ page }) => {
@@ -707,12 +716,10 @@ test('dense 3D graph labels stay separated and selected neighbors stand out', as
     const colors = await graph.locator('.live-graph-canvas-3d').evaluate((element) => {
       const label = element.querySelector('.graph-3d-node-label.is-highlighted')!;
       const hint = element.parentElement!.querySelector('.graph-map-hint')!;
-      const button = element.parentElement!.querySelector('button')!;
       return {
         background: getComputedStyle(element).backgroundColor,
         label: [getComputedStyle(label).color, getComputedStyle(label).backgroundColor],
         hint: getComputedStyle(hint).color,
-        button: [getComputedStyle(button).color, getComputedStyle(button).backgroundColor],
       };
     });
     expect(colors.background).toBe(
@@ -720,7 +727,18 @@ test('dense 3D graph labels stay separated and selected neighbors stand out', as
     );
     expect(contrast(colors.label[0], colors.label[1])).toBeGreaterThanOrEqual(4.5);
     expect(contrast(colors.hint, colors.background)).toBeGreaterThanOrEqual(4.5);
-    expect(contrast(colors.button[0], colors.button[1])).toBeGreaterThanOrEqual(4.5);
+    await expect
+      .poll(async () => {
+        const [foreground, background] = await graph
+          .locator('.graph-viewport-tools')
+          .getByRole('button', { name: 'Fit graph' })
+          .evaluate((button) => {
+            const style = getComputedStyle(button);
+            return [style.color, style.backgroundColor];
+          });
+        return contrast(foreground, background);
+      })
+      .toBeGreaterThanOrEqual(4.5);
     await expect(selectedLabel).toHaveText('Scientific concept 1');
     expect(await canvas.evaluate((element, original) => element === original, originalCanvas)).toBe(
       true,
@@ -814,6 +832,9 @@ test('entity mentions and remote Discovery selection beyond the first 100 nodes'
   });
   await route(page, `${project}/graph`);
   await expect(page.getByText(/full project graph/i)).toBeVisible();
+  await page.getByRole('combobox', { name: 'Number of graph entities' }).click();
+  await page.getByRole('option', { name: 'Top 500 connected' }).click();
+  await page.getByRole('textbox', { name: 'Filter graph items' }).fill('Method A');
   await page.getByRole('button', { name: 'Method A', exact: true }).click();
   const mentions = page.getByRole('region', { name: 'Paper mentions' });
   await expect(mentions.getByRole('link', { name: 'Open mentioning paper 1' })).toHaveAttribute(
@@ -1102,10 +1123,12 @@ test('Admin dashboard presents access, domains, and audit actions', async ({ pag
   await login(page, 'admin');
   await route(page, '/admin');
   await expect(page.getByRole('heading', { name: 'Platform overview' })).toBeVisible();
-  await expect(page.getByRole('link', { name: /Manage accounts/ })).toBeVisible();
-  await expect(page.getByRole('link', { name: /Open domain catalog/ })).toBeVisible();
-  await expect(page.getByRole('link', { name: /View audit log/ })).toBeVisible();
-  await page.getByRole('link', { name: /Manage accounts/ }).click();
+  await expect(page.getByRole('link', { name: 'Account management' })).toBeVisible();
+  await expect(page.getByRole('main').getByRole('link', { name: /Domain catalog/ })).toBeVisible();
+  await expect(
+    page.getByRole('main').getByRole('link', { name: 'audit Audit trail' }),
+  ).toBeVisible();
+  await page.getByRole('link', { name: 'Account management' }).click();
   await expect(page.getByRole('heading', { name: 'Account administration' })).toBeVisible();
 });
 
