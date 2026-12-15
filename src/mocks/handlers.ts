@@ -676,14 +676,15 @@ export const handlers = [
           )
         )
           return fail(request, 409, 'INVALID_STATE_TRANSITION');
+        const createdAt = new Date();
         const invite: Invitation & { token: string } = {
           id: crypto.randomUUID(),
           projectId,
           email: body.email,
           role: body.role as 'RESEARCHER' | 'CURATOR',
           status: 'PENDING',
-          createdAt: new Date().toISOString(),
-          expiresAt: new Date(Date.now() + 7 * 86400000).toISOString(),
+          createdAt: createdAt.toISOString(),
+          expiresAt: new Date(createdAt.getTime() + 7 * 86400000).toISOString(),
           token: crypto.randomUUID(),
         };
         db.invitations.push(invite);
