@@ -1,6 +1,7 @@
 export interface BuildInput {
   paperIds: string[];
   buildMode: 'BUILD' | 'REBUILD';
+  reuseArtifactFromBuildId?: string;
 }
 export interface Job {
   id: string;

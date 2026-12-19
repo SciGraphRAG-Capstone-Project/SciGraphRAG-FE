@@ -251,7 +251,12 @@ export function BuildDetail() {
     },
   );
   const rebuild = useCommand(
-    (paperIds: string[], key) => jobApi.start(project.id, { paperIds, buildMode: 'REBUILD' }, key),
+    (paperIds: string[], key) =>
+      jobApi.start(
+        project.id,
+        { paperIds, buildMode: 'REBUILD', reuseArtifactFromBuildId: buildId },
+        key,
+      ),
     async (result) => {
       await client.invalidateQueries({ queryKey: ['project', project.id, 'builds'] });
       navigate(`/projects/${project.id}/builds/${result.graphBuild.id}`);
@@ -389,7 +394,7 @@ export function BuildDetail() {
                     modal.confirm({
                       title: `Rebuild these ${build.data.paperIds.length} papers?`,
                       content:
-                        'A new build will use the same papers. Saved K3/K4 extraction responses are reused only when the model and prompts match; missing responses still incur AI costs.',
+                        'A new build will use the same papers and reuse the completed K8 artifact when its inputs and model settings still match. If the saved artifact is unavailable or incompatible, the rebuild will fail without rerunning extraction.',
                       okText: 'Start rebuild',
                       onOk: () => rebuild.mutateAsync(build.data!.paperIds),
                     })
