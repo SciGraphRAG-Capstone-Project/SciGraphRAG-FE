@@ -250,6 +250,13 @@ export function BuildDetail() {
       void message.success(`Graph build ${result.buildNumber} is now active.`);
     },
   );
+  const rebuild = useCommand(
+    (paperIds: string[], key) => jobApi.start(project.id, { paperIds, buildMode: 'REBUILD' }, key),
+    async (result) => {
+      await client.invalidateQueries({ queryKey: ['project', project.id, 'builds'] });
+      navigate(`/projects/${project.id}/builds/${result.graphBuild.id}`);
+    },
+  );
   useEffect(() => {
     if (!build.data?.active) return;
     for (const resource of ['graph', 'assertions', 'findings'])
@@ -374,6 +381,23 @@ export function BuildDetail() {
                   {build.data.active ? 'Explore active graph' : 'View historical graph'}
                 </Button>
               )}
+              {allowed && build.data.status === 'FAILED' && build.data.paperIds.length > 0 && (
+                <Button
+                  type="primary"
+                  loading={rebuild.isPending}
+                  onClick={() =>
+                    modal.confirm({
+                      title: `Rebuild these ${build.data.paperIds.length} papers?`,
+                      content:
+                        'A new build will use the same papers. Saved K3/K4 extraction responses are reused only when the model and prompts match; missing responses still incur AI costs.',
+                      okText: 'Start rebuild',
+                      onOk: () => rebuild.mutateAsync(build.data!.paperIds),
+                    })
+                  }
+                >
+                  Rebuild these papers
+                </Button>
+              )}
               {allowed && !build.data.active && build.data.status === 'SUPERSEDED' && (
                 <Button
                   loading={activate.isPending}
@@ -392,6 +416,7 @@ export function BuildDetail() {
               )}
             </Space>
             <MutationFeedback error={activate.error} />
+            <MutationFeedback error={rebuild.error} />
           </section>
           <section className="surface panel" aria-label="Papers used for this build">
             <h2>Papers used for this build</h2>
