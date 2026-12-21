@@ -449,7 +449,9 @@ function ProjectDiscovery({ buildNumber }: { buildNumber: number }) {
                   page
                 </span>
               </div>
-              {mode === 'OVERVIEW' && <Tag color="green">Up to {OVERVIEW_CANDIDATE_LIMIT} paths</Tag>}
+              {mode === 'OVERVIEW' && (
+                <Tag color="green">Up to {OVERVIEW_CANDIDATE_LIMIT} paths</Tag>
+              )}
             </div>
             {!outdated && (pages.length > 1 || hasNextPage) && (
               <nav className="discovery-pagination" aria-label="Path result pagination">

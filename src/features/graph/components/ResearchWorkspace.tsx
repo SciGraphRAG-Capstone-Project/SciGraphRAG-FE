@@ -282,9 +282,7 @@ function ProjectResearchWorkspace() {
                               <span className="chat-message-role">SciGraph</span>
                               <div className="chat-thinking-line">
                                 <Spin size="small" />
-                                <p>
-                                  Still searching and gathering evidence. Please wait a moment…
-                                </p>
+                                <p>Still searching and gathering evidence. Please wait a moment…</p>
                               </div>
                             </article>
                           )}
@@ -476,7 +474,11 @@ export function ChatMessageView({
       ) : hasEvidence ? (
         <div className="chat-answer-evidence">
           <h3>Sources retrieved for this answer</h3>
-          <QaCitations projectId={project.id} buildId={result!.buildId} citations={result?.citations} />
+          <QaCitations
+            projectId={project.id}
+            buildId={result!.buildId}
+            citations={result?.citations}
+          />
         </div>
       ) : null}
       {allowSave &&
@@ -522,9 +524,17 @@ function RetrievedAnswerPaths({ paths }: { paths: { hops: QaEvidencePath[] }[] }
   return (
     <section className="chat-retrieved-paths" aria-label="Retrieved graph paths">
       <h3>Graph paths retrieved for this answer</h3>
-      <p className="muted small">The answer is generated from the retrieved paths and source passages. A path shows a connection in the graph; check each excerpt for what it supports.</p>
+      <p className="muted small">
+        The answer is generated from the retrieved paths and source passages. A path shows a
+        connection in the graph; check each excerpt for what it supports.
+      </p>
       {visible.map((path, index) => (
-        <AnswerEvidence key={path.hops.map((hop) => hop.claimId).join(':')} paths={path.hops} title={`Path ${index + 1}`} initiallyExpanded={false} />
+        <AnswerEvidence
+          key={path.hops.map((hop) => hop.claimId).join(':')}
+          paths={path.hops}
+          title={`Path ${index + 1}`}
+          initiallyExpanded={false}
+        />
       ))}
       {paths.length > 3 && (
         <Button type="link" onClick={() => setShowAll((current) => !current)}>
@@ -535,7 +545,15 @@ function RetrievedAnswerPaths({ paths }: { paths: { hops: QaEvidencePath[] }[] }
   );
 }
 
-function AnswerEvidence({ paths, title, initiallyExpanded = true }: { paths: QaEvidencePath[]; title?: string; initiallyExpanded?: boolean }) {
+function AnswerEvidence({
+  paths,
+  title,
+  initiallyExpanded = true,
+}: {
+  paths: QaEvidencePath[];
+  title?: string;
+  initiallyExpanded?: boolean;
+}) {
   const [preview, setPreview] = useState<EvidencePaperPreviewValue>();
   const [expanded, setExpanded] = useState(initiallyExpanded);
   const evidenceCount = paths.reduce((total, path) => total + path.evidence.length, 0);

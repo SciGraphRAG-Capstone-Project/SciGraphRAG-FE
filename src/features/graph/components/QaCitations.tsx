@@ -65,9 +65,7 @@ function CitationItem({
         <FileTextOutlined />
         <span>
           <strong>Source {index + 1}</strong>
-          <span className="citation-paper-name">
-            {citation.paperTitle || 'Source paper'}
-          </span>
+          <span className="citation-paper-name">{citation.paperTitle || 'Source paper'}</span>
         </span>
         <span className="citation-expand-label">{open ? 'Hide excerpt' : 'View excerpt'}</span>
       </button>
@@ -78,7 +76,9 @@ function CitationItem({
           ) : !citation.claimId || !citation.evidenceUnitId ? (
             <p className="muted small">An exact excerpt is not available for this source.</p>
           ) : query.isPending ? (
-            <p className="muted small"><Spin size="small" /> Loading source excerpt…</p>
+            <p className="muted small">
+              <Spin size="small" /> Loading source excerpt…
+            </p>
           ) : query.isError || !evidence ? (
             <p className="muted small">This source excerpt could not be loaded.</p>
           ) : (
