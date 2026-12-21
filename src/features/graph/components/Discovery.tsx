@@ -101,7 +101,7 @@ export function Discovery() {
     <div className="page-stack">
       <PageHeading
         title="Hidden connections"
-        description="Ranked candidate paths with source evidence for every hop."
+        description="Candidate paths with source evidence for every hop."
       />
       {content}
     </div>
@@ -291,16 +291,16 @@ function ProjectDiscovery({ buildNumber }: { buildNumber: number }) {
   return (
     <div className="page-stack">
       <p className="inline-note">
-        <CompassOutlined /> A candidate connection is a hypothesis. Ranking scores are not
-        probabilities or scientific proof. No path means none was found within this search scope.
+        <CompassOutlined /> A candidate connection is a hypothesis, not scientific proof. No path
+        means none was found within this search scope.
       </p>
       <section className="surface panel discovery-search-panel">
         <div className="discovery-search-header">
           <div>
-            <strong>{mode === 'OVERVIEW' ? 'Ranked overview' : 'Selected pair search'}</strong>
+            <strong>{mode === 'OVERVIEW' ? 'Path overview' : 'Selected pair search'}</strong>
             <p className="muted small">
               {mode === 'OVERVIEW'
-                ? `Showing up to the top ${OVERVIEW_CANDIDATE_LIMIT} evidence-grounded paths in the active graph, ranked by score. This bounded overview is not an exhaustive list of every possible connection.`
+                ? `Showing up to ${OVERVIEW_CANDIDATE_LIMIT} evidence-grounded paths in the active graph. This bounded overview is not an exhaustive list of every possible connection.`
                 : 'Showing paths for the selected source and target.'}
             </p>
           </div>
@@ -326,12 +326,11 @@ function ProjectDiscovery({ buildNumber }: { buildNumber: number }) {
           starting point.
         </p>
         <details className="discovery-scoring-note">
-          <summary>How are paths ranked?</summary>
+          <summary>How are paths selected?</summary>
           <p className="muted small">
-            Only accepted connections with source evidence are eligible. The score combines semantic
-            relevance to a hidden-connection query (50%), the weakest connection quality along the
-            path (25%), and normalized resource flow (25%). The overview ranks a bounded candidate
-            set, so a higher score indicates search priority, not scientific certainty.
+            {mode === 'OVERVIEW'
+              ? 'Only accepted connections with source evidence are eligible. Candidates come from the most connected entities, with a limit per entity for variety. Connections with stronger evidence are prioritized.'
+              : 'Only accepted connections with source evidence are eligible. The search prioritizes connections relevant to the selected pair and their supporting evidence.'}
           </p>
         </details>
         <Form
@@ -450,11 +449,7 @@ function ProjectDiscovery({ buildNumber }: { buildNumber: number }) {
                   page
                 </span>
               </div>
-              <Tag color="green">
-                {mode === 'OVERVIEW'
-                  ? `Top ${OVERVIEW_CANDIDATE_LIMIT} scope · Ranked by score`
-                  : 'Ranked by score'}
-              </Tag>
+              {mode === 'OVERVIEW' && <Tag color="green">Up to {OVERVIEW_CANDIDATE_LIMIT} paths</Tag>}
             </div>
             {!outdated && (pages.length > 1 || hasNextPage) && (
               <nav className="discovery-pagination" aria-label="Path result pagination">
@@ -532,16 +527,6 @@ function ProjectDiscovery({ buildNumber }: { buildNumber: number }) {
                 <article className="path-result" key={pathKey}>
                   <header className="path-result-header">
                     <div className="path-result-title">
-                      <div className="path-result-tags">
-                        <Tag color="green">Rank {path.rank}</Tag>
-                        <Tag
-                          title={
-                            'Score: 25% normalized flow + 50% semantic relevance + 25% quality.'
-                          }
-                        >
-                          Score {path.score.toFixed(3)}
-                        </Tag>
-                      </div>
                       <h2>{path.hops.length} evidence-backed hops</h2>
                     </div>
                     <div className="path-result-actions">

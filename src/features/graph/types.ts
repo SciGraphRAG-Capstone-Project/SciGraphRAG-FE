@@ -92,6 +92,7 @@ export interface QaResult {
   uncertainty?: string;
   retrievalSummary?: Record<string, unknown>;
   evidencePaths?: QaEvidencePath[];
+  retrievedPaths?: { hops: QaEvidencePath[] }[];
   projectSources?: {
     paperId: string;
     title: string;
@@ -144,6 +145,7 @@ export interface ChatSession {
 export interface HiddenPath {
   rank: number;
   score: number;
+  scoreMethod?: string;
   explanation?: string;
   hops: {
     fromEntityId: string;

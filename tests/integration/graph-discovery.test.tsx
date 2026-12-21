@@ -407,7 +407,7 @@ describe('F14/F15 entity paper mentions', () => {
 });
 
 describe('F18 remote entity selection', () => {
-  it('can retry a failed ranked overview without changing the hop selection', async () => {
+  it('can retry a failed path overview without changing the hop selection', async () => {
     let requests = 0;
     server.use(
       http.post(
@@ -433,7 +433,7 @@ describe('F18 remote entity selection', () => {
     expect(requests).toBe(2);
   });
 
-  it('loads the ranked overview, paginates it and returns from pair search', async () => {
+  it('loads the path overview, paginates it and returns from pair search', async () => {
     const overviewRequests: Record<string, unknown>[] = [];
     server.use(
       http.post(
@@ -466,9 +466,10 @@ describe('F18 remote entity selection', () => {
 
     mount(<Discovery />);
     await waitFor(() => expect(overviewRequests).toEqual([{ maxHops: 3 }]));
-    expect(await screen.findByText('Ranked overview')).toBeVisible();
-    expect(screen.getByText(/top 100 evidence-grounded paths/i)).toBeVisible();
-    expect(screen.getByText('Top 100 scope · Ranked by score')).toBeVisible();
+    expect(await screen.findByText('Path overview')).toBeVisible();
+    expect(screen.getByText(/up to 100 evidence-grounded paths/i)).toBeVisible();
+    expect(screen.getByText('Up to 100 paths')).toBeVisible();
+    expect(screen.queryByText(/^Score /)).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Clear search & show overview' })).toBeDisabled();
     expect(screen.getAllByRole('button', { name: 'Save this path' })).toHaveLength(10);
     expect(screen.getAllByRole('heading', { name: '1 evidence-backed hops' })).toHaveLength(10);
@@ -490,7 +491,7 @@ describe('F18 remote entity selection', () => {
     expect(screen.getByRole('button', { name: 'Clear search & show overview' })).toBeEnabled();
     expect(screen.getByRole('button', { name: 'Save this path' })).toBeEnabled();
     fireEvent.click(screen.getByRole('button', { name: 'Clear search & show overview' }));
-    expect(await screen.findByText('Ranked overview')).toBeVisible();
+    expect(await screen.findByText('Path overview')).toBeVisible();
     await waitFor(() => expect(overviewRequests.at(-1)).toEqual({ maxHops: 2 }));
   }, 90000);
 
