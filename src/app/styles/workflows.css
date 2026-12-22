@@ -1025,7 +1025,7 @@ summary:focus-visible {
 }
 .citation-list {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr));
+  grid-template-columns: minmax(0, 1fr);
   gap: 10px;
   list-style: none;
   padding: 0;
@@ -1033,15 +1033,50 @@ summary:focus-visible {
 .citation-list > li {
   border: 1px solid var(--border);
   border-radius: 8px;
-  padding: 14px 16px;
   background: var(--surface-subtle);
-  font-size: 13px;
+  overflow: hidden;
 }
-.citation-link {
-  line-height: 1.8;
+.citation-summary {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 14px 16px;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
 }
-.citation-link > .anticon {
-  margin-right: 6px;
+.citation-summary > span:nth-child(2) {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.citation-paper-name {
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.citation-expand-label {
+  margin-left: auto;
+  color: var(--accent);
+  white-space: nowrap;
+}
+.citation-excerpt {
+  padding: 0 16px 16px;
+}
+.citation-excerpt .evidence-quote {
+  margin: 0;
+  background: var(--surface);
+}
+.citation-excerpt .evidence-paper-title {
+  display: none;
+}
+.citation-paper-link {
+  display: inline-block;
+  margin-top: 10px;
 }
 .save-finding-state {
   display: flex;

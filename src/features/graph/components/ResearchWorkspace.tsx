@@ -243,22 +243,12 @@ function ProjectResearchWorkspace() {
                     selected.busy ||
                     (send.isPending && send.variables?.sessionId === selected.sessionId) ? (
                       <>
-                        {selected.messages.map((message, index) => (
+                        {selected.messages.map((message) => (
                           <ChatMessageView
                             key={message.messageId}
                             message={message}
                             allowSave={!selected.readOnly}
                             onSwitchToProject={() => setMode('PROJECT')}
-                            onRetryQuestion={
-                              !selected.readOnly && selected.messages[index - 1]?.role === 'USER'
-                                ? () => {
-                                    setMode('GRAPH');
-                                    form.setFieldsValue({
-                                      question: selected.messages[index - 1].content,
-                                    });
-                                  }
-                                : undefined
-                            }
                           />
                         ))}
                         {send.isPending && send.variables?.sessionId === selected.sessionId && (
@@ -276,8 +266,8 @@ function ProjectResearchWorkspace() {
                                 <Spin size="small" />
                                 <p>
                                   {takingLong
-                                    ? 'Vẫn đang tiếp tục tìm kiếm và tổng hợp bằng chứng. Bạn vui lòng chờ một lát…'
-                                    : 'Đang tìm bằng chứng và chuẩn bị câu trả lời…'}
+                                    ? 'Still searching and gathering evidence. Please wait a moment…'
+                                    : 'Finding evidence and preparing an answer…'}
                                 </p>
                               </div>
                             </article>
@@ -292,10 +282,7 @@ function ProjectResearchWorkspace() {
                               <span className="chat-message-role">SciGraph</span>
                               <div className="chat-thinking-line">
                                 <Spin size="small" />
-                                <p>
-                                  Vẫn đang tiếp tục tìm kiếm và tổng hợp bằng chứng. Bạn vui lòng
-                                  chờ một lát…
-                                </p>
+                                <p>Still searching and gathering evidence. Please wait a moment…</p>
                               </div>
                             </article>
                           )}
@@ -395,12 +382,10 @@ export function ChatMessageView({
   message,
   allowSave = true,
   onSwitchToProject,
-  onRetryQuestion,
 }: {
   message: ChatMessage;
   allowSave?: boolean;
   onSwitchToProject?: () => void;
-  onRetryQuestion?: () => void;
 }) {
   const project = useProject();
   if (message.role === 'USER')
@@ -414,7 +399,10 @@ export function ChatMessageView({
     );
   const result = message.result as QaResult | undefined;
   const hasEvidence = Boolean(result?.citations?.length);
-  const displayedContent = removeInternalCitationIds(message.content);
+  const displayedContent = removeInternalCitationIds(message.content).replace(
+    'Không đủ bằng chứng có thể trích dẫn để trả lời.',
+    'There is not enough citable evidence to answer this question.',
+  );
   return (
     <article className="chat-message chat-message-assistant">
       <span className="chat-message-role">
@@ -434,18 +422,18 @@ export function ChatMessageView({
           <p>{displayedContent}</p>
           {result.mode === 'GRAPH' ? (
             <p className="muted">
-              Graph hiện chưa có đủ bằng chứng để xác minh câu hỏi này. Bạn có thể thử chế độ
-              Project để tìm trong toàn bộ thư viện paper. Câu trả lời của AI trong chế độ đó có thể
-              chưa hoàn toàn chính xác; hãy kiểm tra nguồn trước khi sử dụng.{' '}
+              The active graph does not have enough evidence to verify this question. Try Project
+              mode to search the full paper library. AI answers in that mode may be inaccurate, so
+              check the sources before using them.{' '}
               {onSwitchToProject && (
                 <Button type="link" onClick={onSwitchToProject}>
-                  Chuyển sang Project
+                  Switch to Project
                 </Button>
               )}
             </p>
           ) : (
             <p className="muted">
-              Thử nêu tên paper hoặc chủ đề cụ thể hơn để tìm trong thư viện dự án.
+              Try naming a specific paper or topic to search the project library.
             </p>
           )}
         </div>
@@ -454,12 +442,13 @@ export function ChatMessageView({
       )}
       {result?.outcome === 'ANSWERED' && (
         <p className="chat-ai-note">
-          Câu trả lời được tạo bởi AI và có thể chưa chính xác. Vui lòng kiểm tra evidence trước khi
-          sử dụng.
+          This answer was generated by AI and may be inaccurate. Check the evidence before using it.
         </p>
       )}
       {result?.outcome === 'ANSWERED' && <AnswerDetails result={result} />}
-      {result?.evidencePaths?.length ? (
+      {result?.retrievedPaths?.length ? (
+        <RetrievedAnswerPaths paths={result.retrievedPaths} />
+      ) : result?.evidencePaths?.length ? (
         <AnswerEvidence paths={result.evidencePaths} />
       ) : result?.projectSources?.length ? (
         <div className="chat-project-sources">
@@ -484,19 +473,12 @@ export function ChatMessageView({
         </div>
       ) : hasEvidence ? (
         <div className="chat-answer-evidence">
-          {result?.mode === 'GRAPH' && (
-            <p className="muted small">
-              Câu trả lời đã lưu này chỉ có citation theo paper. Hỏi lại để xem evidence của từng
-              hop.{' '}
-              {onRetryQuestion && (
-                <Button type="link" onClick={onRetryQuestion}>
-                  Dùng lại câu hỏi
-                </Button>
-              )}
-            </p>
-          )}
-          <h3>Source citations</h3>
-          <QaCitations projectId={project.id} citations={result?.citations} />
+          <h3>Sources retrieved for this answer</h3>
+          <QaCitations
+            projectId={project.id}
+            buildId={result!.buildId}
+            citations={result?.citations}
+          />
         </div>
       ) : null}
       {allowSave &&
@@ -536,15 +518,50 @@ function AnswerDetails({ result }: { result: QaResult }) {
   );
 }
 
-function AnswerEvidence({ paths }: { paths: QaEvidencePath[] }) {
+function RetrievedAnswerPaths({ paths }: { paths: { hops: QaEvidencePath[] }[] }) {
+  const [showAll, setShowAll] = useState(false);
+  const visible = showAll ? paths : paths.slice(0, 3);
+  return (
+    <section className="chat-retrieved-paths" aria-label="Retrieved graph paths">
+      <h3>Graph paths retrieved for this answer</h3>
+      <p className="muted small">
+        The answer is generated from the retrieved paths and source passages. A path shows a
+        connection in the graph; check each excerpt for what it supports.
+      </p>
+      {visible.map((path, index) => (
+        <AnswerEvidence
+          key={path.hops.map((hop) => hop.claimId).join(':')}
+          paths={path.hops}
+          title={`Path ${index + 1}`}
+          initiallyExpanded={false}
+        />
+      ))}
+      {paths.length > 3 && (
+        <Button type="link" onClick={() => setShowAll((current) => !current)}>
+          {showAll ? 'Show fewer paths' : `Show all ${paths.length} paths`}
+        </Button>
+      )}
+    </section>
+  );
+}
+
+function AnswerEvidence({
+  paths,
+  title,
+  initiallyExpanded = true,
+}: {
+  paths: QaEvidencePath[];
+  title?: string;
+  initiallyExpanded?: boolean;
+}) {
   const [preview, setPreview] = useState<EvidencePaperPreviewValue>();
-  const [expanded, setExpanded] = useState(true);
+  const [expanded, setExpanded] = useState(initiallyExpanded);
   const evidenceCount = paths.reduce((total, path) => total + path.evidence.length, 0);
   return (
     <div className="chat-answer-evidence path-result qa-answer-path">
       <header className="path-result-header">
         <div className="path-result-title">
-          <Tag color="green">Evidence grounded</Tag>
+          <Tag color="green">{title ?? 'Evidence grounded'}</Tag>
           <h2>
             {paths.length} evidence-backed {paths.length === 1 ? 'hop' : 'hops'}
           </h2>
@@ -564,7 +581,7 @@ function AnswerEvidence({ paths }: { paths: QaEvidencePath[] }) {
           </Button>
         </div>
       </header>
-      <div className="path-chain" aria-label="Evidence path used for this answer">
+      <div className="path-chain" aria-label="Retrieved evidence path">
         {paths.map((path, index) => (
           <span className="path-chain-segment" key={`${path.claimId}:${index}`}>
             {index === 0 && <span className="path-node">{path.fromEntity}</span>}

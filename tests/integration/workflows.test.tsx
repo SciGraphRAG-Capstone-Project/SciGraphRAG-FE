@@ -751,7 +751,7 @@ describe('Paper, job and graph UI', { timeout: 60000 }, () => {
     await fill('Research question', 'How does Self-RAG relate to CRAG?');
     await submit('Ask the graph');
     expect(await screen.findByText('How does Self-RAG relate to CRAG?')).toBeVisible();
-    expect(screen.getByText('Đang tìm bằng chứng và chuẩn bị câu trả lời…')).toBeVisible();
+    expect(screen.getByText('Finding evidence and preparing an answer…')).toBeVisible();
     expect(screen.getByRole('button', { name: 'Ask the graph' })).toBeDisabled();
     release();
     await waitFor(() =>

@@ -140,12 +140,7 @@ function FindingSnapshot({
           <article className="path-result finding-path" key={path.rank}>
             <header className="path-result-header">
               <div className="path-result-title">
-                <Tag color="green">Saved path {path.rank}</Tag>
                 <h2>{path.hops.length} evidence-backed hops</h2>
-              </div>
-              <div className="finding-metric">
-                <span>Ranking score {path.score.toFixed(3)}</span>
-                <InfoHint text="Combined from 25% normalized flow, 50% semantic relevance and 25% evidence quality." />
               </div>
             </header>
             <FindingPathChain path={path} />

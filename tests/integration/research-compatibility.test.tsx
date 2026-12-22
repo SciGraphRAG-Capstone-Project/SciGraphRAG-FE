@@ -274,19 +274,20 @@ describe('incomplete Q&A citations', () => {
       />,
     );
     expect(screen.getByText('An answer returned by the service.')).toBeVisible();
-    expect(screen.getByText('Some citation details are unavailable')).toBeVisible();
-    expect(screen.getByText('Exact evidence reference unavailable.')).toBeVisible();
-    expect(screen.getByText('Source location unavailable.')).toBeVisible();
-    expect(screen.getByRole('link', { name: /Open source paper/ })).toHaveAttribute(
+    expect(screen.getByText('Some source excerpts are unavailable')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: /Source 1/ }));
+    expect(screen.getByText('An exact excerpt is not available for this source.')).toBeVisible();
+    expect(screen.getByRole('link', { name: /Open full paper/ })).toHaveAttribute(
       'href',
       `/projects/${projectId}/papers/${evidence.paperId}`,
     );
   });
 
-  it('renders complete source locations without an incomplete citation warning', () => {
+  it('opens the exact source excerpt in chat without using character offsets', async () => {
     mount(
       <QaCitations
         projectId={projectId}
+        buildId={fixtureId(70)}
         citations={[
           {
             claimId: claim.id,
@@ -297,15 +298,17 @@ describe('incomplete Q&A citations', () => {
         ]}
       />,
     );
-    expect(screen.getByText(/Page 2.*Results.*Characters 120–234/)).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: /Source 1/ }));
+    expect(await screen.findByText(evidence.text)).toBeVisible();
+    expect(screen.queryByText(/Characters 120–234/)).not.toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
   it.each([undefined, [], [null], [{ paperId: '../invalid', sourceLocation: null }]])(
     'does not create a broken paper link or crash for unusable citations: %#',
     (citations) => {
-      mount(<QaCitations projectId={projectId} citations={citations} />);
-      expect(screen.getByText('Some citation details are unavailable')).toBeVisible();
+      mount(<QaCitations projectId={projectId} buildId={fixtureId(70)} citations={citations} />);
+      expect(screen.getByText('Some source excerpts are unavailable')).toBeVisible();
       expect(screen.queryByRole('link')).not.toBeInTheDocument();
     },
   );
